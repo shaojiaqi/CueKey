@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AI 研判键盘</string>
+    <string name="ime_name">AI 研判键盘</string>
+    <string name="ime_subtype_zh">中文 · AI 研判回复</string>
+</resources>

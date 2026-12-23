@@ -1,0 +1,478 @@
+package com.aireply.keyboard.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.provider.Settings
+import android.view.LayoutInflater
+import android.view.View
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.lifecycleScope
+import com.aireply.keyboard.R
+import com.aireply.keyboard.core.AiApiClient
+import com.aireply.keyboard.databinding.ActivityMainBinding
+import com.aireply.keyboard.media.ScreenshotReader
+import com.aireply.keyboard.model.AiConfig
+import com.aireply.keyboard.model.PersonaProfile
+import com.aireply.keyboard.model.ToneStyle
+import com.aireply.keyboard.storage.SecurePrefsRepository
+import kotlinx.coroutines.launch
+import java.util.UUID
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var binding: ActivityMainBinding
+    private lateinit var repository: SecurePrefsRepository
+    private val apiClient = AiApiClient()
+
+    private val mediaPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        refreshGuideStatus()
+        val msg = if (granted) "已获得相册读取权限，可使用「读最新截图」" else "未授予相册权限，截图识图暂不可用"
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        val dp = resources.displayMetrics.density
+        val baseTopPad = (14 * dp).toInt()
+        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, insets ->
+            val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            binding.appHeader.setPadding(
+                binding.appHeader.paddingLeft,
+                sysBars.top + baseTopPad,
+                binding.appHeader.paddingRight,
+                binding.appHeader.paddingBottom
+            )
+            binding.bottomNav.setPadding(0, 0, 0, sysBars.bottom)
+            insets
+        }
+
+        repository = SecurePrefsRepository(applicationContext)
+
+        setupNavigation()
+        setupGuideTab()
+        setupModelTab()
+        setupPersonasTab()
+        setupTonesTab()
+        setupSandboxTab()
+
+        // Support deep-link tab selection via intent extra (e.g. sandbox)
+        val initialTab = intent?.getStringExtra("tab")
+        when (initialTab) {
+            "models" -> binding.bottomNav.selectedItemId = R.id.nav_models
+            "personas" -> binding.bottomNav.selectedItemId = R.id.nav_personas
+            "tones" -> binding.bottomNav.selectedItemId = R.id.nav_tones
+            "sandbox" -> binding.bottomNav.selectedItemId = R.id.nav_sandbox
+            else -> binding.bottomNav.selectedItemId = R.id.nav_guide
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshGuideStatus()
+        loadModelForm()
+        renderPersonasList()
+        renderTonesList()
+    }
+
+    private fun setupNavigation() {
+        binding.bottomNav.setOnItemSelectedListener { item ->
+            binding.pageGuide.visibility = if (item.itemId == R.id.nav_guide) View.VISIBLE else View.GONE
+            binding.pageModels.visibility = if (item.itemId == R.id.nav_models) View.VISIBLE else View.GONE
+            binding.pagePersonas.visibility = if (item.itemId == R.id.nav_personas) View.VISIBLE else View.GONE
+            binding.pageTones.visibility = if (item.itemId == R.id.nav_tones) View.VISIBLE else View.GONE
+            binding.pageSandbox.visibility = if (item.itemId == R.id.nav_sandbox) View.VISIBLE else View.GONE
+            if (item.itemId == R.id.nav_guide) refreshGuideStatus()
+            if (item.itemId == R.id.nav_models) loadModelForm()
+            true
+        }
+    }
+
+    private fun setupGuideTab() {
+        binding.btnEnableIme.setOnClickListener {
+            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+        }
+        binding.btnSwitchIme.setOnClickListener {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.showInputMethodPicker()
+        }
+        binding.btnRequestMediaPerm.setOnClickListener {
+            mediaPermissionLauncher.launch(ScreenshotReader.requiredPermission())
+        }
+        binding.btnGoSandbox.setOnClickListener {
+            binding.bottomNav.selectedItemId = R.id.nav_sandbox
+            binding.etSandboxInput.requestFocus()
+        }
+    }
+
+    private fun refreshGuideStatus() {
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        val imeEnabled = imm.enabledInputMethodList.any { it.packageName == packageName }
+        val currentDefaultIme = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty()
+        val imeSelected = currentDefaultIme.startsWith("$packageName/")
+        val hasKey = repository.hasApiKey()
+        val hasMedia = ScreenshotReader.hasReadPermission(this)
+
+        setStatusText(
+            binding.tvStatusImeEnabled,
+            "• 系统输入法：${if (imeEnabled) "已启用" else "未启用（点击下方第 1 步开启）"}",
+            imeEnabled
+        )
+        setStatusText(
+            binding.tvStatusImeSelected,
+            "• 当前默认键盘：${if (imeSelected) "已切换为 AI 研判键盘" else "未切换（点击下方第 2 步切换）"}",
+            imeSelected
+        )
+        setStatusText(
+            binding.tvStatusApiKey,
+            "• API Key：${if (hasKey) "已通过 Android Keystore 加密保存" else "未配置（请到「模型」页填写）"}",
+            hasKey
+        )
+        setStatusText(
+            binding.tvStatusMediaPerm,
+            "• 相册读取权限：${if (hasMedia) "已授权（可使用读最新截图）" else "未授权（点击第 3 步授权）"}",
+            hasMedia
+        )
+    }
+
+    private fun setStatusText(view: TextView, text: String, ok: Boolean) {
+        view.text = text
+        val colorRes = if (ok) R.color.status_ok else R.color.status_warn
+        view.setTextColor(ContextCompat.getColor(this, colorRes))
+    }
+
+    private fun setupModelTab() {
+        binding.btnPresetSiliconFlow.setOnClickListener {
+            binding.etBaseUrl.setText(AiConfig.DEFAULT_SILICONFLOW_BASE_URL)
+            binding.etTextModel.setText(AiConfig.DEFAULT_TEXT_MODEL)
+            binding.etVisionModel.setText(AiConfig.DEFAULT_VISION_MODEL)
+            binding.switchDisableThinking.isChecked = true
+            Toast.makeText(this, "已填入硅基流动预设", Toast.LENGTH_SHORT).show()
+        }
+
+        binding.btnPresetCustomOpenAi.setOnClickListener {
+            binding.etBaseUrl.setText("https://api.openai.com/v1")
+            binding.etTextModel.setText("gpt-4o-mini")
+            binding.etVisionModel.setText("gpt-4o-mini")
+            binding.switchDisableThinking.isChecked = false
+            Toast.makeText(this, "已切换 OpenAI 兼容模板", Toast.LENGTH_SHORT).show()
+        }
+
+        binding.btnSaveModelConfig.setOnClickListener {
+            saveModelForm()
+            Toast.makeText(this, "模型与加密密钥配置已保存", Toast.LENGTH_SHORT).show()
+        }
+
+        binding.btnTestConnection.setOnClickListener {
+            val (config, apiKey) = saveModelForm()
+            if (apiKey.isBlank()) {
+                binding.tvConnectionResult.text = "请先填写 API Key 再测试连接。"
+                binding.tvConnectionResult.setTextColor(ContextCompat.getColor(this, R.color.status_err))
+                return@setOnClickListener
+            }
+            binding.btnTestConnection.isEnabled = false
+            binding.tvConnectionResult.text = "正在测试连接 ${config.textModel} …"
+            binding.tvConnectionResult.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+
+            lifecycleScope.launch {
+                val result = apiClient.testConnection(config, apiKey)
+                binding.btnTestConnection.isEnabled = true
+                binding.tvConnectionResult.text = result.message
+                val color = if (result.success) R.color.status_ok else R.color.status_err
+                binding.tvConnectionResult.setTextColor(ContextCompat.getColor(this@MainActivity, color))
+            }
+        }
+    }
+
+    private fun loadModelForm() {
+        val config = repository.getConfig()
+        binding.etBaseUrl.setText(config.baseUrl)
+        binding.etTextModel.setText(config.textModel)
+        binding.etVisionModel.setText(config.visionModel)
+        binding.switchDisableThinking.isChecked = config.disableThinking
+
+        // Security: never populate plaintext secret back into EditText
+        binding.etApiKey.setText("")
+        val hasKey = repository.hasApiKey()
+        binding.etApiKey.hint = if (hasKey) "已加密保存（留空保持不变）" else "请输入硅基流动或兼容 API Key"
+        binding.tvKeyStatusHint.text = if (hasKey) {
+            "密钥状态：已使用 EncryptedSharedPreferences 安全保存"
+        } else {
+            "密钥状态：未配置"
+        }
+
+        binding.switchEnableJev.isChecked = config.enableJevTrackB
+        binding.etJevBaseUrl.setText(config.jevBaseUrl)
+        binding.etJevModel.setText(config.jevModel)
+        binding.etJevApiKey.setText("")
+        val hasJevKey = repository.getJevApiKey().isNotBlank()
+        binding.etJevApiKey.hint = if (hasJevKey) "Jev Key 已加密保存（留空不变）" else "Jev API Key（可选）"
+    }
+
+    private fun saveModelForm(): Pair<AiConfig, String> {
+        val config = AiConfig(
+            baseUrl = binding.etBaseUrl.text.toString().trim()
+                .ifEmpty { AiConfig.DEFAULT_SILICONFLOW_BASE_URL },
+            textModel = binding.etTextModel.text.toString().trim()
+                .ifEmpty { AiConfig.DEFAULT_TEXT_MODEL },
+            visionModel = binding.etVisionModel.text.toString().trim()
+                .ifEmpty { AiConfig.DEFAULT_VISION_MODEL },
+            disableThinking = binding.switchDisableThinking.isChecked,
+            enableJevTrackB = binding.switchEnableJev.isChecked,
+            jevBaseUrl = binding.etJevBaseUrl.text.toString().trim(),
+            jevModel = binding.etJevModel.text.toString().trim().ifEmpty { "systemone" }
+        )
+        repository.saveConfig(config)
+
+        val newKey = binding.etApiKey.text.toString().trim()
+        if (newKey.isNotEmpty()) {
+            repository.setApiKey(newKey)
+            binding.etApiKey.setText("")
+        }
+
+        val newJevKey = binding.etJevApiKey.text.toString().trim()
+        if (newJevKey.isNotEmpty()) {
+            repository.setJevApiKey(newJevKey)
+            binding.etJevApiKey.setText("")
+        }
+
+        refreshGuideStatus()
+        val hasKey = repository.hasApiKey()
+        binding.tvKeyStatusHint.text = if (hasKey) {
+            "密钥状态：已使用 EncryptedSharedPreferences 安全保存"
+        } else {
+            "密钥状态：未配置"
+        }
+        return config to repository.getApiKey()
+    }
+
+    private fun setupPersonasTab() {
+        binding.btnAddPersona.setOnClickListener {
+            showPersonaDialog(null)
+        }
+    }
+
+    private fun renderPersonasList() {
+        val container = binding.personasListContainer
+        container.removeAllViews()
+        val personas = repository.getPersonas()
+        val activeId = repository.getActivePersonaId()
+        val dp = resources.displayMetrics.density
+
+        for (persona in personas) {
+            val isActive = persona.id == activeId
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundResource(R.drawable.bg_card)
+                setPadding((14 * dp).toInt(), (12 * dp).toInt(), (14 * dp).toInt(), (12 * dp).toInt())
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = (10 * dp).toInt() }
+            }
+
+            val title = TextView(this).apply {
+                text = if (isActive) "${persona.name}  [当前使用]" else persona.name
+                textSize = 15f
+                setTextColor(
+                    ContextCompat.getColor(
+                        this@MainActivity,
+                        if (isActive) R.color.accent_primary else R.color.text_primary
+                    )
+                )
+                setTypeface(null, android.graphics.Typeface.BOLD)
+            }
+            val details = TextView(this).apply {
+                text = "关系阶段：${persona.relationshipStage}\n偏好/雷区：${persona.preferencesAndTaboos}\n我的定位：${persona.myPositioning}"
+                textSize = 12.5f
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
+                setPadding(0, (6 * dp).toInt(), 0, (8 * dp).toInt())
+            }
+
+            val actions = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            val btnUse = makeActionLink(if (isActive) "已选中" else "设为当前") {
+                repository.setActivePersonaId(persona.id)
+                renderPersonasList()
+            }
+            val btnEdit = makeActionLink("编辑") {
+                showPersonaDialog(persona)
+            }
+            val btnDelete = makeActionLink("删除") {
+                if (personas.size <= 1) {
+                    Toast.makeText(this, "至少保留一个对象档案", Toast.LENGTH_SHORT).show()
+                } else {
+                    repository.savePersonas(personas.filterNot { it.id == persona.id })
+                    renderPersonasList()
+                }
+            }
+            actions.addView(btnUse)
+            actions.addView(btnEdit)
+            actions.addView(btnDelete)
+
+            card.addView(title)
+            card.addView(details)
+            card.addView(actions)
+            container.addView(card)
+        }
+    }
+
+    private fun showPersonaDialog(existing: PersonaProfile?) {
+        val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_persona_edit, null)
+        val etName = dialogView.findViewById<EditText>(R.id.etPersonaName)
+        val etStage = dialogView.findViewById<EditText>(R.id.etPersonaStage)
+        val etTaboos = dialogView.findViewById<EditText>(R.id.etPersonaTaboos)
+        val etPos = dialogView.findViewById<EditText>(R.id.etPersonaPositioning)
+
+        existing?.let {
+            etName.setText(it.name)
+            etStage.setText(it.relationshipStage)
+            etTaboos.setText(it.preferencesAndTaboos)
+            etPos.setText(it.myPositioning)
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle(if (existing == null) "新增对象档案" else "编辑对象档案")
+            .setView(dialogView)
+            .setPositiveButton("保存") { _, _ ->
+                val name = etName.text.toString().trim()
+                if (name.isEmpty()) {
+                    Toast.makeText(this, "请填写昵称", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                val updated = PersonaProfile(
+                    id = existing?.id ?: UUID.randomUUID().toString(),
+                    name = name,
+                    relationshipStage = etStage.text.toString().trim().ifEmpty { "普通朋友" },
+                    preferencesAndTaboos = etTaboos.text.toString().trim().ifEmpty { "无特殊雷区" },
+                    myPositioning = etPos.text.toString().trim().ifEmpty { "真诚自然" }
+                )
+                val list = repository.getPersonas().toMutableList()
+                val idx = list.indexOfFirst { it.id == updated.id }
+                if (idx >= 0) list[idx] = updated else list.add(updated)
+                repository.savePersonas(list)
+                repository.setActivePersonaId(updated.id)
+                renderPersonasList()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun setupTonesTab() {
+        binding.btnResetTones.setOnClickListener {
+            repository.resetTonesToDefaults()
+            renderTonesList()
+            Toast.makeText(this, "已恢复 6 档默认克制策略", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun renderTonesList() {
+        val container = binding.tonesListContainer
+        container.removeAllViews()
+        val tones = repository.getTones()
+        val dp = resources.displayMetrics.density
+
+        for (tone in tones) {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundResource(R.drawable.bg_card)
+                setPadding((14 * dp).toInt(), (12 * dp).toInt(), (14 * dp).toInt(), (12 * dp).toInt())
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = (8 * dp).toInt() }
+                setOnClickListener { showToneDialog(tone) }
+            }
+
+            val title = TextView(this).apply {
+                text = "${tone.name}  (点击编辑)"
+                textSize = 14.5f
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_primary))
+                setTypeface(null, android.graphics.Typeface.BOLD)
+            }
+            val desc = TextView(this).apply {
+                text = tone.guidance
+                textSize = 12.5f
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
+                setPadding(0, (5 * dp).toInt(), 0, 0)
+            }
+            card.addView(title)
+            card.addView(desc)
+            container.addView(card)
+        }
+    }
+
+    private fun showToneDialog(tone: ToneStyle) {
+        val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_tone_edit, null)
+        val etName = dialogView.findViewById<EditText>(R.id.etToneName)
+        val etGuidance = dialogView.findViewById<EditText>(R.id.etToneGuidance)
+        etName.setText(tone.name)
+        etGuidance.setText(tone.guidance)
+
+        AlertDialog.Builder(this)
+            .setTitle("编辑策略风格")
+            .setView(dialogView)
+            .setPositiveButton("保存") { _, _ ->
+                val newName = etName.text.toString().trim().ifEmpty { tone.name }
+                val newGuidance = etGuidance.text.toString().trim().ifEmpty { tone.guidance }
+                val updated = repository.getTones().map {
+                    if (it.id == tone.id) it.copy(name = newName, guidance = newGuidance) else it
+                }
+                repository.saveTones(updated)
+                renderTonesList()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun setupSandboxTab() {
+        binding.btnCopySample1.setOnClickListener {
+            val sample = "算了，你最近好像也挺忙的，这周本来还想问你要不要去看那家新开的展"
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("chat_msg", sample))
+            binding.tvSandboxHint.text = "已复制示例消息到剪贴板，请点击输入框后在键盘点「读剪贴板」。"
+            Toast.makeText(this, "已复制到剪贴板", Toast.LENGTH_SHORT).show()
+        }
+
+        binding.btnFillBadDraft.setOnClickListener {
+            binding.etSandboxInput.setText("你别多想了，我就是工作太忙没看手机，你想看展自己先去吧，我下周有空再说")
+            binding.etSandboxInput.setSelection(binding.etSandboxInput.text.length)
+            binding.etSandboxInput.requestFocus()
+            binding.tvSandboxHint.text = "已填入直白草稿，请在键盘点击「体检草稿」查看雷区提示与润色建议。"
+        }
+    }
+
+    private fun makeActionLink(label: String, onClick: () -> Unit): TextView {
+        val dp = resources.displayMetrics.density
+        return TextView(this).apply {
+            text = label
+            textSize = 12.5f
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.accent_primary))
+            setBackgroundResource(R.drawable.bg_pill_action)
+            setPadding((12 * dp).toInt(), (5 * dp).toInt(), (12 * dp).toInt(), (5 * dp).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = (8 * dp).toInt() }
+            setOnClickListener { onClick() }
+        }
+    }
+}

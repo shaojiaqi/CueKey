@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="20dp">
+
+    <EditText
+        android:id="@+id/etToneName"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="策略名称"
+        android:inputType="text" />
+
+    <EditText
+        android:id="@+id/etToneGuidance"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:hint="风格策略要求（会注入起草层 Prompt）"
+        android:inputType="textMultiLine"
+        android:minLines="3" />
+</LinearLayout>

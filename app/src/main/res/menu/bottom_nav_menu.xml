@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/nav_guide"
+        android:icon="@drawable/ic_nav_guide"
+        android:title="引导" />
+    <item
+        android:id="@+id/nav_models"
+        android:icon="@drawable/ic_nav_model"
+        android:title="模型" />
+    <item
+        android:id="@+id/nav_personas"
+        android:icon="@drawable/ic_nav_persona"
+        android:title="档案" />
+    <item
+        android:id="@+id/nav_tones"
+        android:icon="@drawable/ic_nav_tone"
+        android:title="风格" />
+    <item
+        android:id="@+id/nav_sandbox"
+        android:icon="@drawable/ic_nav_sandbox"
+        android:title="沙盒" />
+</menu>

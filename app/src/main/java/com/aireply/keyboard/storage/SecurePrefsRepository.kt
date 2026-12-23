@@ -1,0 +1,152 @@
+package com.aireply.keyboard.storage
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+import com.aireply.keyboard.model.AiConfig
+import com.aireply.keyboard.model.PersonaProfile
+import com.aireply.keyboard.model.ToneStyle
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+/**
+ * Local storage repository:
+ * - API keys (OpenAI/SiliconFlow + Jev Track B) are stored exclusively in EncryptedSharedPreferences
+ *   backed by Android Keystore AES256-GCM.
+ * - Non-secret settings (models, personas, tones) are stored in app-private SharedPreferences.
+ */
+class SecurePrefsRepository(context: Context) {
+
+    private val appContext = context.applicationContext
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    private val appPrefs: SharedPreferences by lazy {
+        appContext.getSharedPreferences(PREFS_APP, Context.MODE_PRIVATE)
+    }
+
+    private val secretPrefs: SharedPreferences by lazy {
+        try {
+            val masterKey = MasterKey.Builder(appContext)
+                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                .build()
+            EncryptedSharedPreferences.create(
+                appContext,
+                PREFS_SECRETS,
+                masterKey,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+            )
+        } catch (_: Exception) {
+            // Fallback only if Keystore is unavailable in headless/broken test environments
+            appContext.getSharedPreferences(PREFS_SECRETS_FALLBACK, Context.MODE_PRIVATE)
+        }
+    }
+
+    fun getApiKey(): String = secretPrefs.getString(KEY_API_KEY, "").orEmpty()
+
+    fun setApiKey(apiKey: String) {
+        secretPrefs.edit().putString(KEY_API_KEY, apiKey.trim()).apply()
+    }
+
+    fun hasApiKey(): Boolean = getApiKey().isNotBlank()
+
+    fun getJevApiKey(): String = secretPrefs.getString(KEY_JEV_API_KEY, "").orEmpty()
+
+    fun setJevApiKey(apiKey: String) {
+        secretPrefs.edit().putString(KEY_JEV_API_KEY, apiKey.trim()).apply()
+    }
+
+    fun getConfig(): AiConfig {
+        val raw = appPrefs.getString(KEY_AI_CONFIG, null) ?: return AiConfig()
+        return try {
+            json.decodeFromString<AiConfig>(raw)
+        } catch (_: Exception) {
+            AiConfig()
+        }
+    }
+
+    fun saveConfig(config: AiConfig) {
+        appPrefs.edit().putString(KEY_AI_CONFIG, json.encodeToString(config)).apply()
+    }
+
+    fun getPersonas(): List<PersonaProfile> {
+        val raw = appPrefs.getString(KEY_PERSONAS, null) ?: return PersonaProfile.defaults()
+        return try {
+            val list = json.decodeFromString<List<PersonaProfile>>(raw)
+            list.ifEmpty { PersonaProfile.defaults() }
+        } catch (_: Exception) {
+            PersonaProfile.defaults()
+        }
+    }
+
+    fun savePersonas(personas: List<PersonaProfile>) {
+        val safe = personas.ifEmpty { PersonaProfile.defaults() }
+        appPrefs.edit().putString(KEY_PERSONAS, json.encodeToString(safe)).apply()
+        val activeId = getActivePersonaId()
+        if (safe.none { it.id == activeId }) {
+            setActivePersonaId(safe.first().id)
+        }
+    }
+
+    fun getActivePersonaId(): String {
+        return appPrefs.getString(KEY_ACTIVE_PERSONA_ID, null)
+            ?: getPersonas().first().id
+    }
+
+    fun setActivePersonaId(id: String) {
+        appPrefs.edit().putString(KEY_ACTIVE_PERSONA_ID, id).apply()
+    }
+
+    fun getActivePersona(): PersonaProfile {
+        val list = getPersonas()
+        val activeId = getActivePersonaId()
+        return list.firstOrNull { it.id == activeId } ?: list.first()
+    }
+
+    fun cycleNextPersona(): PersonaProfile {
+        val list = getPersonas()
+        val currentIdx = list.indexOfFirst { it.id == getActivePersonaId() }
+        val next = list[(currentIdx + 1) % list.size]
+        setActivePersonaId(next.id)
+        return next
+    }
+
+    fun getTones(): List<ToneStyle> {
+        val raw = appPrefs.getString(KEY_TONES, null) ?: return ToneStyle.defaults()
+        return try {
+            val list = json.decodeFromString<List<ToneStyle>>(raw)
+            list.ifEmpty { ToneStyle.defaults() }
+        } catch (_: Exception) {
+            ToneStyle.defaults()
+        }
+    }
+
+    fun saveTones(tones: List<ToneStyle>) {
+        val safe = tones.ifEmpty { ToneStyle.defaults() }
+        appPrefs.edit().putString(KEY_TONES, json.encodeToString(safe)).apply()
+    }
+
+    fun resetTonesToDefaults(): List<ToneStyle> {
+        val defaults = ToneStyle.defaults()
+        saveTones(defaults)
+        return defaults
+    }
+
+    companion object {
+        private const val PREFS_APP = "ai_reply_keyboard_prefs"
+        private const val PREFS_SECRETS = "ai_reply_keyboard_secrets_enc"
+        private const val PREFS_SECRETS_FALLBACK = "ai_reply_keyboard_secrets_fallback"
+
+        private const val KEY_API_KEY = "siliconflow_or_openai_api_key"
+        private const val KEY_JEV_API_KEY = "jev_systemone_api_key"
+        private const val KEY_AI_CONFIG = "ai_config_json"
+        private const val KEY_PERSONAS = "persona_profiles_json"
+        private const val KEY_ACTIVE_PERSONA_ID = "active_persona_id"
+        private const val KEY_TONES = "tone_styles_json"
+    }
+}

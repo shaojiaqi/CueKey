@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="20dp">
+
+    <EditText
+        android:id="@+id/etPersonaName"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="对象昵称（如：林晚）"
+        android:inputType="text" />
+
+    <EditText
+        android:id="@+id/etPersonaStage"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:hint="关系阶段（如：刚熟悉、好感期、同事）"
+        android:inputType="text" />
+
+    <EditText
+        android:id="@+id/etPersonaTaboos"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:hint="性格偏好 / 雷区"
+        android:inputType="textMultiLine"
+        android:minLines="2" />
+
+    <EditText
+        android:id="@+id/etPersonaPositioning"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:hint="我的定位（如：松弛克制、有分寸感）"
+        android:inputType="textMultiLine"
+        android:minLines="2" />
+</LinearLayout>
