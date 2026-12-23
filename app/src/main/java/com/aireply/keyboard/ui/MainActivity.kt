@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.view.LayoutInflater
@@ -26,6 +27,7 @@ import com.aireply.keyboard.R
 import com.aireply.keyboard.core.AiApiClient
 import com.aireply.keyboard.core.ScenarioPackCodec
 import com.aireply.keyboard.databinding.ActivityMainBinding
+import com.aireply.keyboard.media.MediaPermissionState
 import com.aireply.keyboard.media.ScreenshotReader
 import com.aireply.keyboard.model.AiConfig
 import com.aireply.keyboard.model.PersonaProfile
@@ -45,10 +47,14 @@ class MainActivity : AppCompatActivity() {
 
     private val mediaPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { granted ->
+    ) { _ ->
         refreshGuideStatus()
-        val msg = if (granted) "已获得相册读取权限，可使用「读最新截图」" else "未授予相册权限，截图识图暂不可用"
-        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+        val msg = when (ScreenshotReader.getPermissionState(this)) {
+            MediaPermissionState.FULL -> "已获得全部相册读取权限，可使用「读最新截图」"
+            MediaPermissionState.PARTIAL -> "检测到仅授予「部分照片」权限，新截屏将不可见！请在权限设置中改为「全部允许」"
+            MediaPermissionState.NONE -> "未授予相册权限，截图识图暂不可用"
+        }
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
     }
 
     private val micPermissionLauncher = registerForActivityResult(
@@ -191,7 +197,21 @@ class MainActivity : AppCompatActivity() {
             imm.showInputMethodPicker()
         }
         binding.btnRequestMediaPerm.setOnClickListener {
-            mediaPermissionLauncher.launch(ScreenshotReader.requiredPermission())
+            when (ScreenshotReader.getPermissionState(this)) {
+                MediaPermissionState.PARTIAL -> {
+                    Toast.makeText(
+                        this,
+                        "当前为「部分照片」授权，请在系统权限页选择「全部允许」以读取新截屏",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    val intent = Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", packageName, null)
+                    )
+                    startActivity(intent)
+                }
+                else -> mediaPermissionLauncher.launch(ScreenshotReader.requiredPermission())
+            }
         }
         binding.btnRequestMicPerm.setOnClickListener {
             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -259,7 +279,7 @@ class MainActivity : AppCompatActivity() {
         val currentDefaultIme = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty()
         val imeSelected = currentDefaultIme.startsWith("$packageName/")
         val hasKey = repository.hasApiKey()
-        val hasMedia = ScreenshotReader.hasReadPermission(this)
+        val mediaState = ScreenshotReader.getPermissionState(this)
 
         setStatusText(
             binding.tvStatusImeEnabled,
@@ -276,10 +296,15 @@ class MainActivity : AppCompatActivity() {
             "• API Key：${if (hasKey) "已通过 Android Keystore 加密保存" else "未配置（请到「模型」页填写）"}",
             hasKey
         )
+        val mediaStatusText = when (mediaState) {
+            MediaPermissionState.FULL -> "• 相册读取权限：已全部允许（可自动读取每次新截屏）"
+            MediaPermissionState.PARTIAL -> "• 相册读取权限：仅允许部分照片（新截屏无法被看到！请点下方第 3 步改为「全部允许」）"
+            MediaPermissionState.NONE -> "• 相册读取权限：未授权（点击第 3 步并选择「全部允许」）"
+        }
         setStatusText(
             binding.tvStatusMediaPerm,
-            "• 相册读取权限：${if (hasMedia) "已授权（可使用读最新截图）" else "未授权（点击第 3 步授权）"}",
-            hasMedia
+            mediaStatusText,
+            mediaState == MediaPermissionState.FULL
         )
         val selfProfile = repository.getSelfProfile()
         val selfDesc = buildString {

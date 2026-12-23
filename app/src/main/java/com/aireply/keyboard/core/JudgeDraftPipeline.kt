@@ -222,6 +222,7 @@ class JudgeDraftPipeline(
         preferredToneName: String? = null,
         selfProfile: SelfProfile = SelfProfile(),
         scenarioPack: ScenarioPack = BuiltInScenarioPacks.dating,
+        forceRefreshJudge: Boolean = false,
         onJudgeReady: (suspend (JudgeResult) -> Unit)? = null
     ): PipelineResponse {
         val visionPrompt = PromptBuilder.buildVisionExtractionPrompt()
@@ -246,6 +247,7 @@ class JudgeDraftPipeline(
             apiKey = apiKey,
             jevApiKey = jevApiKey,
             preferredToneName = preferredToneName,
+            forceRefreshJudge = forceRefreshJudge,
             visionTranscript = transcript,
             selfProfile = selfProfile,
             scenarioPack = scenarioPack,

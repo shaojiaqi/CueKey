@@ -16,6 +16,7 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import com.aireply.keyboard.R
@@ -82,6 +83,7 @@ class AiReplyInputMethodService : InputMethodService() {
     private lateinit var loadingContainer: LinearLayout
     private lateinit var tvLoadingStatus: TextView
     private lateinit var btnStopRequest: TextView
+    private lateinit var panelScrollView: ScrollView
     private lateinit var tvPlaceholder: TextView
     private lateinit var judgeCard: LinearLayout
     private lateinit var tvJudgeIntent: TextView
@@ -110,6 +112,7 @@ class AiReplyInputMethodService : InputMethodService() {
     private var selectedToneName: String? = null
     private var lastCandidates: List<ReplyCandidate> = emptyList()
     private var lastVisionTranscript: String? = null
+    private var lastProcessedScreenshotKey: String? = null
     private var lastCommittedText: String = ""
     private var pendingRewriteBase: String? = null
     private var currentHostPackage: String = ""
@@ -186,6 +189,7 @@ class AiReplyInputMethodService : InputMethodService() {
         loadingContainer = view.findViewById(R.id.loadingContainer)
         tvLoadingStatus = view.findViewById(R.id.tvLoadingStatus)
         btnStopRequest = view.findViewById(R.id.btnStopRequest)
+        panelScrollView = view.findViewById(R.id.panelScrollView)
         tvPlaceholder = view.findViewById(R.id.tvPlaceholder)
         judgeCard = view.findViewById(R.id.judgeCard)
         tvJudgeIntent = view.findViewById(R.id.tvJudgeIntent)
@@ -303,6 +307,7 @@ class AiReplyInputMethodService : InputMethodService() {
         lastJudge = null
         lastCandidates = emptyList()
         lastVisionTranscript = null
+        lastProcessedScreenshotKey = null
         selectedToneName = null
         cancelPendingRewrite()
         setLoading(false)
@@ -403,16 +408,24 @@ class AiReplyInputMethodService : InputMethodService() {
             return
         }
 
-        activeJob?.cancel()
-        setLoading(true, "正在读取最新截图并调用视觉模型解析…")
+        val previousJob = activeJob
+        previousJob?.cancel()
+        panelScrollView.scrollTo(0, 0)
+        setLoading(true, "正在读取相册最新截图…")
 
-        activeJob = serviceScope.launch {
+        val job = serviceScope.launch {
             try {
                 val screenshot = withContext(Dispatchers.IO) {
-                    ScreenshotReader.readLatestScreenshot(applicationContext)
+                    ScreenshotReader.readLatestScreenshot(
+                        context = applicationContext,
+                        previousScreenshotKey = lastProcessedScreenshotKey
+                    )
                 }
-                tvContextBanner.text = "截图：${screenshot.displayName}"
-                setLoading(true, "视觉模型解析气泡与画面中（Qwen3-VL）…")
+                lastProcessedScreenshotKey = screenshot.uniqueKey
+                val prefix = if (screenshot.isSameAsPrevious) "重读截图" else "新截图"
+                tvContextBanner.text = "$prefix：${screenshot.displayName}"
+                candidatesContainer.removeAllViews()
+                setLoading(true, "视觉模型解析 $prefix（Qwen3-VL）…")
 
                 val config = repository.getConfig()
                 val pack = repository.getActiveScenarioPack()
@@ -431,6 +444,7 @@ class AiReplyInputMethodService : InputMethodService() {
                     preferredToneName = null,
                     selfProfile = selfProfile,
                     scenarioPack = pack,
+                    forceRefreshJudge = true,
                     onJudgeReady = { judge ->
                         renderJudgeOnly(judge)
                         setLoading(true, "研判已出，阶段 2/2 正在起草候选…")
@@ -441,14 +455,19 @@ class AiReplyInputMethodService : InputMethodService() {
                 lastContextText = response.visionTranscript ?: ""
                 lastVisionTranscript = response.visionTranscript
                 renderResponse(response)
+                tvContextBanner.text = "$prefix：${screenshot.displayName}"
+                panelScrollView.scrollTo(0, 0)
             } catch (_: CancellationException) {
                 // User stopped generation
             } catch (e: Exception) {
                 showMessage(e.message ?: "截图研判失败，请稍后重试。")
             } finally {
-                setLoading(false)
+                if (activeJob == coroutineContext[Job]) {
+                    setLoading(false)
+                }
             }
         }
+        activeJob = job
     }
 
     private fun handleRefreshBatch() {
@@ -670,7 +689,9 @@ class AiReplyInputMethodService : InputMethodService() {
             } catch (e: Exception) {
                 showMessage(e.message ?: "微调失败，请重试。")
             } finally {
-                setLoading(false)
+                if (activeJob == coroutineContext[Job]) {
+                    setLoading(false)
+                }
             }
         }
     }
@@ -724,12 +745,15 @@ class AiReplyInputMethodService : InputMethodService() {
                 lastContextText = contextText
                 lastVisionTranscript = visionTranscript
                 renderResponse(response)
+                panelScrollView.scrollTo(0, 0)
             } catch (_: CancellationException) {
                 // User stopped
             } catch (e: Exception) {
                 showMessage(e.message ?: "生成失败，请检查网络或模型配置。")
             } finally {
-                setLoading(false)
+                if (activeJob == coroutineContext[Job]) {
+                    setLoading(false)
+                }
             }
         }
     }
