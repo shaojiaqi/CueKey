@@ -346,6 +346,8 @@ data class AiConfig(
     val textModel: String = DEFAULT_TEXT_MODEL,
     val fallbackTextModel: String = "",
     val visionModel: String = DEFAULT_VISION_MODEL,
+    val asrModel: String = DEFAULT_ASR_MODEL,
+    val voiceAutoCleanFillers: Boolean = true,
     val disableThinking: Boolean = true,
     val enableJevTrackB: Boolean = false,
     val jevBaseUrl: String = "",
@@ -364,6 +366,8 @@ data class AiConfig(
         const val DEFAULT_TEXT_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash"
         const val DEFAULT_FALLBACK_TEXT_MODEL = "Qwen/Qwen3-30B-A3B-Instruct-2507"
         const val DEFAULT_VISION_MODEL = "Qwen/Qwen3-VL-30B-A3B-Instruct"
+        const val DEFAULT_ASR_MODEL = "FunAudioLLM/SenseVoiceSmall"
+        const val ALT_ASR_MODEL_QWEN3 = "Qwen/Qwen3-ASR-1.7B"
 
         const val MIN_KEYBOARD_HEIGHT_PERCENT = 32
         const val DEFAULT_KEYBOARD_HEIGHT_PERCENT = 46

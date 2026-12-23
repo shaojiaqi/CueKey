@@ -430,8 +430,10 @@ class MainActivity : AppCompatActivity() {
             binding.etTextModel.setText(AiConfig.DEFAULT_TEXT_MODEL)
             binding.etFallbackTextModel.setText(AiConfig.DEFAULT_FALLBACK_TEXT_MODEL)
             binding.etVisionModel.setText(AiConfig.DEFAULT_VISION_MODEL)
+            binding.etAsrModel.setText(AiConfig.DEFAULT_ASR_MODEL)
+            updateAsrPresetButtons(AiConfig.DEFAULT_ASR_MODEL)
             binding.switchDisableThinking.isChecked = true
-            Toast.makeText(this, "已填入硅基流动主备模型预设", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "已填入硅基流动主备模型与语音识别预设", Toast.LENGTH_SHORT).show()
         }
 
         binding.btnPresetCustomOpenAi.setOnClickListener {
@@ -450,6 +452,14 @@ class MainActivity : AppCompatActivity() {
         }
         binding.btnEngineCloudVl.setOnClickListener {
             updateScreenshotEngineButtons(ScreenshotEngineMode.ALWAYS_CLOUD_VL)
+        }
+        binding.btnAsrSenseVoice.setOnClickListener {
+            binding.etAsrModel.setText(AiConfig.DEFAULT_ASR_MODEL)
+            updateAsrPresetButtons(AiConfig.DEFAULT_ASR_MODEL)
+        }
+        binding.btnAsrQwen3.setOnClickListener {
+            binding.etAsrModel.setText(AiConfig.ALT_ASR_MODEL_QWEN3)
+            updateAsrPresetButtons(AiConfig.ALT_ASR_MODEL_QWEN3)
         }
 
         binding.btnSaveModelConfig.setOnClickListener {
@@ -484,6 +494,10 @@ class MainActivity : AppCompatActivity() {
         binding.etTextModel.setText(config.textModel)
         binding.etFallbackTextModel.setText(config.fallbackTextModel)
         binding.etVisionModel.setText(config.visionModel)
+        val asr = config.asrModel.ifBlank { AiConfig.DEFAULT_ASR_MODEL }
+        binding.etAsrModel.setText(asr)
+        updateAsrPresetButtons(asr)
+        binding.switchVoiceCleanFillers.isChecked = config.voiceAutoCleanFillers
         binding.switchDisableThinking.isChecked = config.disableThinking
         updateReplyLanguageButtons(config.replyLanguage)
         updateScreenshotEngineButtons(config.screenshotEngineMode)
@@ -516,6 +530,9 @@ class MainActivity : AppCompatActivity() {
             fallbackTextModel = binding.etFallbackTextModel.text.toString().trim(),
             visionModel = binding.etVisionModel.text.toString().trim()
                 .ifEmpty { AiConfig.DEFAULT_VISION_MODEL },
+            asrModel = binding.etAsrModel.text.toString().trim()
+                .ifEmpty { AiConfig.DEFAULT_ASR_MODEL },
+            voiceAutoCleanFillers = binding.switchVoiceCleanFillers.isChecked,
             disableThinking = binding.switchDisableThinking.isChecked,
             enableJevTrackB = binding.switchEnableJev.isChecked,
             jevBaseUrl = binding.etJevBaseUrl.text.toString().trim(),
@@ -729,6 +746,23 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("取消", null)
             .show()
+    }
+
+    private fun updateAsrPresetButtons(model: String) {
+        val clean = model.trim()
+        val pairs = listOf(
+            AiConfig.DEFAULT_ASR_MODEL to binding.btnAsrSenseVoice,
+            AiConfig.ALT_ASR_MODEL_QWEN3 to binding.btnAsrQwen3
+        )
+        for ((presetModel, view) in pairs) {
+            if (clean.equals(presetModel, ignoreCase = true)) {
+                view.setBackgroundResource(R.drawable.bg_chip_selected)
+                view.setTextColor(ContextCompat.getColor(this, R.color.text_on_dark))
+            } else {
+                view.setBackgroundResource(R.drawable.bg_chip_default)
+                view.setTextColor(ContextCompat.getColor(this, R.color.text_primary))
+            }
+        }
     }
 
     private fun updateScreenshotEngineButtons(mode: ScreenshotEngineMode) {

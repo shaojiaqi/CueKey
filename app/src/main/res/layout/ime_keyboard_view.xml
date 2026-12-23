@@ -6,8 +6,8 @@
     android:background="@color/bg_ime"
     android:orientation="vertical"
     android:paddingHorizontal="9dp"
-    android:paddingTop="7dp"
-    android:paddingBottom="48dp">
+    android:paddingTop="6dp"
+    android:paddingBottom="44dp">
 
     <!-- Row 1: Dual-mode toggle (回消息 | 问 AI) + Mode-specific header controls -->
     <LinearLayout
@@ -794,12 +794,12 @@
         </ScrollView>
     </LinearLayout>
 
-    <!-- Bottom micro-edit bar (shared across both modes, always pinned visible) -->
+    <!-- Pinned thumb action bar: Refresh + Hold-to-Talk pure voice dictation -->
     <LinearLayout
-        android:id="@+id/bottomEditBar"
+        android:id="@+id/voiceThumbBar"
         android:layout_width="match_parent"
         android:layout_height="33dp"
-        android:layout_marginTop="5dp"
+        android:layout_marginTop="4dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
@@ -807,21 +807,45 @@
             android:id="@+id/btnRefreshBatch"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_marginEnd="4dp"
-            android:layout_weight="1.05"
+            android:layout_marginEnd="5dp"
+            android:layout_weight="0.85"
             android:background="@drawable/bg_pill_action"
             android:gravity="center"
+            android:maxLines="1"
             android:text="换一批"
             android:textColor="@color/accent_primary"
             android:textSize="11.5sp"
             android:textStyle="bold" />
 
         <TextView
+            android:id="@+id/btnHoldToTalk"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="2.25"
+            android:background="@drawable/bg_chip_recommended"
+            android:gravity="center"
+            android:maxLines="1"
+            android:text="🎤 按住说话（纯语音直出）"
+            android:textColor="@color/accent_primary_dark"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Bottom micro-edit bar (shared across both modes, always pinned visible) -->
+    <LinearLayout
+        android:id="@+id/bottomEditBar"
+        android:layout_width="match_parent"
+        android:layout_height="31dp"
+        android:layout_marginTop="4dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
             android:id="@+id/btnUndoCommit"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_marginEnd="4dp"
-            android:layout_weight="0.9"
+            android:layout_weight="1"
             android:background="@drawable/bg_pill_action"
             android:gravity="center"
             android:text="撤销"
@@ -830,7 +854,7 @@
 
         <TextView
             android:id="@+id/btnBackspace"
-            android:layout_width="42dp"
+            android:layout_width="46dp"
             android:layout_height="match_parent"
             android:layout_marginEnd="4dp"
             android:background="@drawable/bg_pill_action"
@@ -844,7 +868,7 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_marginEnd="4dp"
-            android:layout_weight="0.85"
+            android:layout_weight="0.95"
             android:background="@drawable/bg_pill_action"
             android:gravity="center"
             android:text="清空"
@@ -856,7 +880,7 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_marginEnd="4dp"
-            android:layout_weight="1"
+            android:layout_weight="1.05"
             android:background="@drawable/bg_pill_action"
             android:gravity="center"
             android:text="切键盘"
@@ -865,7 +889,7 @@
 
         <TextView
             android:id="@+id/btnOpenSettings"
-            android:layout_width="44dp"
+            android:layout_width="48dp"
             android:layout_height="match_parent"
             android:background="@drawable/bg_pill_action"
             android:gravity="center"

@@ -2,7 +2,7 @@
 
 **Judge First, Draft Second — A Privacy-First, Scenario-Pluggable Android AI Keyboard (`InputMethodService`)**
 
-**CueKey（分寸键盘）** 是一款独立构建的 Android Kotlin AI 辅助输入法，主打 **「先研判局势、后生成建议」**、**可插拔场景能力包（`ScenarioPack`）**、**249ms 端侧离线中文 OCR**、**可选无障碍一键内存截屏** 与 **BYOK（自有密钥直连）隐私可控**。
+**CueKey（分寸键盘）** 是一款独立构建的 Android Kotlin AI 辅助输入法，主打 **「先研判局势、后生成建议」**、**可插拔场景能力包（`ScenarioPack`）**、**249ms 端侧离线中文 OCR + 跨天时间推理**、**可选无障碍一键内存截屏**、**跨机型云端 ASR 纯语音直出** 与 **BYOK（自有密钥直连）隐私可控**。
 
 > Works across **WeChat, Feishu/Lark, DingTalk, Telegram, Tinder, ChatGPT, Claude, DeepSeek, Orca**, and any Android text field — with zero third-party app injection and **never auto-sending** a single message.
 
@@ -25,9 +25,10 @@
 5. **和 AI 对话双栖能力（回消息 ↔ 问 AI）**
    - **形态 A · `🤖 AI 提问助手`**：把零散口语/语音整理成结构化 Prompt，并附带 5 条一键上屏「快捷追问条」。
    - **形态 B · 键盘内「问 AI」多轮对话（Anywhere AI Chat）**：在任意 App 内直接向 AI 发问（`读输入框问`、`🎤 语音问`、`读剪贴板问`、`一键截屏问`），回答仅展示在键盘面板绝不发给对方，满意后一键「追加填入」「替换输入框」或「复制」。
-6. **全局「我的档案」防捏造硬约束 & 生产级手感**
-   - 本地加密保存个人事实记忆与禁用词，默认开启「严禁编造未写明事实」：未写明的个人经历、日程、宠物、饮食绝不替用户编造，宁可留白或反问对方。
-   - **防串台自动清队列**：切对象、OCR 自动切新对象或切换前台宿主 App 时自动清空上轮 `+追加` 剪贴板队列；**32%–62% 实时键盘高度调节**（紧凑 38% / 标准 46% / 舒展 56% + 滑块，底栏固定不裁切）；主/备文本模型 429/5xx/超时自动降级；无密钥本地全量备份与恢复（导出 `cuekey-backup.json`，100% 向前兼容旧版 `ai-reply-keyboard-backup.json`）。
+6. **全局「我的档案」防捏造硬约束、跨天时间感知与跨机型纯语音输入（V1.6.2 – V1.7.0）**
+   - **真实时间锚点与跨天换算（V1.6.2）**：OCR 按原顺序保留聊天时间戳（`[时间: 昨天 23:40]` / `[时间: 00:14]`），全链路注入设备当前日期/星期/时段，自动把昨晚消息里的「明天」换算为今早的「今天」，保持当前时段语境一致，并将待确认新事实换算为绝对日期。
+   - **跨机型纯语音直出（V1.7.0）**：内置 16kHz 单声道内存 WAV 录音器 + OpenAI 兼容 `/v1/audio/transcriptions` 云端 ASR（支持 `FunAudioLLM/SenseVoiceSmall` 与 `Qwen/Qwen3-ASR-1.7B`，默认开启「轻度去口癖」），无需依赖 Google 语音服务；底部新增「🎤 按住说话（纯语音直出）」上滑取消、松手秒上屏且可一键「撤销」，并统一升级「语音改」与「语音问」（无密钥时自动降级系统 `SpeechRecognizer`）。
+   - **防捏造与防串台**：本地加密保存个人事实记忆与禁用词，默认开启「严禁编造未写明事实」；切对象、OCR 自动切新对象或切换前台宿主 App 时自动清空上轮 `+追加` 队列；**32%–62% 实时键盘高度调节**（紧凑 38% / 标准 46% / 舒展 56% + 滑块，底栏固定不裁切）；主/备文本模型 429/5xx/超时自动降级；无密钥本地全量备份与恢复（导出 `cuekey-backup.json`，100% 向前兼容旧版 `ai-reply-keyboard-backup.json`）。
 
 ---
 
@@ -90,6 +91,10 @@
 | :---: | :---: | :---: |
 | ![舒展 56% 高度](docs/screenshots/20_v151_height_spacious_56.png) | ![一键内存截屏 OCR](docs/screenshots/21_v160_one_tap_inmemory_ocr.png) | ![VL 复用内存截屏](docs/screenshots/22_v160_vl_reuse_inmemory.png) |
 
+| V1.7.0 顶栏完整对象名 + 底部「🎤 按住说话」纯语音栏 | V1.7.0 模型页云端 ASR（SenseVoiceSmall / Qwen3-ASR）与去口癖开关 |
+| :---: | :---: |
+| ![按住说话与顶栏完整显示](docs/screenshots/23_v170_voice_bar_and_full_persona.png) | ![云端 ASR 配置](docs/screenshots/24_v170_asr_model_settings.png) |
+
 ---
 
 ## Build & Install / 构建与安装
@@ -126,6 +131,7 @@ adb shell ime set com.cuekey.keyboard/.ime.AiReplyInputMethodService
    - **Primary Text Model**: `deepseek-ai/DeepSeek-V4.1-Flash`
    - **Fallback Text Model** (auto failover on 429/5xx/timeout): `Qwen/Qwen3-30B-A3B-Instruct-2507`
    - **Vision Model** (on-demand VL fallback): `Qwen/Qwen3-VL-30B-A3B-Instruct`
+   - **ASR Voice Model** (`/v1/audio/transcriptions`): `FunAudioLLM/SenseVoiceSmall` (or `Qwen/Qwen3-ASR-1.7B`, with optional filler-word cleaning)
    - **Screenshot Engine**: defaults to **离线 OCR 优先（快且免费）**; switchable to **始终使用云端 VL**
 2. Paste your own API Key → **「保存配置」** → **「测试连接」**.
 3. Configure **「我的档案」** (personal facts & anti-fabrication guard) and target personas in **「档案」**, adjust keyboard height (32%–62%) or export/import `cuekey-backup.json` in **「引导」**.

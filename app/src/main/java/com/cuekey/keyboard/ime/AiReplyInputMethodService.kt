@@ -17,6 +17,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.view.Gravity
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
@@ -56,6 +57,8 @@ import com.cuekey.keyboard.model.ReplyCandidate
 import com.cuekey.keyboard.model.ScreenshotEngineMode
 import com.cuekey.keyboard.storage.SecurePrefsRepository
 import com.cuekey.keyboard.ui.MainActivity
+import com.cuekey.keyboard.voice.PcmWavVoiceRecorder
+import com.cuekey.keyboard.voice.VoiceRecordingResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -75,7 +78,7 @@ import kotlinx.coroutines.withContext
 class AiReplyInputMethodService : InputMethodService() {
 
     private enum class KeyboardMode { REPLY, ASK_AI }
-    private enum class VoiceTarget { REFINE_REPLY, ASK_AI }
+    private enum class VoiceTarget { DIRECT_DICTATION, REFINE_REPLY, ASK_AI }
 
     private lateinit var repository: SecurePrefsRepository
     private val apiClient = AiApiClient()
@@ -91,8 +94,15 @@ class AiReplyInputMethodService : InputMethodService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var activeJob: Job? = null
     private var askJob: Job? = null
+    private var voiceTranscribeJob: Job? = null
+    private val voiceRecorder = PcmWavVoiceRecorder()
     private var speechRecognizer: SpeechRecognizer? = null
     private var isListeningVoice = false
+    private var isRecordingCloudVoice = false
+    private var holdToTalkActive = false
+    private var holdToTalkCancelling = false
+    private var holdToTalkDownY = 0f
+    private var pendingVoiceRefineBase = ""
     private var voiceTarget = VoiceTarget.REFINE_REPLY
     private var currentMode = KeyboardMode.REPLY
 
@@ -161,6 +171,7 @@ class AiReplyInputMethodService : InputMethodService() {
 
     // Bottom bar
     private lateinit var btnRefreshBatch: TextView
+    private lateinit var btnHoldToTalk: TextView
     private lateinit var btnUndoCommit: TextView
     private lateinit var btnBackspace: TextView
     private lateinit var btnClearInput: TextView
@@ -259,6 +270,8 @@ class AiReplyInputMethodService : InputMethodService() {
     override fun onDestroy() {
         repository.unregisterConfigChangeListener(configPrefListener)
         InMemoryScreenshotCache.clear()
+        voiceRecorder.cancel()
+        voiceTranscribeJob?.cancel()
         stopVoiceListening()
         speechRecognizer?.destroy()
         speechRecognizer = null
@@ -394,6 +407,7 @@ class AiReplyInputMethodService : InputMethodService() {
         askAiMessagesContainer = view.findViewById(R.id.askAiMessagesContainer)
 
         btnRefreshBatch = view.findViewById(R.id.btnRefreshBatch)
+        btnHoldToTalk = view.findViewById(R.id.btnHoldToTalk)
         btnUndoCommit = view.findViewById(R.id.btnUndoCommit)
         btnBackspace = view.findViewById(R.id.btnBackspace)
         btnClearInput = view.findViewById(R.id.btnClearInput)
@@ -509,7 +523,9 @@ class AiReplyInputMethodService : InputMethodService() {
             tvAskHeaderStatus.text = "已停止当前回答"
         }
 
-        // Shared bottom micro-edit bar
+        // Shared bottom micro-edit bar + press-to-talk
+        setupHoldToTalkListener()
+
         btnRefreshBatch.setOnClickListener {
             if (currentMode == KeyboardMode.REPLY) {
                 handleRefreshBatch()
@@ -1399,6 +1415,10 @@ class AiReplyInputMethodService : InputMethodService() {
     }
 
     private fun toggleVoiceCapture(target: VoiceTarget) {
+        if (isRecordingCloudVoice) {
+            finishCloudVoiceRecording(cancelled = false)
+            return
+        }
         if (isListeningVoice) {
             stopVoiceListening()
             if (target == VoiceTarget.ASK_AI) {
@@ -1408,15 +1428,8 @@ class AiReplyInputMethodService : InputMethodService() {
             }
             return
         }
-        val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED
-        if (!granted) {
+        if (!hasRecordAudioPermission()) {
             val msg = "尚未授予麦克风权限，请点右下角「设置」→「引导」授予麦克风权限。"
-            if (target == VoiceTarget.ASK_AI) showAskError(msg) else showMessage(msg)
-            return
-        }
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            val msg = "当前设备未启用系统语音识别服务，请改用文字输入。"
             if (target == VoiceTarget.ASK_AI) showAskError(msg) else showMessage(msg)
             return
         }
@@ -1427,6 +1440,245 @@ class AiReplyInputMethodService : InputMethodService() {
             ""
         }
 
+        val apiKey = repository.getApiKey()
+        if (apiKey.isNotBlank()) {
+            // Primary path: cross-ROM SiliconFlow / OpenAI-compatible Cloud ASR (no Google Voice Services needed)
+            startCloudVoiceRecording(target, baseReplyForRefine)
+            return
+        }
+
+        // Offline / no-API-key fallback: Android native SpeechRecognizer
+        startNativeSpeechRecognizer(target, baseReplyForRefine)
+    }
+
+    private fun setupHoldToTalkListener() {
+        val cancelThresholdPx = 64f * resources.displayMetrics.density
+        btnHoldToTalk.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    view.isPressed = true
+                    if (!hasRecordAudioPermission()) {
+                        val msg = "尚未授予麦克风权限，请点右下角「设置」→「引导」授予麦克风权限。"
+                        if (currentMode == KeyboardMode.ASK_AI) showAskError(msg) else showMessage(msg)
+                        return@setOnTouchListener true
+                    }
+                    holdToTalkDownY = event.y
+                    holdToTalkCancelling = false
+                    val apiKey = repository.getApiKey()
+                    if (apiKey.isNotBlank()) {
+                        holdToTalkActive = true
+                        startCloudVoiceRecording(VoiceTarget.DIRECT_DICTATION, "")
+                    } else {
+                        holdToTalkActive = false
+                        startNativeSpeechRecognizer(VoiceTarget.DIRECT_DICTATION, "")
+                    }
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (holdToTalkActive && isRecordingCloudVoice) {
+                        val isCancelling = (holdToTalkDownY - event.y) > cancelThresholdPx
+                        if (isCancelling != holdToTalkCancelling) {
+                            holdToTalkCancelling = isCancelling
+                            updateHoldToTalkVisual(elapsedMs = null)
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    view.isPressed = false
+                    if (holdToTalkActive && isRecordingCloudVoice) {
+                        val shouldCancel = holdToTalkCancelling || event.actionMasked == MotionEvent.ACTION_CANCEL
+                        holdToTalkActive = false
+                        holdToTalkCancelling = false
+                        finishCloudVoiceRecording(cancelled = shouldCancel)
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun hasRecordAudioPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun startCloudVoiceRecording(target: VoiceTarget, baseReplyForRefine: String) {
+        voiceTarget = target
+        pendingVoiceRefineBase = baseReplyForRefine
+        voiceTranscribeJob?.cancel()
+
+        val startResult = voiceRecorder.start { elapsedMs ->
+            rootView?.post {
+                if (!isRecordingCloudVoice) return@post
+                val secStr = String.format("%.1fs", elapsedMs / 1000f)
+                when (voiceTarget) {
+                    VoiceTarget.DIRECT_DICTATION -> updateHoldToTalkVisual(elapsedMs)
+                    VoiceTarget.ASK_AI -> {
+                        btnAskVoice.text = "● 完成 $secStr"
+                        tvAskHeaderStatus.text = "🎤 正在听 · $secStr（再点停止并提问）"
+                    }
+                    VoiceTarget.REFINE_REPLY -> {
+                        tvContextBanner.text = "🎤 正在听 · $secStr（再点「语音改」完成）"
+                    }
+                }
+            }
+        }
+
+        if (startResult.isFailure) {
+            holdToTalkActive = false
+            isRecordingCloudVoice = false
+            resetHoldToTalkVisual()
+            val errMsg = startResult.exceptionOrNull()?.message ?: "启动录音失败，请重试。"
+            if (target == VoiceTarget.ASK_AI) showAskError(errMsg) else showMessage(errMsg)
+            return
+        }
+
+        isRecordingCloudVoice = true
+        when (target) {
+            VoiceTarget.DIRECT_DICTATION -> {
+                updateHoldToTalkVisual(elapsedMs = 0L)
+                setStatusBannerForActiveMode("🎤 正在听 · 0.0s（上滑取消）")
+            }
+            VoiceTarget.ASK_AI -> {
+                btnAskVoice.text = "● 完成"
+                tvAskHeaderStatus.text = "🎤 正在听…说完再点「语音问」自动发问"
+            }
+            VoiceTarget.REFINE_REPLY -> {
+                tvContextBanner.text = "🎤 正在听…说完再点「语音改」自动整理"
+                renderQuickRefineChips()
+            }
+        }
+    }
+
+    private fun finishCloudVoiceRecording(cancelled: Boolean) {
+        isRecordingCloudVoice = false
+        val target = voiceTarget
+        val refineBase = pendingVoiceRefineBase
+        btnAskVoice.text = "🎤 语音问"
+        renderQuickRefineChips()
+
+        if (cancelled) {
+            voiceRecorder.cancel()
+            resetHoldToTalkVisual()
+            setStatusBannerForActiveMode("已取消语音输入")
+            return
+        }
+
+        val recorded = voiceRecorder.stopAndEncodeWav()
+        when (recorded) {
+            is VoiceRecordingResult.TooShort -> {
+                resetHoldToTalkVisual()
+                setStatusBannerForActiveMode("说话时间太短，请按住说话（至少 0.4 秒）")
+                return
+            }
+            is VoiceRecordingResult.Error -> {
+                resetHoldToTalkVisual()
+                setStatusBannerForActiveMode(recorded.message)
+                return
+            }
+            is VoiceRecordingResult.Success -> {
+                if (target == VoiceTarget.DIRECT_DICTATION) {
+                    btnHoldToTalk.setBackgroundResource(R.drawable.bg_pill_action)
+                    btnHoldToTalk.setTextColor(ContextCompat.getColor(this, R.color.accent_primary))
+                    btnHoldToTalk.text = "正在转写语音…"
+                }
+                setStatusBannerForActiveMode("正在云端语音转写…")
+
+                voiceTranscribeJob?.cancel()
+                voiceTranscribeJob = serviceScope.launch {
+                    try {
+                        val config = repository.getConfig()
+                        val apiKey = repository.getApiKey()
+                        val result = apiClient.transcribeAudio(recorded.wavBytes, config, apiKey)
+                        result.onSuccess { text ->
+                            onVoiceTranscribed(text, target, refineBase)
+                        }.onFailure { err ->
+                            val msg = err.message ?: "语音转写失败，请重试。"
+                            if (target == VoiceTarget.ASK_AI) showAskError(msg) else setStatusBannerForActiveMode(msg)
+                        }
+                    } finally {
+                        resetHoldToTalkVisual()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun onVoiceTranscribed(
+        spoken: String,
+        target: VoiceTarget,
+        baseReplyForRefine: String
+    ) {
+        val clean = spoken.trim()
+        if (clean.isEmpty()) return
+        when (target) {
+            VoiceTarget.DIRECT_DICTATION -> {
+                insertTextIntoInput(clean, replaceDraft = false)
+                setStatusBannerForActiveMode("语音已上屏（可点撤销）：${clean.take(18)}")
+            }
+            VoiceTarget.ASK_AI -> {
+                sendAskAiQuestion(question = clean, sourceTag = "语音问")
+            }
+            VoiceTarget.REFINE_REPLY -> {
+                if (baseReplyForRefine.isNotBlank()) {
+                    tvContextBanner.text = "语音要求：$clean"
+                    executeRefineTask(
+                        baseReply = baseReplyForRefine,
+                        instruction = clean,
+                        label = "按语音要求「${clean.take(12)}」改写中…",
+                        splitIntoTwo = clean.contains("两句") || clean.contains("拆")
+                    )
+                } else {
+                    tvContextBanner.text = "语音口语：$clean"
+                    runPipelineTask(
+                        mode = AssistMode.KEYWORD_EXPAND,
+                        contextText = clean,
+                        preferredTone = selectedToneName,
+                        avoidReplies = emptyList(),
+                        loadingLabel = "阶段 1/2：正在把语音口语整理为结构化候选…"
+                    )
+                }
+            }
+        }
+    }
+
+    private fun updateHoldToTalkVisual(elapsedMs: Long?) {
+        if (holdToTalkCancelling) {
+            btnHoldToTalk.setBackgroundResource(R.drawable.bg_badge_risk_high)
+            btnHoldToTalk.setTextColor(ContextCompat.getColor(this, R.color.risk_high_text))
+            btnHoldToTalk.text = "松手取消录音"
+            setStatusBannerForActiveMode("松手即可取消本次录音")
+        } else {
+            btnHoldToTalk.setBackgroundResource(R.drawable.bg_pill_primary)
+            btnHoldToTalk.setTextColor(ContextCompat.getColor(this, R.color.text_on_dark))
+            val secLabel = if (elapsedMs != null) String.format("%.1fs", elapsedMs / 1000f) else "…"
+            btnHoldToTalk.text = "正在听 · $secLabel（上滑取消）"
+        }
+    }
+
+    private fun resetHoldToTalkVisual() {
+        btnHoldToTalk.setBackgroundResource(R.drawable.bg_chip_recommended)
+        btnHoldToTalk.setTextColor(ContextCompat.getColor(this, R.color.accent_primary_dark))
+        btnHoldToTalk.text = "🎤 按住说话（纯语音直出）"
+    }
+
+    private fun setStatusBannerForActiveMode(msg: String) {
+        if (currentMode == KeyboardMode.ASK_AI) {
+            tvAskHeaderStatus.text = msg
+        } else {
+            tvContextBanner.text = msg
+        }
+    }
+
+    private fun startNativeSpeechRecognizer(target: VoiceTarget, baseReplyForRefine: String) {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            val msg = "未配置云端 API Key 且当前设备无系统语音服务，请先到「设置」→「模型」配置密钥。"
+            if (target == VoiceTarget.ASK_AI) showAskError(msg) else showMessage(msg)
+            return
+        }
+
         voiceTarget = target
         try {
             if (speechRecognizer == null) {
@@ -1435,12 +1687,20 @@ class AiReplyInputMethodService : InputMethodService() {
             speechRecognizer?.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
                     isListeningVoice = true
-                    if (voiceTarget == VoiceTarget.ASK_AI) {
-                        tvAskHeaderStatus.text = "🎤 正在聆听你的问题…说完自动发问"
-                        btnAskVoice.text = "● 聆听中"
-                    } else {
-                        tvContextBanner.text = "🎤 正在聆听要求…说完自动整理"
-                        renderQuickRefineChips()
+                    when (voiceTarget) {
+                        VoiceTarget.DIRECT_DICTATION -> {
+                            btnHoldToTalk.setBackgroundResource(R.drawable.bg_pill_primary)
+                            btnHoldToTalk.setTextColor(ContextCompat.getColor(this@AiReplyInputMethodService, R.color.text_on_dark))
+                            btnHoldToTalk.text = "离线语音聆听中…"
+                        }
+                        VoiceTarget.ASK_AI -> {
+                            tvAskHeaderStatus.text = "🎤 正在聆听你的问题…说完自动发问"
+                            btnAskVoice.text = "● 聆听中"
+                        }
+                        VoiceTarget.REFINE_REPLY -> {
+                            tvContextBanner.text = "🎤 正在聆听要求…说完自动整理"
+                            renderQuickRefineChips()
+                        }
                     }
                 }
                 override fun onBeginningOfSpeech() {}
@@ -1449,49 +1709,28 @@ class AiReplyInputMethodService : InputMethodService() {
                 override fun onEndOfSpeech() {
                     isListeningVoice = false
                     btnAskVoice.text = "🎤 语音问"
+                    resetHoldToTalkVisual()
                     renderQuickRefineChips()
                 }
                 override fun onError(error: Int) {
                     isListeningVoice = false
                     btnAskVoice.text = "🎤 语音问"
+                    resetHoldToTalkVisual()
                     renderQuickRefineChips()
-                    if (voiceTarget == VoiceTarget.ASK_AI) {
-                        tvAskHeaderStatus.text = "未识别到清晰语音，请重试"
-                    } else {
-                        tvContextBanner.text = "未识别到清晰语音，请重试"
-                    }
+                    setStatusBannerForActiveMode("未识别到清晰语音，请重试")
                 }
                 override fun onResults(results: Bundle?) {
                     isListeningVoice = false
                     btnAskVoice.text = "🎤 语音问"
+                    resetHoldToTalkVisual()
                     renderQuickRefineChips()
                     val spoken = results
                         ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull()
                         ?.trim()
                         .orEmpty()
-                    if (spoken.isEmpty()) return
-
-                    if (voiceTarget == VoiceTarget.ASK_AI) {
-                        sendAskAiQuestion(question = spoken, sourceTag = "语音问")
-                    } else if (baseReplyForRefine.isNotBlank()) {
-                        tvContextBanner.text = "语音要求：$spoken"
-                        executeRefineTask(
-                            baseReply = baseReplyForRefine,
-                            instruction = spoken,
-                            label = "按语音要求「${spoken.take(12)}」改写中…",
-                            splitIntoTwo = spoken.contains("两句") || spoken.contains("拆")
-                        )
-                    } else {
-                        // In ai_prompt or empty reply state, voice directly expands into structured prompt/reply!
-                        tvContextBanner.text = "语音口语：$spoken"
-                        runPipelineTask(
-                            mode = AssistMode.KEYWORD_EXPAND,
-                            contextText = spoken,
-                            preferredTone = selectedToneName,
-                            avoidReplies = emptyList(),
-                            loadingLabel = "阶段 1/2：正在把语音口语整理为结构化候选…"
-                        )
+                    if (spoken.isNotEmpty()) {
+                        onVoiceTranscribed(spoken, voiceTarget, baseReplyForRefine)
                     }
                 }
                 override fun onPartialResults(partialResults: Bundle?) {}
@@ -1507,17 +1746,27 @@ class AiReplyInputMethodService : InputMethodService() {
         } catch (_: Exception) {
             isListeningVoice = false
             btnAskVoice.text = "🎤 语音问"
+            resetHoldToTalkVisual()
             renderQuickRefineChips()
-            val msg = "语音识别启动失败，请改用文字输入。"
+            val msg = "离线语音识别启动失败，请配置云端密钥或改用文字输入。"
             if (target == VoiceTarget.ASK_AI) showAskError(msg) else showMessage(msg)
         }
     }
 
     private fun stopVoiceListening() {
         isListeningVoice = false
+        if (isRecordingCloudVoice) {
+            isRecordingCloudVoice = false
+            holdToTalkActive = false
+            holdToTalkCancelling = false
+            voiceRecorder.cancel()
+        }
         try {
             speechRecognizer?.stopListening()
         } catch (_: Exception) {
+        }
+        if (rootView != null) {
+            resetHoldToTalkVisual()
         }
     }
 
@@ -1782,7 +2031,7 @@ class AiReplyInputMethodService : InputMethodService() {
         val pack = repository.getActiveScenarioPack()
         val persona = repository.getActivePersona()
         btnScenarioPack.text = "${pack.icon} ${pack.name.take(4)} ▾"
-        btnPersona.text = "${persona.name.take(6)} ▾"
+        btnPersona.text = "${persona.name} ▾"
         val oneTapReady = ScreenshotRouteResolver.resolve(
             accessibilityServiceRunning = ScreenCaptureAccessibilityService.isEnabled(),
             sdkInt = Build.VERSION.SDK_INT
@@ -1856,8 +2105,8 @@ class AiReplyInputMethodService : InputMethodService() {
         quickRefineContainer.addView(appendBtn)
 
         val voiceBtn = TextView(this).apply {
-            val listeningRefine = isListeningVoice && voiceTarget == VoiceTarget.REFINE_REPLY
-            text = if (listeningRefine) "● 聆听中" else "🎤 语音改"
+            val listeningRefine = (isListeningVoice || isRecordingCloudVoice) && voiceTarget == VoiceTarget.REFINE_REPLY
+            text = if (listeningRefine) "● 完成语音" else "🎤 语音改"
             textSize = 11f
             setPadding((9 * dp).toInt(), (3 * dp).toInt(), (9 * dp).toInt(), (3 * dp).toInt())
             if (listeningRefine) {

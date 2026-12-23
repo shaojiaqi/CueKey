@@ -3,6 +3,7 @@ package com.cuekey.keyboard.core
 import com.cuekey.keyboard.model.AiConfig
 import com.cuekey.keyboard.model.AssistMode
 import com.cuekey.keyboard.model.PersonaProfile
+import com.cuekey.keyboard.voice.VoiceFillerCleaner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -16,6 +17,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -72,6 +74,12 @@ interface LlmGateway {
     ): String
 
     suspend fun testConnection(config: AiConfig, apiKey: String): ConnectionTestResult
+
+    suspend fun transcribeAudio(
+        wavBytes: ByteArray,
+        config: AiConfig,
+        apiKey: String
+    ): Result<String> = Result.failure(UnsupportedOperationException("ASR not configured"))
 
     fun consumeLastFailoverNotice(): String? = null
 }
@@ -375,6 +383,95 @@ class AiApiClient(
                 latencyMs = latency,
                 message = e.message ?: "连接失败，请检查网络或配置"
             )
+        }
+    }
+
+    /**
+     * Uploads a 16kHz mono WAV payload to OpenAI-compatible `/v1/audio/transcriptions`
+     * (e.g. SiliconFlow FunAudioLLM/SenseVoiceSmall or Qwen/Qwen3-ASR-1.7B).
+     */
+    override suspend fun transcribeAudio(
+        wavBytes: ByteArray,
+        config: AiConfig,
+        apiKey: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val key = apiKey.trim()
+        if (key.isEmpty()) {
+            return@withContext Result.failure(IllegalStateException("尚未配置 API Key，无法调用云端语音识别。"))
+        }
+        if (wavBytes.size <= 44) {
+            return@withContext Result.failure(IllegalArgumentException("录音数据为空，请重试。"))
+        }
+
+        val endpoint = normalizeAudioTranscriptionsEndpoint(config.baseUrl)
+        val model = config.asrModel.trim().ifEmpty { AiConfig.DEFAULT_ASR_MODEL }
+        val multipartBody = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("model", model)
+            .addFormDataPart(
+                "file",
+                "voice.wav",
+                wavBytes.toRequestBody("audio/wav".toMediaType())
+            )
+            .build()
+
+        val request = Request.Builder()
+            .url(endpoint)
+            .addHeader("Authorization", "Bearer $key")
+            .post(multipartBody)
+            .build()
+
+        try {
+            httpClient.newCall(request).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    val failure = mapHttpFailure(response.code, raw, prefix = "语音识别失败")
+                    return@withContext Result.failure(failure)
+                }
+                val parsedText = extractTranscriptionText(raw)
+                val finalText = if (config.voiceAutoCleanFillers) {
+                    VoiceFillerCleaner.clean(parsedText)
+                } else {
+                    VoiceFillerCleaner.stripAsrTagsOnly(parsedText)
+                }
+                if (finalText.isBlank()) {
+                    Result.failure(IllegalStateException("未识别到清晰人声，请靠近麦克风重试。"))
+                } else {
+                    Result.success(finalText)
+                }
+            }
+        } catch (e: SocketTimeoutException) {
+            Result.failure(ApiCallException(null, true, "语音识别响应超时，请稍后重试", e))
+        } catch (e: UnknownHostException) {
+            Result.failure(ApiCallException(null, true, "网络连接不可用，无法调用云端语音识别", e))
+        } catch (e: IOException) {
+            Result.failure(ApiCallException(null, true, "网络波动导致语音识别中断，请重试", e))
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(e.message ?: "语音识别失败，请重试"))
+        }
+    }
+
+    private fun extractTranscriptionText(rawBody: String): String {
+        val trimmed = rawBody.trim()
+        if (trimmed.isEmpty()) return ""
+        return try {
+            val root = json.parseToJsonElement(trimmed).jsonObject
+            (root["text"] as? JsonPrimitive)?.contentOrNull.orEmpty().trim()
+        } catch (_: Exception) {
+            // Some plain-text endpoints may return raw text directly
+            trimmed
+        }
+    }
+
+    private fun normalizeAudioTranscriptionsEndpoint(baseUrl: String): String {
+        val clean = baseUrl.trim().trimEnd('/')
+            .ifEmpty { AiConfig.DEFAULT_SILICONFLOW_BASE_URL }
+        return when {
+            clean.endsWith("/audio/transcriptions") -> clean
+            clean.endsWith("/chat/completions") ->
+                clean.removeSuffix("/chat/completions") + "/audio/transcriptions"
+            clean.endsWith("/v1") -> "$clean/audio/transcriptions"
+            else -> "$clean/v1/audio/transcriptions"
         }
     }
 
