@@ -108,7 +108,7 @@ object ChatScreenshotLayoutParser {
     private val pureUnreadBadgeRegex = Regex("^[<←‹«\\s（(\\[]*\\d+\\+?[)）\\]\\s>]*$")
     private val leadingArrowRegex = Regex("^[<←‹«\\s]+")
     private val trailingMenuRegex = Regex("[…·•⋮\\s]+$")
-    private val mockHeaderRegex = Regex("^(?:模拟对话|聊天记录|对话)\\s*[·:：\\-]\\s*(.+)$")
+    private val mockHeaderRegex = Regex("^(?:模拟对话|聊天记录|对话)\\s*[·.•:：\\-\\s]+\\s*(.+)$")
 
     fun parse(rawLines: List<OcrTextLine>): ParsedChatScreenshot {
         val cleaned = rawLines

@@ -122,6 +122,15 @@
                         android:text="• 麦克风权限（语音提要求）：检测中…"
                         android:textColor="@color/text_secondary"
                         android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/tvStatusAccessibility"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="• 一键截屏无障碍服务：检测中…"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="13sp" />
                 </LinearLayout>
 
                 <LinearLayout
@@ -170,6 +179,22 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
                         android:text="4. 授予麦克风权限（用于「语音提要求」）" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnOpenAccessibilitySettings"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="5. 开启「一键截屏」无障碍服务（可选）" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="隐私说明：该无障碍服务仅用于点击「一键截屏」瞬间内存截屏，不读取界面控件树、不写入相册、绝不自动点击或发送。"
+                        android:textColor="@color/text_muted"
+                        android:textSize="11.5sp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnGoSandbox"

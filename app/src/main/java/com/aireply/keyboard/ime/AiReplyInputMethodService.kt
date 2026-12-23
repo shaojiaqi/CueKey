@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Bundle
@@ -27,6 +28,10 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.aireply.keyboard.R
+import com.aireply.keyboard.capture.InMemoryScreenshotCache
+import com.aireply.keyboard.capture.ScreenCaptureAccessibilityService
+import com.aireply.keyboard.capture.ScreenshotCaptureRoute
+import com.aireply.keyboard.capture.ScreenshotRouteResolver
 import com.aireply.keyboard.core.AiApiClient
 import com.aireply.keyboard.core.AskAiSession
 import com.aireply.keyboard.core.ClipboardContextBuffer
@@ -57,6 +62,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -252,6 +258,7 @@ class AiReplyInputMethodService : InputMethodService() {
 
     override fun onDestroy() {
         repository.unregisterConfigChangeListener(configPrefListener)
+        InMemoryScreenshotCache.clear()
         stopVoiceListening()
         speechRecognizer?.destroy()
         speechRecognizer = null
@@ -288,12 +295,16 @@ class AiReplyInputMethodService : InputMethodService() {
 
     private fun resetContextForCrossTalk(
         reason: CrossTalkResetReason,
-        cancelActiveJob: Boolean
+        cancelActiveJob: Boolean,
+        clearInMemoryScreenshot: Boolean = true
     ) {
         if (reason == CrossTalkResetReason.NONE) return
         if (cancelActiveJob) {
             activeJob?.cancel()
             activeJob = null
+        }
+        if (clearInMemoryScreenshot) {
+            InMemoryScreenshotCache.clear()
         }
         clipboardBuffer.clear()
         lastMode = null
@@ -449,12 +460,16 @@ class AiReplyInputMethodService : InputMethodService() {
 
         btnPrivacyClear.setOnClickListener { performPrivacyClear() }
         btnReadClipboard.setOnClickListener { handleReadClipboard() }
-        btnReadScreenshot.setOnClickListener { handleReadScreenshot(forceCloudVl = false) }
+        btnReadScreenshot.setOnClickListener {
+            handleReadScreenshot(forceCloudVl = false, reuseInMemoryIfAvailable = false)
+        }
         btnReadScreenshot.setOnLongClickListener {
-            handleReadScreenshot(forceCloudVl = true)
+            handleReadScreenshot(forceCloudVl = true, reuseInMemoryIfAvailable = false)
             true
         }
-        btnFallbackToVl.setOnClickListener { handleReadScreenshot(forceCloudVl = true) }
+        btnFallbackToVl.setOnClickListener {
+            handleReadScreenshot(forceCloudVl = true, reuseInMemoryIfAvailable = true)
+        }
         btnQuickCreatePersona.setOnClickListener {
             val name = unmatchedDetectedContactName.orEmpty()
             val intent = Intent(this, MainActivity::class.java).apply {
@@ -611,35 +626,78 @@ class AiReplyInputMethodService : InputMethodService() {
         previousJob?.cancel()
         val config = repository.getConfig()
         val preferOfflineOcr = !forceCloudVl && config.screenshotEngineMode == ScreenshotEngineMode.OFFLINE_OCR_FIRST
+        val useOneTapCapture = ScreenshotRouteResolver.resolve(
+            accessibilityServiceRunning = ScreenCaptureAccessibilityService.isEnabled(),
+            sdkInt = Build.VERSION.SDK_INT
+        ) == ScreenshotCaptureRoute.ONE_TAP_ACCESSIBILITY
+
         setAskLoading(
             true,
-            if (preferOfflineOcr) "正在读取最新截图并执行端侧离线 OCR…" else "正在读取最新截图并调用云端 VL 解析…"
+            when {
+                useOneTapCapture -> "正在自动收起键盘并内存截屏…"
+                preferOfflineOcr -> "正在读取最新截图并执行端侧离线 OCR…"
+                else -> "正在读取最新截图并调用云端 VL 解析…"
+            }
         )
 
         val job = serviceScope.launch {
             try {
-                val loaded = withContext(Dispatchers.IO) {
-                    ScreenshotReader.readLatestScreenshotBitmap(
-                        context = applicationContext,
-                        maxDimension = 1440,
-                        previousScreenshotKey = if (forceCloudVl) null else lastAskScreenshotKey
+                val bitmap: Bitmap
+                val ownedLocally: Boolean
+                val capturedAtMs: Long
+                val sourceIsInMemory: Boolean
+
+                if (useOneTapCapture) {
+                    val frame = captureOneTapInMemoryScreenshot()
+                    bitmap = frame.value
+                    capturedAtMs = frame.capturedAtMs
+                    ownedLocally = false
+                    sourceIsInMemory = true
+                    setAskLoading(
+                        true,
+                        if (preferOfflineOcr) "内存截屏完成，正在端侧离线 OCR…" else "内存截屏完成，云端 VL 解析中…"
                     )
+                } else {
+                    val loaded = withContext(Dispatchers.IO) {
+                        ScreenshotReader.readLatestScreenshotBitmap(
+                            context = applicationContext,
+                            maxDimension = 1440,
+                            previousScreenshotKey = if (forceCloudVl) null else lastAskScreenshotKey
+                        )
+                    }
+                    lastAskScreenshotKey = loaded.uniqueKey
+                    bitmap = loaded.bitmap
+                    capturedAtMs = loaded.capturedAtMs
+                    ownedLocally = true
+                    sourceIsInMemory = false
                 }
-                lastAskScreenshotKey = loaded.uniqueKey
-                val ageShort = ScreenshotSelector.formatScreenshotAgeShort(loaded.capturedAtMs)
-                val staleWarning = ScreenshotSelector.buildStaleScreenshotWarning(loaded.capturedAtMs)
+
+                val ageShort = if (sourceIsInMemory) {
+                    "内存截屏"
+                } else {
+                    ScreenshotSelector.formatScreenshotAgeShort(capturedAtMs)
+                }
+                val staleWarning = if (sourceIsInMemory) {
+                    null
+                } else {
+                    ScreenshotSelector.buildStaleScreenshotWarning(capturedAtMs)
+                }
 
                 var engineBadge = "云端 VL"
                 val extracted: String
                 try {
                     if (preferOfflineOcr) {
-                        val ocr = OfflineScreenshotOcrEngine.recognize(loaded.bitmap)
+                        val ocr = OfflineScreenshotOcrEngine.recognize(bitmap)
                         val parsed = ChatScreenshotLayoutParser.parse(ocr.lines)
                         val rawJoined = ocr.lines.joinToString("\n") { it.text }.trim()
                         val bestOfflineText = if (parsed.totalCharCount >= 12) parsed.formattedTranscript else rawJoined
                         if (bestOfflineText.replace(Regex("\\s+"), "").length >= 12) {
                             extracted = bestOfflineText
-                            engineBadge = "离线 OCR ${ocr.elapsedMs}ms · $ageShort"
+                            engineBadge = if (sourceIsInMemory) {
+                                "一键截屏 ${ocr.elapsedMs}ms"
+                            } else {
+                                "离线 OCR ${ocr.elapsedMs}ms · $ageShort"
+                            }
                             tvAskHeaderStatus.text = if (staleWarning != null) {
                                 "⚠️ $staleWarning"
                             } else {
@@ -649,7 +707,7 @@ class AiReplyInputMethodService : InputMethodService() {
                             // Automatic VL fallback for pure images / charts / memes
                             setAskLoading(true, "文字较少，自动切换 Qwen3-VL 看画面…")
                             val base64 = withContext(Dispatchers.IO) {
-                                ScreenshotReader.encodeBitmapToBase64Jpeg(loaded.bitmap)
+                                ScreenshotReader.encodeBitmapToBase64Jpeg(bitmap)
                             }
                             extracted = apiClient.visionCompletion(
                                 config = config,
@@ -663,7 +721,7 @@ class AiReplyInputMethodService : InputMethodService() {
                     } else {
                         setAskLoading(true, "Qwen3-VL 解析截图中（$ageShort）…")
                         val base64 = withContext(Dispatchers.IO) {
-                            ScreenshotReader.encodeBitmapToBase64Jpeg(loaded.bitmap)
+                            ScreenshotReader.encodeBitmapToBase64Jpeg(bitmap)
                         }
                         extracted = apiClient.visionCompletion(
                             config = config,
@@ -675,11 +733,13 @@ class AiReplyInputMethodService : InputMethodService() {
                         engineBadge = "云端 VL · $ageShort"
                     }
                 } finally {
-                    loaded.bitmap.recycle()
+                    if (ownedLocally && !bitmap.isRecycled) {
+                        bitmap.recycle()
+                    }
                 }
 
                 if (extracted.isBlank()) {
-                    throw IllegalStateException("未能从最新截图中识别出有效内容。")
+                    throw IllegalStateException("未能从截图中识别出有效内容。")
                 }
 
                 val extraInputQuestion = readCurrentInputFieldText().trim()
@@ -883,6 +943,7 @@ class AiReplyInputMethodService : InputMethodService() {
 
     private fun performPrivacyClear() {
         activeJob?.cancel()
+        InMemoryScreenshotCache.clear()
         stopVoiceListening()
         clipboardBuffer.clear()
         lastMode = null
@@ -987,7 +1048,24 @@ class AiReplyInputMethodService : InputMethodService() {
         )
     }
 
-    private fun handleReadScreenshot(forceCloudVl: Boolean = false) {
+    private suspend fun captureOneTapInMemoryScreenshot(): com.aireply.keyboard.capture.CachedFrame<Bitmap> {
+        requestHideSelf(0)
+        delay(340L)
+        val result = try {
+            ScreenCaptureAccessibilityService.captureScreenBitmap()
+        } finally {
+            requestShowSelf(0)
+        }
+        val bitmap = result.getOrElse { err ->
+            throw IllegalStateException(err.message ?: "一键内存截屏失败，请稍后重试。")
+        }
+        return InMemoryScreenshotCache.put(bitmap, System.currentTimeMillis())
+    }
+
+    private fun handleReadScreenshot(
+        forceCloudVl: Boolean = false,
+        reuseInMemoryIfAvailable: Boolean = false
+    ) {
         val apiKey = repository.getApiKey()
         if (apiKey.isBlank()) {
             showMessage("请先点右下角「设置」配置硅基流动 API Key。")
@@ -1002,24 +1080,86 @@ class AiReplyInputMethodService : InputMethodService() {
 
         val config = repository.getConfig()
         val useOfflineOcr = !forceCloudVl && config.screenshotEngineMode == ScreenshotEngineMode.OFFLINE_OCR_FIRST
+        val cachedInMemory = if (reuseInMemoryIfAvailable) InMemoryScreenshotCache.peek() else null
+        val useOneTapCapture = cachedInMemory == null && ScreenshotRouteResolver.resolve(
+            accessibilityServiceRunning = ScreenCaptureAccessibilityService.isEnabled(),
+            sdkInt = Build.VERSION.SDK_INT
+        ) == ScreenshotCaptureRoute.ONE_TAP_ACCESSIBILITY
+
         setLoading(
             true,
-            if (useOfflineOcr) "端侧离线 OCR 极速识图中（不出设备）…" else "正在读取最新截图并调用云端 VL…"
+            when {
+                cachedInMemory != null -> "正在复用内存截图调用云端 Qwen3-VL…"
+                useOneTapCapture -> "正在自动收起键盘并内存截屏…"
+                useOfflineOcr -> "端侧离线 OCR 极速识图中（不出设备）…"
+                else -> "正在读取最新截图并调用云端 VL…"
+            }
         )
 
         val job = serviceScope.launch {
             try {
-                val loaded = withContext(Dispatchers.IO) {
-                    ScreenshotReader.readLatestScreenshotBitmap(
-                        context = applicationContext,
-                        maxDimension = 1440,
-                        previousScreenshotKey = if (forceCloudVl) null else lastProcessedScreenshotKey
-                    )
+                val bitmap: Bitmap
+                val ownedLocally: Boolean
+                val displayName: String
+                val capturedAtMs: Long
+                val isSameAsPrevious: Boolean
+                val sourceIsInMemory: Boolean
+
+                when {
+                    cachedInMemory != null -> {
+                        bitmap = cachedInMemory.value
+                        ownedLocally = false
+                        displayName = "内存截屏"
+                        capturedAtMs = cachedInMemory.capturedAtMs
+                        isSameAsPrevious = false
+                        sourceIsInMemory = true
+                    }
+                    useOneTapCapture -> {
+                        val frame = captureOneTapInMemoryScreenshot()
+                        bitmap = frame.value
+                        ownedLocally = false
+                        displayName = "一键内存截屏"
+                        capturedAtMs = frame.capturedAtMs
+                        isSameAsPrevious = false
+                        sourceIsInMemory = true
+                        setLoading(
+                            true,
+                            if (useOfflineOcr) "内存截屏完成，端侧离线 OCR 识图中…" else "内存截屏完成，云端 VL 解析中…"
+                        )
+                    }
+                    else -> {
+                        val loaded = withContext(Dispatchers.IO) {
+                            ScreenshotReader.readLatestScreenshotBitmap(
+                                context = applicationContext,
+                                maxDimension = 1440,
+                                previousScreenshotKey = if (forceCloudVl) null else lastProcessedScreenshotKey
+                            )
+                        }
+                        lastProcessedScreenshotKey = loaded.uniqueKey
+                        bitmap = loaded.bitmap
+                        ownedLocally = true
+                        displayName = loaded.displayName
+                        capturedAtMs = loaded.capturedAtMs
+                        isSameAsPrevious = loaded.isSameAsPrevious
+                        sourceIsInMemory = false
+                    }
                 }
-                lastProcessedScreenshotKey = loaded.uniqueKey
-                val ageShort = ScreenshotSelector.formatScreenshotAgeShort(loaded.capturedAtMs)
-                val staleWarning = ScreenshotSelector.buildStaleScreenshotWarning(loaded.capturedAtMs)
-                val prefix = if (loaded.isSameAsPrevious) "重读截图" else "新截图"
+
+                val ageShort = if (sourceIsInMemory) {
+                    "内存截屏"
+                } else {
+                    ScreenshotSelector.formatScreenshotAgeShort(capturedAtMs)
+                }
+                val staleWarning = if (sourceIsInMemory) {
+                    null
+                } else {
+                    ScreenshotSelector.buildStaleScreenshotWarning(capturedAtMs)
+                }
+                val prefix = when {
+                    sourceIsInMemory -> "一键截屏"
+                    isSameAsPrevious -> "重读截图"
+                    else -> "新截图"
+                }
                 candidatesContainer.removeAllViews()
 
                 val pack = repository.getActiveScenarioPack()
@@ -1031,7 +1171,7 @@ class AiReplyInputMethodService : InputMethodService() {
 
                 try {
                     if (useOfflineOcr) {
-                        val ocr = OfflineScreenshotOcrEngine.recognize(loaded.bitmap)
+                        val ocr = OfflineScreenshotOcrEngine.recognize(bitmap)
                         val parsed = ChatScreenshotLayoutParser.parse(ocr.lines)
 
                         // Auto-match top-bar contact name to local PersonaProfile
@@ -1044,7 +1184,11 @@ class AiReplyInputMethodService : InputMethodService() {
                                     fromOcrAutoSwitch = true
                                 )
                                 if (switchReason != CrossTalkResetReason.NONE) {
-                                    resetContextForCrossTalk(switchReason, cancelActiveJob = false)
+                                    resetContextForCrossTalk(
+                                        reason = switchReason,
+                                        cancelActiveJob = false,
+                                        clearInMemoryScreenshot = false
+                                    )
                                 }
                                 refreshHeaderAndChips()
                                 "已自动识别对象：${match.matchedPersona.name}"
@@ -1055,7 +1199,7 @@ class AiReplyInputMethodService : InputMethodService() {
                                 btnQuickCreatePersona.visibility = View.VISIBLE
                                 "识别到对象：${match.detectedName}（未建档）"
                             }
-                            else -> "$prefix：${loaded.displayName}"
+                            else -> if (sourceIsInMemory) "一键内存截屏" else "$prefix：$displayName"
                         }
 
                         if (parsed.looksLikeImageHeavy) {
@@ -1070,7 +1214,7 @@ class AiReplyInputMethodService : InputMethodService() {
                             val staleNote = if (staleWarning != null) "\n⚠️ $staleWarning" else ""
                             showMessage(
                                 "端侧离线 OCR 仅识别到 ${parsed.totalCharCount} 字（耗时 ${ocr.elapsedMs}ms · $ageShort），疑似纯图片、表情包或摄影照。$staleNote\n" +
-                                    "请点击上方「改用 VL 看画面」（或长按「读截图」）调用云端视觉模型解析画面。"
+                                    "请点击上方「改用 VL 看画面」（或长按「${btnReadScreenshot.text}」）调用云端视觉模型解析画面。"
                             )
                             return@launch
                         }
@@ -1112,14 +1256,11 @@ class AiReplyInputMethodService : InputMethodService() {
                         )
                     } else {
                         btnFallbackToVl.visibility = View.GONE
-                        tvContextBanner.text = if (staleWarning != null) {
-                            "⚠️ $staleWarning"
-                        } else {
-                            "云端 VL · $ageShort · ${loaded.displayName}"
-                        }
+                        val vlTag = if (cachedInMemory != null) "云端 VL（复用内存截屏）" else "云端 VL · $ageShort"
+                        tvContextBanner.text = if (staleWarning != null) "⚠️ $staleWarning" else vlTag
                         setLoading(true, "云端 Qwen3-VL 视觉解析中（$ageShort）…")
                         val base64 = withContext(Dispatchers.IO) {
-                            ScreenshotReader.encodeBitmapToBase64Jpeg(loaded.bitmap)
+                            ScreenshotReader.encodeBitmapToBase64Jpeg(bitmap)
                         }
                         val activePersona = repository.getActivePersona()
                         response = pipeline.executeFromScreenshot(
@@ -1140,12 +1281,16 @@ class AiReplyInputMethodService : InputMethodService() {
                         )
                         finalBannerText = if (staleWarning != null) {
                             "⚠️ $staleWarning"
+                        } else if (cachedInMemory != null) {
+                            "云端 VL（复用内存截屏）"
                         } else {
-                            "云端 VL · $ageShort · ${loaded.displayName}"
+                            "云端 VL · $ageShort · $displayName"
                         }
                     }
                 } finally {
-                    loaded.bitmap.recycle()
+                    if (ownedLocally && !bitmap.isRecycled) {
+                        bitmap.recycle()
+                    }
                 }
 
                 lastMode = response.mode
@@ -1638,6 +1783,12 @@ class AiReplyInputMethodService : InputMethodService() {
         val persona = repository.getActivePersona()
         btnScenarioPack.text = "${pack.icon} ${pack.name.take(4)} ▾"
         btnPersona.text = "${persona.name.take(6)} ▾"
+        val oneTapReady = ScreenshotRouteResolver.resolve(
+            accessibilityServiceRunning = ScreenCaptureAccessibilityService.isEnabled(),
+            sdkInt = Build.VERSION.SDK_INT
+        ) == ScreenshotCaptureRoute.ONE_TAP_ACCESSIBILITY
+        btnReadScreenshot.text = if (oneTapReady) "一键截屏" else "读截图"
+        btnAskScreenshot.text = if (oneTapReady) "一键截屏问" else "读截图问"
         renderToneChips()
         renderQuickRefineChips()
         renderQuickFollowUps()

@@ -26,6 +26,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import com.aireply.keyboard.BuildConfig
 import com.aireply.keyboard.R
+import com.aireply.keyboard.capture.ScreenCaptureAccessibilityService
 import com.aireply.keyboard.core.AiApiClient
 import com.aireply.keyboard.core.KeyboardHeightCalculator
 import com.aireply.keyboard.core.ScenarioPackCodec
@@ -232,6 +233,14 @@ class MainActivity : AppCompatActivity() {
         binding.btnRequestMicPerm.setOnClickListener {
             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
+        binding.btnOpenAccessibilitySettings.setOnClickListener {
+            Toast.makeText(
+                this,
+                "请在无障碍列表中找到「AI 研判键盘 · 一键内存截屏」开启",
+                Toast.LENGTH_LONG
+            ).show()
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
         binding.btnGoSandbox.setOnClickListener {
             binding.bottomNav.selectedItemId = R.id.nav_sandbox
             binding.etSandboxInput.requestFocus()
@@ -400,6 +409,12 @@ class MainActivity : AppCompatActivity() {
             binding.tvStatusMicPerm,
             "• 麦克风权限：${if (hasMic) "已授权（可使用语音提要求）" else "未授权（按需授予）"}",
             hasMic
+        )
+        val hasAccessibilityCapture = ScreenCaptureAccessibilityService.isEnabledInSystemSettings(this)
+        setStatusText(
+            binding.tvStatusAccessibility,
+            "• 一键截屏无障碍服务：${if (hasAccessibilityCapture) "已开启（点「一键截屏」自动收键盘→内存截屏→弹回研判）" else "未开启（可选，开启后免手动截屏、不写相册）"}",
+            hasAccessibilityCapture
         )
     }
 

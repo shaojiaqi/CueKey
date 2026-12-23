@@ -1,13 +1,16 @@
 # AI 研判键盘（Android）
 
-独立构建的 Android Kotlin AI 聊天辅助输入法（`InputMethodService`），采用 **「场景能力包（ScenarioPack）+ 端侧离线 OCR 优先 + 全局事实防捏造 + 先研判后起草 + 键盘内自由问 AI」** 的双栖架构，现已完整实现 **V1.0 → V1.5.0** 全路线图并在 Google Pixel 8 完成端到端真机实测。
+独立构建的 Android Kotlin AI 聊天辅助输入法（`InputMethodService`），采用 **「场景能力包（ScenarioPack）+ 可选无障碍一键内存截屏 + 端侧离线 OCR 优先 + 全局事实防捏造 + 先研判后起草 + 键盘内自由问 AI」** 的双栖架构，现已完整实现 **V1.0 → V1.6.0** 全路线图并在 Google Pixel 8 完成端到端真机实测。
 
-- **零无障碍权限、零录屏权限、零 App 适配**：基于标准 `InputMethodService` + 剪贴板 / `MediaStore` + `InputConnection.commitText`，通吃微信、飞书、钉钉、ChatGPT、Claude、DeepSeek、Orca 等任意 App。
-- **端侧离线中文 OCR + 自动认人切档 + VL 按需兜底（V1.5.0）**：
+- **默认零无障碍 / 零录屏权限，并支持可选无障碍「一键内存截屏」（V1.6.0）**：
+  - 默认基于标准 `InputMethodService` + 剪贴板 / `MediaStore` + `InputConnection.commitText`，通吃微信、飞书、钉钉、Telegram、ChatGPT、Claude、DeepSeek、Orca 等任意 App。
+  - **可选无障碍一键截屏（`ScreenCaptureAccessibilityService`）**：严格限定 `canTakeScreenshot="true"`、`canRetrieveWindowContent="false"`，**严禁读取任何第三方 App 控件树、严禁自动点击或发送**；开启后点键盘「一键截屏」自动完成 **收起键盘 → 内存静默截屏（不写相册、不落盘）→ 弹回键盘离线 OCR 研判**，且单槽内存缓存可供「用 VL 看图」直接复用，清屏/切对象立即回收销毁；未开启时无缝回退相册读图。
+- **端侧离线中文 OCR + 微信顶栏认人加固 + 防串台 + 键盘高度调节（V1.5.0 – V1.5.1）**：
   - 内置 Google ML Kit 离线中文识别（`com.google.mlkit:text-recognition-chinese:16.0.1`，断网/无 Google Play 也能本地秒出；Pixel 8 实测冷启动 ~590ms、温启动 ~249ms，纯文字截图**零视觉 Token、图片不出设备**）。
-  - 纯 Kotlin 确定性布局解析（`ChatScreenshotLayoutParser`）：自动过滤状态栏/底部输入框/居中时间戳与系统提示，结合气泡左右几何坐标与气泡背景像素色调辅助判定 `[对方]` / `[我]` / `[对方·昵称]`（兼容群聊与单字短消息）。
-  - **顶栏自动认人**：提取聊天顶栏备注名并自动匹配本地对象档案（命中即切换档案，未建档则提示并提供 `+建档` 快捷入口防乱切）。
-  - **双引擎与智能兜底**：模型页可选「离线 OCR 优先（快且免费）」或「始终使用云端 VL」；纯图/表情包（有效字数 `< 12`）自动提示或一键点 `用 VL 看图` / 长按 `读截图` 按需调用 `Qwen3-VL` 看画面。
+  - 纯 Kotlin 确定性布局解析（`ChatScreenshotLayoutParser`）：自动过滤状态栏、底部输入栏、居中时间戳、系统提示与**微信顶栏未读角标（如 `268`/`99+`）**；若忘收键盘直接截屏则自动裁剪忽略本键盘自身文字；结合气泡左右几何坐标与气泡背景像素色调辅助判定 `[对方]` / `[我]` / `[对方·昵称]`（兼容群聊与单字短消息）。
+  - **顶栏自动认人 & 防串台自动清队列**：提取顶栏联系人自动切换对应对象档案（未建档提供 `+建档` 防乱切）；手动切对象、OCR 自动切新对象或前台宿主 App 变化时自动清空上轮 `+追加` 队列与残留上下文；支持国产 ROM 统一毫秒时间戳排序（`max(DATE_TAKEN, DATE_ADDED*1000, DATE_MODIFIED*1000)`）与超 60 秒旧截图显式提醒。
+  - **键盘高度实时调节 + 一键「收起」**：支持 32%–62% 屏高比例调节（紧凑 38% / 标准 46% / 舒展 56% + 滑块，含备份兼容），内部可滚动且底部微编辑栏始终固定可见；顶栏提供「收起」一键隐去键盘露出完整聊天记录。
+  - **双引擎与智能兜底**：模型页可选「离线 OCR 优先（快且免费）」或「始终使用云端 VL」；纯图/表情包（有效字数 `< 12`）自动提示或一键点 `用 VL 看图` / 长按 `一键截屏` 按需调用 `Qwen3-VL` 看画面。
 - **「和 AI 对话」双栖能力（V1.4）**：
   - **形态 A · `🤖 AI 提问助手`（`ai_prompt` 场景包）**：把零散口语一键整理为「背景 + 目标 + 约束 + 输出格式」结构化 Prompt，内置 6 档提示词策略、5 个专属微调按钮，以及仅在该包激活时展示的 5 条一键上屏「快捷追问条」。
   - **形态 B · 键盘内「问 AI」多轮模式（Anywhere AI Chat）**：顶栏一键切换 `回消息 ↔ 问 AI`，支持 `读输入框问`、`🎤 语音问`、`读剪贴板问`、`读截图问` 四种无嵌套冲突输入，回答仅展示在面板内绝不发给对方，并支持「追加填入」「替换输入框」「复制」与滑动窗口多轮追问。
@@ -78,10 +81,18 @@
 | :---: | :---: | :---: |
 | ![AI 提问助手](docs/screenshots/14_v14_ai_prompt_pack.png) | ![问 AI 多轮对话](docs/screenshots/15_v14_ask_ai_chat.png) | ![问 AI 截图追问与替换上屏](docs/screenshots/16_v14_ask_ai_multiturn_replace.png) |
 
-### V1.5.0 端侧离线 OCR 验收：自动认人切档 + 按需云端 VL 兜底
+### V1.5.0 – V1.6.0 端侧离线 OCR、键盘高度调节与一键内存截屏验收
 | 离线 ML Kit 中文 OCR（249ms · 自动切换「林晚」档案 · 零视觉 Token） | 点击「用 VL 看图」一键兜底走 `Qwen3-VL` 看画面 |
 | :---: | :---: |
 | ![离线 OCR 与自动认人切档](docs/screenshots/17_v15_offline_ocr_auto_contact.png) | ![按需 VL 看图兜底](docs/screenshots/18_v15_vl_fallback.png) |
+
+| V1.5.1 键盘高度：紧凑 38%（底栏固定不裁切 + 顶栏「收起」） | V1.5.1 键盘高度：舒展 56%（宽敞可读区 + 底栏固定可见） |
+| :---: | :---: |
+| ![紧凑 38% 高度](docs/screenshots/19_v151_height_compact_38.png) | ![舒展 56% 高度](docs/screenshots/20_v151_height_spacious_56.png) |
+
+| V1.6.0 一键内存截屏（自动收键盘→内存截屏 0 写相册→弹回离线 OCR） | V1.6.0 点击「用 VL 看图」直接复用同一张内存截屏 |
+| :---: | :---: |
+| ![一键内存截屏 OCR](docs/screenshots/21_v160_one_tap_inmemory_ocr.png) | ![VL 复用内存截屏](docs/screenshots/22_v160_vl_reuse_inmemory.png) |
 
 ---
 
@@ -128,7 +139,7 @@ adb shell ime set com.aireply.keyboard/.ime.AiReplyInputMethodService
 
 ## 隐私与安全声明
 
-- **最小权限原则**：仅申请 `INTERNET`（直连用户配置端点）、`READ_MEDIA_IMAGES`（仅点「读截图」时读取最新截图）与 `RECORD_AUDIO`（仅点「语音改」时调用系统语音识别）；**绝不申请**无障碍服务、悬浮窗或屏幕录制权限。
+- **最小权限原则**：仅申请 `INTERNET`（直连用户配置端点）、`READ_MEDIA_IMAGES`（仅未开一键截屏且点「读截图」时读取最新截图）与 `RECORD_AUDIO`（仅点「语音改」时调用系统语音识别）；可选无障碍服务（`ScreenCaptureAccessibilityService`）严格限定 `canRetrieveWindowContent="false"` 与 `canTakeScreenshot="true"`，仅在主动点「一键截屏」瞬间内存截屏，绝不读取第三方界面控件树、绝不写入相册、绝不自动点击或发送。
 - **主动触发，一键清屏**：不做后台按键记录或剪贴板监听，键盘顶栏提供「清屏」一键抹除当次上下文、研判与候选。
 - **本地加密与无密钥迁移**：API Key 与「我的档案」均通过 Android Keystore AES256-GCM 驱动的 `EncryptedSharedPreferences` 加密存储；全量本地备份 JSON 默认严格剥离全部 API Key，源码、日志与截图均零明文密钥泄露。
 
