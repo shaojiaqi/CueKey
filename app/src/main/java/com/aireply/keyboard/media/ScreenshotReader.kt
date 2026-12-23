@@ -29,6 +29,13 @@ data class EncodedScreenshot(
     val isSameAsPrevious: Boolean = false
 )
 
+data class LoadedScreenshotBitmap(
+    val uniqueKey: String,
+    val displayName: String,
+    val bitmap: Bitmap,
+    val isSameAsPrevious: Boolean = false
+)
+
 /**
  * Reads the latest completed screenshot from MediaStore without Accessibility or Screen Capture permissions.
  * Handles:
@@ -65,11 +72,11 @@ object ScreenshotReader {
         return getPermissionState(context) == MediaPermissionState.FULL
     }
 
-    fun readLatestScreenshot(
+    fun readLatestScreenshotBitmap(
         context: Context,
-        maxDimension: Int = 1280,
+        maxDimension: Int = 1440,
         previousScreenshotKey: String? = null
-    ): EncodedScreenshot {
+    ): LoadedScreenshotBitmap {
         val permState = getPermissionState(context)
         if (permState == MediaPermissionState.NONE) {
             throw SecurityException("尚未授予相册读取权限，请先在主 App「引导」页授予「全部允许」后重试。")
@@ -99,21 +106,38 @@ object ScreenshotReader {
         val bitmap = decodeDownscaledBitmapWithRetry(context, contentUri, maxDimension)
             ?: throw IllegalStateException("截图正在写入或无法解码（${selected.displayName}），请 1 秒后再点一次「读截图」。")
 
+        return LoadedScreenshotBitmap(
+            uniqueKey = selected.uniqueKey,
+            displayName = selected.displayName,
+            bitmap = bitmap,
+            isSameAsPrevious = isSameAsPrev
+        )
+    }
+
+    fun encodeBitmapToBase64Jpeg(bitmap: Bitmap, quality: Int = 82): String {
+        val baos = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+        return Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+    }
+
+    fun readLatestScreenshot(
+        context: Context,
+        maxDimension: Int = 1280,
+        previousScreenshotKey: String? = null
+    ): EncodedScreenshot {
+        val loaded = readLatestScreenshotBitmap(context, maxDimension, previousScreenshotKey)
         try {
-            val baos = ByteArrayOutputStream()
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 82, baos)
-            val bytes = baos.toByteArray()
-            val base64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+            val base64 = encodeBitmapToBase64Jpeg(loaded.bitmap)
             return EncodedScreenshot(
-                uniqueKey = selected.uniqueKey,
-                displayName = selected.displayName,
+                uniqueKey = loaded.uniqueKey,
+                displayName = loaded.displayName,
                 base64Jpeg = base64,
-                width = bitmap.width,
-                height = bitmap.height,
-                isSameAsPrevious = isSameAsPrev
+                width = loaded.bitmap.width,
+                height = loaded.bitmap.height,
+                isSameAsPrevious = loaded.isSameAsPrevious
             )
         } finally {
-            bitmap.recycle()
+            loaded.bitmap.recycle()
         }
     }
 

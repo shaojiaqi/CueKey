@@ -33,6 +33,7 @@ import com.aireply.keyboard.media.ScreenshotReader
 import com.aireply.keyboard.model.AiConfig
 import com.aireply.keyboard.model.PersonaProfile
 import com.aireply.keyboard.model.ReplyLanguage
+import com.aireply.keyboard.model.ScreenshotEngineMode
 import com.aireply.keyboard.model.SelfProfile
 import com.aireply.keyboard.model.ToneStyle
 import com.aireply.keyboard.storage.SecurePrefsRepository
@@ -45,6 +46,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var repository: SecurePrefsRepository
     private val apiClient = AiApiClient()
     private var selectedReplyLanguage: ReplyLanguage = ReplyLanguage.AUTO
+    private var selectedScreenshotEngine: ScreenshotEngineMode = ScreenshotEngineMode.OFFLINE_OCR_FIRST
 
     private val mediaPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -160,6 +162,9 @@ class MainActivity : AppCompatActivity() {
             "personas" -> {
                 binding.bottomNav.selectedItemId = R.id.nav_personas
                 showProfileSubTab(showSelf = false)
+                intent?.getStringExtra("prefill_persona_name")?.takeIf { it.isNotBlank() }?.let { prefill ->
+                    binding.root.post { showPersonaDialog(null, prefillName = prefill) }
+                }
             }
             "tones" -> binding.bottomNav.selectedItemId = R.id.nav_tones
             "sandbox" -> binding.bottomNav.selectedItemId = R.id.nav_sandbox
@@ -359,6 +364,12 @@ class MainActivity : AppCompatActivity() {
         binding.btnLangAuto.setOnClickListener { updateReplyLanguageButtons(ReplyLanguage.AUTO) }
         binding.btnLangZh.setOnClickListener { updateReplyLanguageButtons(ReplyLanguage.ZH) }
         binding.btnLangEn.setOnClickListener { updateReplyLanguageButtons(ReplyLanguage.EN) }
+        binding.btnEngineOfflineOcr.setOnClickListener {
+            updateScreenshotEngineButtons(ScreenshotEngineMode.OFFLINE_OCR_FIRST)
+        }
+        binding.btnEngineCloudVl.setOnClickListener {
+            updateScreenshotEngineButtons(ScreenshotEngineMode.ALWAYS_CLOUD_VL)
+        }
 
         binding.btnSaveModelConfig.setOnClickListener {
             saveModelForm()
@@ -394,6 +405,7 @@ class MainActivity : AppCompatActivity() {
         binding.etVisionModel.setText(config.visionModel)
         binding.switchDisableThinking.isChecked = config.disableThinking
         updateReplyLanguageButtons(config.replyLanguage)
+        updateScreenshotEngineButtons(config.screenshotEngineMode)
 
         // Security: never populate plaintext secret back into EditText
         binding.etApiKey.setText("")
@@ -426,7 +438,8 @@ class MainActivity : AppCompatActivity() {
             enableJevTrackB = binding.switchEnableJev.isChecked,
             jevBaseUrl = binding.etJevBaseUrl.text.toString().trim(),
             jevModel = binding.etJevModel.text.toString().trim().ifEmpty { "systemone" },
-            replyLanguage = selectedReplyLanguage
+            replyLanguage = selectedReplyLanguage,
+            screenshotEngineMode = selectedScreenshotEngine
         )
         repository.saveConfig(config)
 
@@ -592,18 +605,20 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showPersonaDialog(existing: PersonaProfile?) {
+    private fun showPersonaDialog(existing: PersonaProfile?, prefillName: String? = null) {
         val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_persona_edit, null)
         val etName = dialogView.findViewById<EditText>(R.id.etPersonaName)
         val etStage = dialogView.findViewById<EditText>(R.id.etPersonaStage)
         val etTaboos = dialogView.findViewById<EditText>(R.id.etPersonaTaboos)
         val etPos = dialogView.findViewById<EditText>(R.id.etPersonaPositioning)
 
-        existing?.let {
-            etName.setText(it.name)
-            etStage.setText(it.relationshipStage)
-            etTaboos.setText(it.preferencesAndTaboos)
-            etPos.setText(it.myPositioning)
+        if (existing != null) {
+            etName.setText(existing.name)
+            etStage.setText(existing.relationshipStage)
+            etTaboos.setText(existing.preferencesAndTaboos)
+            etPos.setText(existing.myPositioning)
+        } else if (!prefillName.isNullOrBlank()) {
+            etName.setText(prefillName)
         }
 
         AlertDialog.Builder(this)
@@ -631,6 +646,23 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("取消", null)
             .show()
+    }
+
+    private fun updateScreenshotEngineButtons(mode: ScreenshotEngineMode) {
+        selectedScreenshotEngine = mode
+        val pairs = listOf(
+            ScreenshotEngineMode.OFFLINE_OCR_FIRST to binding.btnEngineOfflineOcr,
+            ScreenshotEngineMode.ALWAYS_CLOUD_VL to binding.btnEngineCloudVl
+        )
+        for ((item, view) in pairs) {
+            if (item == mode) {
+                view.setBackgroundResource(R.drawable.bg_chip_selected)
+                view.setTextColor(ContextCompat.getColor(this, R.color.text_on_dark))
+            } else {
+                view.setBackgroundResource(R.drawable.bg_chip_default)
+                view.setTextColor(ContextCompat.getColor(this, R.color.text_primary))
+            }
+        }
     }
 
     private fun updateReplyLanguageButtons(lang: ReplyLanguage) {

@@ -1,8 +1,13 @@
 # AI 研判键盘（Android）
 
-独立构建的 Android Kotlin AI 聊天辅助输入法（`InputMethodService`），采用 **「场景能力包（ScenarioPack）+ 全局事实防捏造 + 先研判后起草 + 键盘内自由问 AI」** 的双栖架构，现已完整实现 **V1.0 → V1.4** 全路线图并在 Google Pixel 8 完成端到端真机实测。
+独立构建的 Android Kotlin AI 聊天辅助输入法（`InputMethodService`），采用 **「场景能力包（ScenarioPack）+ 端侧离线 OCR 优先 + 全局事实防捏造 + 先研判后起草 + 键盘内自由问 AI」** 的双栖架构，现已完整实现 **V1.0 → V1.5.0** 全路线图并在 Google Pixel 8 完成端到端真机实测。
 
 - **零无障碍权限、零录屏权限、零 App 适配**：基于标准 `InputMethodService` + 剪贴板 / `MediaStore` + `InputConnection.commitText`，通吃微信、飞书、钉钉、ChatGPT、Claude、DeepSeek、Orca 等任意 App。
+- **端侧离线中文 OCR + 自动认人切档 + VL 按需兜底（V1.5.0）**：
+  - 内置 Google ML Kit 离线中文识别（`com.google.mlkit:text-recognition-chinese:16.0.1`，断网/无 Google Play 也能本地秒出；Pixel 8 实测冷启动 ~590ms、温启动 ~249ms，纯文字截图**零视觉 Token、图片不出设备**）。
+  - 纯 Kotlin 确定性布局解析（`ChatScreenshotLayoutParser`）：自动过滤状态栏/底部输入框/居中时间戳与系统提示，结合气泡左右几何坐标与气泡背景像素色调辅助判定 `[对方]` / `[我]` / `[对方·昵称]`（兼容群聊与单字短消息）。
+  - **顶栏自动认人**：提取聊天顶栏备注名并自动匹配本地对象档案（命中即切换档案，未建档则提示并提供 `+建档` 快捷入口防乱切）。
+  - **双引擎与智能兜底**：模型页可选「离线 OCR 优先（快且免费）」或「始终使用云端 VL」；纯图/表情包（有效字数 `< 12`）自动提示或一键点 `用 VL 看图` / 长按 `读截图` 按需调用 `Qwen3-VL` 看画面。
 - **「和 AI 对话」双栖能力（V1.4）**：
   - **形态 A · `🤖 AI 提问助手`（`ai_prompt` 场景包）**：把零散口语一键整理为「背景 + 目标 + 约束 + 输出格式」结构化 Prompt，内置 6 档提示词策略、5 个专属微调按钮，以及仅在该包激活时展示的 5 条一键上屏「快捷追问条」。
   - **形态 B · 键盘内「问 AI」多轮模式（Anywhere AI Chat）**：顶栏一键切换 `回消息 ↔ 问 AI`，支持 `读输入框问`、`🎤 语音问`、`读剪贴板问`、`读截图问` 四种无嵌套冲突输入，回答仅展示在面板内绝不发给对方，并支持「追加填入」「替换输入框」「复制」与滑动窗口多轮追问。
@@ -13,14 +18,14 @@
 
 ---
 
-## 核心架构（V1.1 – V1.3）
+## 核心架构（V1.1 – V1.5）
 
 ```text
 [前台 App 感知防串台] onStartInputView(info.packageName) -> 自动匹配/记忆该 App 场景包
           │
 [多源上下文 & 人机共编入口]
   ├── 读剪贴板 / +追加剪贴板（拼接 2–5 条连发短消息）
-  ├── 读截图（MediaStore 最新截图 -> Qwen3-VL 按「右侧=我，左侧=对方」识别聊天/资料页/朋友圈）
+  ├── 读截图（MediaStore 最新截图 -> 默认端侧 ML Kit 离线中文 OCR + 几何/底色分 [对方]/[我] + 顶栏自动认人切档；纯图或点「用 VL 看图」按需回退 Qwen3-VL）
   ├── 体检草稿（getTextBeforeCursor / getTextAfterCursor 读取当前输入框）
   ├── 帮我写（关键词扩写为自然口语） / 破冰续聊
   └── 共编微调：场景专属微调胶囊（含「拆成两句」）/ 🎤 语音提要求 / 零符号「提要求改」
@@ -73,6 +78,11 @@
 | :---: | :---: | :---: |
 | ![AI 提问助手](docs/screenshots/14_v14_ai_prompt_pack.png) | ![问 AI 多轮对话](docs/screenshots/15_v14_ask_ai_chat.png) | ![问 AI 截图追问与替换上屏](docs/screenshots/16_v14_ask_ai_multiturn_replace.png) |
 
+### V1.5.0 端侧离线 OCR 验收：自动认人切档 + 按需云端 VL 兜底
+| 离线 ML Kit 中文 OCR（249ms · 自动切换「林晚」档案 · 零视觉 Token） | 点击「用 VL 看图」一键兜底走 `Qwen3-VL` 看画面 |
+| :---: | :---: |
+| ![离线 OCR 与自动认人切档](docs/screenshots/17_v15_offline_ocr_auto_contact.png) | ![按需 VL 看图兜底](docs/screenshots/18_v15_vl_fallback.png) |
+
 ---
 
 ## 环境要求与构建方法
@@ -89,7 +99,7 @@
 ```sh
 ./gradlew testDebugUnitTest assembleDebug
 ```
-产物路径：`app/build/outputs/apk/debug/app-debug.apk`
+产物路径：`app/build/outputs/apk/debug/app-debug.apk`（V1.5.0 因内置 ML Kit 离线中文 OCR 模型与多架构原生库，Debug APK 体积约为 50 MB，相比 V1.4.0 的 7.8 MB 增加约 42 MB，换取断网/全 ROM 毫秒级离线 OCR 与零视觉 Token 成本）。
 
 ### 安装到真机并启用输入法
 ```sh
@@ -109,6 +119,7 @@ adb shell ime set com.aireply.keyboard/.ime.AiReplyInputMethodService
    - **主文本模型**：`deepseek-ai/DeepSeek-V4.1-Flash`
    - **备用文本模型（429/5xx/超时自动降级）**：`Qwen/Qwen3-30B-A3B-Instruct-2507`（可按需改为 `zai-org/GLM-5.3-Flash`）
    - **多模态视觉模型**：`Qwen/Qwen3-VL-30B-A3B-Instruct`
+   - **截图识别引擎**：默认 **`离线 OCR 优先（快且免费）`**，可按需切换为 **`始终使用云端 VL`**
    - **回复语言**：支持 `自动跟随 / 中文 / 英文`；附带 `enable_thinking: false` 防止思考模型耗尽 token。
 2. 粘贴自有 API Key，点击 **「保存配置」** 与 **「测试连接」**；如需启用 **轨道 B（Jev `systemone`）** 可在同页下方开启。
 3. 在 **「档案」** 页配置「我的档案（全局事实与防捏造）」及对象档案；在 **「风格」** 页切换/自定义场景包、编辑本地 FAQ 或导入导出 JSON。

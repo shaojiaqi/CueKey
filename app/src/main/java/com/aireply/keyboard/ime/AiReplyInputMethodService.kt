@@ -26,10 +26,13 @@ import com.aireply.keyboard.R
 import com.aireply.keyboard.core.AiApiClient
 import com.aireply.keyboard.core.AskAiSession
 import com.aireply.keyboard.core.ClipboardContextBuffer
+import com.aireply.keyboard.core.ContactPersonaMatcher
 import com.aireply.keyboard.core.FactMemoryMerger
 import com.aireply.keyboard.core.JudgeCache
 import com.aireply.keyboard.core.JudgeDraftPipeline
 import com.aireply.keyboard.core.PromptBuilder
+import com.aireply.keyboard.media.ChatScreenshotLayoutParser
+import com.aireply.keyboard.media.OfflineScreenshotOcrEngine
 import com.aireply.keyboard.media.ScreenshotReader
 import com.aireply.keyboard.model.AssistMode
 import com.aireply.keyboard.model.JudgeResult
@@ -37,6 +40,7 @@ import com.aireply.keyboard.model.PersonaProfile
 import com.aireply.keyboard.model.PipelineResponse
 import com.aireply.keyboard.model.QuickRefineAction
 import com.aireply.keyboard.model.ReplyCandidate
+import com.aireply.keyboard.model.ScreenshotEngineMode
 import com.aireply.keyboard.storage.SecurePrefsRepository
 import com.aireply.keyboard.ui.MainActivity
 import kotlinx.coroutines.CancellationException
@@ -87,6 +91,8 @@ class AiReplyInputMethodService : InputMethodService() {
     private lateinit var btnScenarioPack: TextView
     private lateinit var btnPersona: TextView
     private lateinit var tvContextBanner: TextView
+    private lateinit var btnQuickCreatePersona: TextView
+    private lateinit var btnFallbackToVl: TextView
     private lateinit var btnPrivacyClear: TextView
     private lateinit var btnReadClipboard: TextView
     private lateinit var btnReadScreenshot: TextView
@@ -151,6 +157,7 @@ class AiReplyInputMethodService : InputMethodService() {
     private var lastVisionTranscript: String? = null
     private var lastProcessedScreenshotKey: String? = null
     private var lastAskScreenshotKey: String? = null
+    private var unmatchedDetectedContactName: String? = null
     private var lastCommittedText: String = ""
     private var pendingRewriteBase: String? = null
     private var currentHostPackage: String = ""
@@ -222,6 +229,8 @@ class AiReplyInputMethodService : InputMethodService() {
         btnScenarioPack = view.findViewById(R.id.btnScenarioPack)
         btnPersona = view.findViewById(R.id.btnPersona)
         tvContextBanner = view.findViewById(R.id.tvContextBanner)
+        btnQuickCreatePersona = view.findViewById(R.id.btnQuickCreatePersona)
+        btnFallbackToVl = view.findViewById(R.id.btnFallbackToVl)
         btnPrivacyClear = view.findViewById(R.id.btnPrivacyClear)
         btnReadClipboard = view.findViewById(R.id.btnReadClipboard)
         btnReadScreenshot = view.findViewById(R.id.btnReadScreenshot)
@@ -313,7 +322,21 @@ class AiReplyInputMethodService : InputMethodService() {
 
         btnPrivacyClear.setOnClickListener { performPrivacyClear() }
         btnReadClipboard.setOnClickListener { handleReadClipboard() }
-        btnReadScreenshot.setOnClickListener { handleReadScreenshot() }
+        btnReadScreenshot.setOnClickListener { handleReadScreenshot(forceCloudVl = false) }
+        btnReadScreenshot.setOnLongClickListener {
+            handleReadScreenshot(forceCloudVl = true)
+            true
+        }
+        btnFallbackToVl.setOnClickListener { handleReadScreenshot(forceCloudVl = true) }
+        btnQuickCreatePersona.setOnClickListener {
+            val name = unmatchedDetectedContactName.orEmpty()
+            val intent = Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                putExtra("tab", "personas")
+                if (name.isNotBlank()) putExtra("prefill_persona_name", name)
+            }
+            startActivity(intent)
+        }
         btnCheckDraft.setOnClickListener { handleCheckDraft() }
         btnKeywordExpand.setOnClickListener { handleKeywordExpand() }
         btnIcebreaker.setOnClickListener { handleIcebreaker() }
@@ -332,7 +355,11 @@ class AiReplyInputMethodService : InputMethodService() {
         btnAskFromInput.setOnClickListener { handleAskFromInput() }
         btnAskVoice.setOnClickListener { toggleVoiceCapture(VoiceTarget.ASK_AI) }
         btnAskClipboard.setOnClickListener { handleAskFromClipboard() }
-        btnAskScreenshot.setOnClickListener { handleAskFromScreenshot() }
+        btnAskScreenshot.setOnClickListener { handleAskFromScreenshot(forceCloudVl = false) }
+        btnAskScreenshot.setOnLongClickListener {
+            handleAskFromScreenshot(forceCloudVl = true)
+            true
+        }
         btnAskStop.setOnClickListener {
             askJob?.cancel()
             askJob = null
@@ -446,7 +473,7 @@ class AiReplyInputMethodService : InputMethodService() {
         )
     }
 
-    private fun handleAskFromScreenshot() {
+    private fun handleAskFromScreenshot(forceCloudVl: Boolean = false) {
         val apiKey = repository.getApiKey()
         if (apiKey.isBlank()) {
             showAskError("请先点右下角「设置」→「模型」配置硅基流动 API Key。")
@@ -455,29 +482,67 @@ class AiReplyInputMethodService : InputMethodService() {
 
         val previousJob = askJob
         previousJob?.cancel()
-        setAskLoading(true, "正在读取最新截图并调用视觉模型解析…")
+        val config = repository.getConfig()
+        val preferOfflineOcr = !forceCloudVl && config.screenshotEngineMode == ScreenshotEngineMode.OFFLINE_OCR_FIRST
+        setAskLoading(
+            true,
+            if (preferOfflineOcr) "正在读取最新截图并执行端侧离线 OCR…" else "正在读取最新截图并调用云端 VL 解析…"
+        )
 
         val job = serviceScope.launch {
             try {
-                val screenshot = withContext(Dispatchers.IO) {
-                    ScreenshotReader.readLatestScreenshot(
+                val loaded = withContext(Dispatchers.IO) {
+                    ScreenshotReader.readLatestScreenshotBitmap(
                         context = applicationContext,
-                        previousScreenshotKey = lastAskScreenshotKey
+                        maxDimension = 1440,
+                        previousScreenshotKey = if (forceCloudVl) null else lastAskScreenshotKey
                     )
                 }
-                lastAskScreenshotKey = screenshot.uniqueKey
-                val label = if (screenshot.isSameAsPrevious) "重读截图" else "新截图"
-                tvAskHeaderStatus.text = "$label：${screenshot.displayName}"
-                setAskLoading(true, "Qwen3-VL 解析截图中（${screenshot.displayName}）…")
+                lastAskScreenshotKey = loaded.uniqueKey
 
-                val config = repository.getConfig()
-                val extracted = apiClient.visionCompletion(
-                    config = config,
-                    apiKey = apiKey,
-                    prompt = PromptBuilder.buildAskAiScreenshotVisionPrompt(),
-                    base64Jpeg = screenshot.base64Jpeg,
-                    maxTokens = 680
-                ).trim()
+                var engineBadge = "云端 VL"
+                val extracted: String
+                try {
+                    if (preferOfflineOcr) {
+                        val ocr = OfflineScreenshotOcrEngine.recognize(loaded.bitmap)
+                        val parsed = ChatScreenshotLayoutParser.parse(ocr.lines)
+                        val rawJoined = ocr.lines.joinToString("\n") { it.text }.trim()
+                        val bestOfflineText = if (parsed.totalCharCount >= 12) parsed.formattedTranscript else rawJoined
+                        if (bestOfflineText.replace(Regex("\\s+"), "").length >= 12) {
+                            extracted = bestOfflineText
+                            engineBadge = "离线 OCR ${ocr.elapsedMs}ms"
+                            tvAskHeaderStatus.text = "离线 OCR ${ocr.elapsedMs}ms · 零视觉 Token"
+                        } else {
+                            // Automatic VL fallback for pure images / charts / memes
+                            setAskLoading(true, "文字较少，自动切换 Qwen3-VL 看画面…")
+                            val base64 = withContext(Dispatchers.IO) {
+                                ScreenshotReader.encodeBitmapToBase64Jpeg(loaded.bitmap)
+                            }
+                            extracted = apiClient.visionCompletion(
+                                config = config,
+                                apiKey = apiKey,
+                                prompt = PromptBuilder.buildAskAiScreenshotVisionPrompt(),
+                                base64Jpeg = base64,
+                                maxTokens = 680
+                            ).trim()
+                            engineBadge = "VL 兜底"
+                        }
+                    } else {
+                        setAskLoading(true, "Qwen3-VL 解析截图中（${loaded.displayName}）…")
+                        val base64 = withContext(Dispatchers.IO) {
+                            ScreenshotReader.encodeBitmapToBase64Jpeg(loaded.bitmap)
+                        }
+                        extracted = apiClient.visionCompletion(
+                            config = config,
+                            apiKey = apiKey,
+                            prompt = PromptBuilder.buildAskAiScreenshotVisionPrompt(),
+                            base64Jpeg = base64,
+                            maxTokens = 680
+                        ).trim()
+                    }
+                } finally {
+                    loaded.bitmap.recycle()
+                }
 
                 if (extracted.isBlank()) {
                     throw IllegalStateException("未能从最新截图中识别出有效内容。")
@@ -490,9 +555,9 @@ class AiReplyInputMethodService : InputMethodService() {
                     "请帮我解读下面这张截图的核心内容（若是报错给定位与修复建议，若是英文给简明翻译与要点）：\n\n$extracted"
                 }
 
-                askAiSession.addUserTurn(userPrompt, sourceTag = "截图问 · ${screenshot.displayName}")
+                askAiSession.addUserTurn(userPrompt, sourceTag = "截图问 · $engineBadge")
                 renderAskAiHistory()
-                setAskLoading(true, "截图解析完成，AI 正在生成解答…")
+                setAskLoading(true, "$engineBadge 解析完成，AI 正在生成解答…")
 
                 val selfProfile = repository.getSelfProfile()
                 val messages = askAiSession.buildRequestMessages(selfProfile, config.replyLanguage)
@@ -507,7 +572,7 @@ class AiReplyInputMethodService : InputMethodService() {
                 askAiSession.addAssistantTurn(answer)
                 renderAskAiHistory()
                 val failover = apiClient.consumeLastFailoverNotice()
-                tvAskHeaderStatus.text = failover ?: "多轮对话（${askAiSession.turnCount()} 轮）· 可继续追问"
+                tvAskHeaderStatus.text = failover ?: "$engineBadge · 多轮对话（${askAiSession.turnCount()} 轮）"
             } catch (_: CancellationException) {
                 // Stopped by user
             } catch (e: Exception) {
@@ -688,7 +753,10 @@ class AiReplyInputMethodService : InputMethodService() {
         lastCandidates = emptyList()
         lastVisionTranscript = null
         lastProcessedScreenshotKey = null
+        unmatchedDetectedContactName = null
         selectedToneName = null
+        btnQuickCreatePersona.visibility = View.GONE
+        btnFallbackToVl.visibility = View.GONE
         cancelPendingRewrite()
         setLoading(false)
         judgeCard.visibility = View.GONE
@@ -781,7 +849,7 @@ class AiReplyInputMethodService : InputMethodService() {
         )
     }
 
-    private fun handleReadScreenshot() {
+    private fun handleReadScreenshot(forceCloudVl: Boolean = false) {
         val apiKey = repository.getApiKey()
         if (apiKey.isBlank()) {
             showMessage("请先点右下角「设置」配置硅基流动 API Key。")
@@ -791,51 +859,136 @@ class AiReplyInputMethodService : InputMethodService() {
         val previousJob = activeJob
         previousJob?.cancel()
         panelScrollView.scrollTo(0, 0)
-        setLoading(true, "正在读取相册最新截图…")
+        unmatchedDetectedContactName = null
+        btnQuickCreatePersona.visibility = View.GONE
+
+        val config = repository.getConfig()
+        val useOfflineOcr = !forceCloudVl && config.screenshotEngineMode == ScreenshotEngineMode.OFFLINE_OCR_FIRST
+        setLoading(
+            true,
+            if (useOfflineOcr) "端侧离线 OCR 极速识图中（不出设备）…" else "正在读取最新截图并调用云端 VL…"
+        )
 
         val job = serviceScope.launch {
             try {
-                val screenshot = withContext(Dispatchers.IO) {
-                    ScreenshotReader.readLatestScreenshot(
+                val loaded = withContext(Dispatchers.IO) {
+                    ScreenshotReader.readLatestScreenshotBitmap(
                         context = applicationContext,
-                        previousScreenshotKey = lastProcessedScreenshotKey
+                        maxDimension = 1440,
+                        previousScreenshotKey = if (forceCloudVl) null else lastProcessedScreenshotKey
                     )
                 }
-                lastProcessedScreenshotKey = screenshot.uniqueKey
-                val prefix = if (screenshot.isSameAsPrevious) "重读截图" else "新截图"
-                tvContextBanner.text = "$prefix：${screenshot.displayName}"
+                lastProcessedScreenshotKey = loaded.uniqueKey
+                val prefix = if (loaded.isSameAsPrevious) "重读截图" else "新截图"
                 candidatesContainer.removeAllViews()
-                setLoading(true, "视觉模型解析 $prefix（Qwen3-VL）…")
 
-                val config = repository.getConfig()
                 val pack = repository.getActiveScenarioPack()
-                val persona = repository.getActivePersona()
                 val selfProfile = repository.getSelfProfile()
-                val tones = pack.tones
                 val jevKey = repository.getJevApiKey()
 
-                val response = pipeline.executeFromScreenshot(
-                    base64Jpeg = screenshot.base64Jpeg,
-                    persona = persona,
-                    tones = tones,
-                    config = config,
-                    apiKey = apiKey,
-                    jevApiKey = jevKey,
-                    preferredToneName = null,
-                    selfProfile = selfProfile,
-                    scenarioPack = pack,
-                    forceRefreshJudge = true,
-                    onJudgeReady = { judge ->
-                        renderJudgeOnly(judge)
-                        setLoading(true, "研判已出，阶段 2/2 正在起草候选…")
+                val response: PipelineResponse
+                val finalBannerText: String
+
+                try {
+                    if (useOfflineOcr) {
+                        val ocr = OfflineScreenshotOcrEngine.recognize(loaded.bitmap)
+                        val parsed = ChatScreenshotLayoutParser.parse(ocr.lines)
+
+                        // Auto-match top-bar contact name to local PersonaProfile
+                        val match = ContactPersonaMatcher.match(parsed.detectedContactName, repository.getPersonas())
+                        val contactStatus = when {
+                            match.matchedPersona != null -> {
+                                repository.setActivePersonaId(match.matchedPersona.id)
+                                refreshHeaderAndChips()
+                                "已自动识别对象：${match.matchedPersona.name}"
+                            }
+                            !match.detectedName.isNullOrBlank() -> {
+                                unmatchedDetectedContactName = match.detectedName
+                                btnQuickCreatePersona.text = "+建档"
+                                btnQuickCreatePersona.visibility = View.VISIBLE
+                                "识别到对象：${match.detectedName}（未建档）"
+                            }
+                            else -> "$prefix：${loaded.displayName}"
+                        }
+
+                        if (parsed.looksLikeImageHeavy) {
+                            btnFallbackToVl.text = "改用 VL 看画面"
+                            btnFallbackToVl.visibility = View.VISIBLE
+                            val elapsedSec = String.format("%.2fs", ocr.elapsedMs / 1000f)
+                            tvContextBanner.text = "$contactStatus · 离线 OCR $elapsedSec（字数过少）"
+                            showMessage(
+                                "端侧离线 OCR 仅识别到 ${parsed.totalCharCount} 字（耗时 ${ocr.elapsedMs}ms），疑似纯图片、表情包或摄影照。\n" +
+                                    "请点击上方「改用 VL 看画面」（或长按「读截图」）调用云端视觉模型解析画面。"
+                            )
+                            return@launch
+                        }
+
+                        // Show subtle on-demand VL switch button in case user wants visual context too
+                        btnFallbackToVl.text = "用 VL 看图"
+                        btnFallbackToVl.visibility = View.VISIBLE
+                        val elapsedLabel = if (ocr.elapsedMs >= 1000L) {
+                            String.format("%.1fs", ocr.elapsedMs / 1000f)
+                        } else {
+                            "${ocr.elapsedMs}ms"
+                        }
+                        finalBannerText = "$contactStatus · 离线 OCR $elapsedLabel"
+                        tvContextBanner.text = finalBannerText
+                        setLoading(true, "离线 OCR 完成（$elapsedLabel），阶段 1/2 研判中…")
+
+                        val activePersona = repository.getActivePersona()
+                        response = pipeline.execute(
+                            mode = AssistMode.SCREENSHOT_REPLY,
+                            contextText = parsed.formattedTranscript,
+                            persona = activePersona,
+                            tones = pack.tones,
+                            config = config,
+                            apiKey = apiKey,
+                            jevApiKey = jevKey,
+                            preferredToneName = null,
+                            forceRefreshJudge = true,
+                            visionTranscript = parsed.formattedTranscript,
+                            selfProfile = selfProfile,
+                            scenarioPack = pack,
+                            onJudgeReady = { judge ->
+                                renderJudgeOnly(judge)
+                                setLoading(true, "研判已出，阶段 2/2 起草候选中…")
+                            }
+                        )
+                    } else {
+                        btnFallbackToVl.visibility = View.GONE
+                        tvContextBanner.text = "云端 VL：$prefix（${loaded.displayName}）"
+                        setLoading(true, "云端 Qwen3-VL 视觉解析中…")
+                        val base64 = withContext(Dispatchers.IO) {
+                            ScreenshotReader.encodeBitmapToBase64Jpeg(loaded.bitmap)
+                        }
+                        val activePersona = repository.getActivePersona()
+                        response = pipeline.executeFromScreenshot(
+                            base64Jpeg = base64,
+                            persona = activePersona,
+                            tones = pack.tones,
+                            config = config,
+                            apiKey = apiKey,
+                            jevApiKey = jevKey,
+                            preferredToneName = null,
+                            selfProfile = selfProfile,
+                            scenarioPack = pack,
+                            forceRefreshJudge = true,
+                            onJudgeReady = { judge ->
+                                renderJudgeOnly(judge)
+                                setLoading(true, "研判已出，阶段 2/2 正在起草候选…")
+                            }
+                        )
+                        finalBannerText = "云端 VL：${loaded.displayName}"
                     }
-                )
+                } finally {
+                    loaded.bitmap.recycle()
+                }
 
                 lastMode = response.mode
                 lastContextText = response.visionTranscript ?: ""
                 lastVisionTranscript = response.visionTranscript
                 renderResponse(response)
-                tvContextBanner.text = "$prefix：${screenshot.displayName}"
+                tvContextBanner.text = response.fallbackUsedNotice ?: finalBannerText
                 panelScrollView.scrollTo(0, 0)
             } catch (_: CancellationException) {
                 // User stopped generation

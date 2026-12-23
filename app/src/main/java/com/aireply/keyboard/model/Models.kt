@@ -59,6 +59,12 @@ enum class ReplyLanguage(val label: String, val promptInstruction: String) {
     EN("英文", "Respond in concise, natural, idiomatic everyday English without stiff textbook phrasing.")
 }
 
+@Serializable
+enum class ScreenshotEngineMode(val label: String) {
+    OFFLINE_OCR_FIRST("离线 OCR 优先（快且免费）"),
+    ALWAYS_CLOUD_VL("始终使用云端 VL")
+}
+
 enum class JudgeTrack(val label: String) {
     TRACK_A_LLM("Track A · LLM"),
     TRACK_B_JEV("Track B · Jev")
@@ -344,7 +350,8 @@ data class AiConfig(
     val enableJevTrackB: Boolean = false,
     val jevBaseUrl: String = "",
     val jevModel: String = "systemone",
-    val replyLanguage: ReplyLanguage = ReplyLanguage.AUTO
+    val replyLanguage: ReplyLanguage = ReplyLanguage.AUTO,
+    val screenshotEngineMode: ScreenshotEngineMode = ScreenshotEngineMode.OFFLINE_OCR_FIRST
 ) {
     companion object {
         const val DEFAULT_SILICONFLOW_BASE_URL = "https://api.siliconflow.cn/v1"
