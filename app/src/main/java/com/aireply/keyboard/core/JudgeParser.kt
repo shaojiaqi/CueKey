@@ -1,9 +1,11 @@
 package com.aireply.keyboard.core
 
+import com.aireply.keyboard.model.BuiltInScenarioPacks
 import com.aireply.keyboard.model.IntentCategory
 import com.aireply.keyboard.model.JudgeResult
 import com.aireply.keyboard.model.JudgeTrack
 import com.aireply.keyboard.model.PacingAdvice
+import com.aireply.keyboard.model.ScenarioPack
 import com.aireply.keyboard.model.ToneStyle
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -16,7 +18,8 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 
 /**
- * Fault-tolerant parser for Stage 1 Judge JSON (Track A LLM & Track B Jev systemone).
+ * Fault-tolerant parser for Stage 1 Judge JSON (Track A LLM & Track B Jev systemone),
+ * driven by the active ScenarioPack's JudgeSchema.
  */
 object JudgeParser {
 
@@ -27,9 +30,7 @@ object JudgeParser {
 
     fun stripReasoningAndFences(raw: String): String {
         var cleaned = raw.trim()
-        // Strip <think>...</think> blocks if a thinking model leaks them
         cleaned = cleaned.replace(Regex("<think>[\\s\\S]*?</think>", RegexOption.IGNORE_CASE), "").trim()
-        // Strip markdown code fences
         val fenceRegex = Regex("```(?:json)?\\s*([\\s\\S]*?)```", RegexOption.IGNORE_CASE)
         fenceRegex.find(cleaned)?.let { match ->
             cleaned = match.groupValues[1].trim()
@@ -72,34 +73,39 @@ object JudgeParser {
 
     fun parseTrackA(
         rawContent: String,
-        availableToneNames: List<String> = ToneStyle.DEFAULT_NAMES
+        availableToneNames: List<String> = ToneStyle.DEFAULT_NAMES,
+        scenarioPack: ScenarioPack = BuiltInScenarioPacks.dating
     ): JudgeResult {
+        val effectiveTones = availableToneNames.ifEmpty {
+            scenarioPack.tones.map { it.name }.ifEmpty { ToneStyle.DEFAULT_NAMES }
+        }
         val jsonText = extractFirstJsonObject(rawContent)
             ?: return fallbackJudge(
                 reason = "模型未返回标准 JSON，已启用保守研判兜底。",
-                availableToneNames = availableToneNames
+                availableToneNames = effectiveTones,
+                scenarioPack = scenarioPack
             )
 
         return try {
             val obj = json.parseToJsonElement(jsonText).jsonObject
-            parseFromJsonObject(obj, JudgeTrack.TRACK_A_LLM, availableToneNames)
+            parseFromJsonObject(obj, JudgeTrack.TRACK_A_LLM, effectiveTones, scenarioPack)
         } catch (_: Exception) {
             fallbackJudge(
                 reason = "研判 JSON 解析异常，已切换保守策略。",
-                availableToneNames = availableToneNames
+                availableToneNames = effectiveTones,
+                scenarioPack = scenarioPack
             )
         }
     }
 
-    /**
-     * Parses Track B Jev /v1/systemone probabilistic response into unified JudgeResult.
-     * Supports standard Jev fields (intent/top_intent, probabilities/probs, confidence, risk,
-     * subtext/reason, pacing, recommended_tones) and nested `data`/`result` wrappers.
-     */
     fun parseTrackBJev(
         rawContent: String,
-        availableToneNames: List<String> = ToneStyle.DEFAULT_NAMES
+        availableToneNames: List<String> = ToneStyle.DEFAULT_NAMES,
+        scenarioPack: ScenarioPack = BuiltInScenarioPacks.dating
     ): JudgeResult? {
+        val effectiveTones = availableToneNames.ifEmpty {
+            scenarioPack.tones.map { it.name }.ifEmpty { ToneStyle.DEFAULT_NAMES }
+        }
         val jsonText = extractFirstJsonObject(rawContent) ?: return null
         return try {
             val root = json.parseToJsonElement(jsonText).jsonObject
@@ -107,7 +113,6 @@ object JudgeParser {
                 ?: (root["result"] as? JsonObject)
                 ?: root
 
-            // If probabilities map is present, infer top intent & confidence
             val probsObj = (payload["probabilities"] as? JsonObject)
                 ?: (payload["probs"] as? JsonObject)
             var inferredIntent: String? = null
@@ -131,7 +136,7 @@ object JudgeParser {
                     put("confidence", JsonPrimitive(inferredConf))
                 }
             }
-            parseFromJsonObject(JsonObject(merged), JudgeTrack.TRACK_B_JEV, availableToneNames)
+            parseFromJsonObject(JsonObject(merged), JudgeTrack.TRACK_B_JEV, effectiveTones, scenarioPack)
         } catch (_: Exception) {
             null
         }
@@ -140,10 +145,16 @@ object JudgeParser {
     private fun parseFromJsonObject(
         obj: JsonObject,
         track: JudgeTrack,
-        availableToneNames: List<String>
+        availableToneNames: List<String>,
+        scenarioPack: ScenarioPack
     ): JudgeResult {
+        val schema = scenarioPack.judgeSchema
         val rawIntent = obj.stringAny("intent", "top_intent", "category")
-        val intentCategory = IntentCategory.fromLabel(rawIntent)
+        val resolvedIntent = resolveSchemaOption(
+            raw = rawIntent,
+            allowed = schema.intents,
+            datingFallback = { IntentCategory.fromLabel(rawIntent).label }
+        )
 
         val rawConfidence = obj.floatAny("confidence", "score", "probability") ?: 0.72f
         val normalizedConf = if (rawConfidence > 1f && rawConfidence <= 100f) {
@@ -153,45 +164,103 @@ object JudgeParser {
         }.coerceIn(0f, 1f)
 
         val rawRisk = obj.intAny("risk", "riskScore", "risk_score")
-            ?: defaultRiskFor(intentCategory)
+            ?: defaultRiskFor(resolvedIntent)
         val clampedRisk = rawRisk.coerceIn(0, 9)
 
         val rawPacing = obj.stringAny("pacing", "rhythm", "pace")
-        val pacing = if (rawPacing.isNullOrBlank()) {
-            defaultPacingFor(intentCategory, clampedRisk)
+        val resolvedPacing = if (rawPacing.isNullOrBlank()) {
+            defaultPacingFor(schema.pacingOptions, clampedRisk)
         } else {
-            PacingAdvice.fromLabel(rawPacing)
+            resolveSchemaOption(
+                raw = rawPacing,
+                allowed = schema.pacingOptions,
+                datingFallback = { PacingAdvice.fromLabel(rawPacing).label }
+            )
         }
 
         val subtext = obj.stringAny("subtext", "interpretation", "summary")
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
-            ?: defaultSubtextFor(intentCategory)
+            ?: "结合当前场景先稳妥接住核心诉求，留意对方边界。"
 
         val riskReason = obj.stringAny("riskReason", "risk_reason", "warning", "pitfall")
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
-            ?: defaultRiskReasonFor(intentCategory, clampedRisk)
+            ?: "注意措辞分寸，避免越界承诺或过度情绪化。"
 
-        val rawTones = extractTones(obj["recommendedTones"] ?: obj["recommended_tones"] ?: obj["tones"])
+        val rawTones = extractStringList(obj["recommendedTones"] ?: obj["recommended_tones"] ?: obj["tones"])
         val canonicalTones = canonicalizeTones(rawTones, availableToneNames)
-            .ifEmpty { defaultTonesFor(intentCategory, clampedRisk, availableToneNames) }
+            .ifEmpty { defaultTonesFor(resolvedIntent, availableToneNames) }
             .take(2)
 
+        val extractedFacts = extractStringList(
+            obj["extractedFacts"] ?: obj["extracted_facts"] ?: obj["newFacts"]
+        ).map { it.trim() }.filter { it.length in 2..40 }.distinct().take(5)
+
+        val cautionBanner = computeCautionBanner(
+            intent = resolvedIntent,
+            risk = clampedRisk,
+            threshold = schema.cautionThreshold,
+            hint = schema.cautionHint
+        )
+
         return JudgeResult(
-            intent = intentCategory.label,
+            intent = resolvedIntent,
             confidence = normalizedConf,
             subtext = subtext,
             risk = clampedRisk,
             riskReason = riskReason,
-            pacing = pacing.label,
+            pacing = resolvedPacing,
             recommendedTones = canonicalTones,
             track = track.label,
-            fromCache = false
+            fromCache = false,
+            riskLabel = schema.riskLabel,
+            cautionBanner = cautionBanner,
+            extractedFacts = extractedFacts
         )
     }
 
-    private fun extractTones(element: JsonElement?): List<String> {
+    private fun computeCautionBanner(
+        intent: String,
+        risk: Int,
+        threshold: Int,
+        hint: String
+    ): String? {
+        val isColdOrReject = intent.contains("冷淡") ||
+            intent.contains("敷衍") ||
+            intent.contains("拒") ||
+            intent.contains("甩锅") ||
+            intent.contains("诱导承诺") ||
+            intent.contains("红旗") ||
+            intent.contains("急症")
+        return if (risk >= threshold || isColdOrReject) {
+            hint.ifBlank { "高风险或低投入信号，建议暂缓回复或礼貌结束" }
+        } else {
+            null
+        }
+    }
+
+    private fun resolveSchemaOption(
+        raw: String?,
+        allowed: List<String>,
+        datingFallback: () -> String
+    ): String {
+        if (allowed.isEmpty()) return datingFallback()
+        if (raw.isNullOrBlank()) return allowed.first()
+        val trimmed = raw.trim()
+        allowed.firstOrNull { it == trimmed }?.let { return it }
+        allowed.firstOrNull { trimmed.contains(it) || it.contains(trimmed) }?.let { return it }
+        // Check dating canonical mapping if allowed list matches dating schema
+        val datingCandidate = datingFallback()
+        if (datingCandidate in allowed) return datingCandidate
+        // Keyword overlap fallback
+        val best = allowed.maxByOrNull { option ->
+            option.count { ch -> ch in trimmed }
+        }
+        return best ?: allowed.first()
+    }
+
+    private fun extractStringList(element: JsonElement?): List<String> {
         return when (element) {
             is JsonArray -> element.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim() }
             is JsonPrimitive -> element.contentOrNull
@@ -215,11 +284,11 @@ object JudgeParser {
             val fuzzy = pool.firstOrNull { it.contains(raw) || raw.contains(it) }
                 ?: when {
                     raw.contains("自然") || raw.contains("日常") -> pool.firstOrNull { it.contains("自然") }
-                    raw.contains("幽默") || raw.contains("调侃") || raw.contains("轻松") -> pool.firstOrNull { it.contains("幽默") }
-                    raw.contains("情绪") || raw.contains("共情") || raw.contains("安抚") -> pool.firstOrNull { it.contains("情绪") }
-                    raw.contains("推进") || raw.contains("升温") || raw.contains("约") -> pool.firstOrNull { it.contains("推进") }
-                    raw.contains("留白") || raw.contains("拉扯") || raw.contains("克制") -> pool.firstOrNull { it.contains("留白") }
-                    raw.contains("礼貌") || raw.contains("收尾") || raw.contains("结束") -> pool.firstOrNull { it.contains("收尾") }
+                    raw.contains("幽默") || raw.contains("调侃") || raw.contains("轻松") -> pool.firstOrNull { it.contains("幽默") || it.contains("调侃") }
+                    raw.contains("情绪") || raw.contains("共情") || raw.contains("安抚") -> pool.firstOrNull { it.contains("情绪") || it.contains("温和") }
+                    raw.contains("推进") || raw.contains("升温") || raw.contains("约") -> pool.firstOrNull { it.contains("推进") || it.contains("约") }
+                    raw.contains("留白") || raw.contains("拉扯") || raw.contains("克制") -> pool.firstOrNull { it.contains("留白") || it.contains("边界") }
+                    raw.contains("礼貌") || raw.contains("收尾") || raw.contains("拒绝") -> pool.firstOrNull { it.contains("收尾") || it.contains("拒") }
                     else -> null
                 }
             if (fuzzy != null) resolved.add(fuzzy)
@@ -227,75 +296,51 @@ object JudgeParser {
         return resolved.toList()
     }
 
-    private fun defaultRiskFor(intent: IntentCategory): Int = when (intent) {
-        IntentCategory.SERIOUS_SHARING -> 2
-        IntentCategory.CASUAL_POLITENESS -> 2
-        IntentCategory.SEEKING_COMFORT -> 5
-        IntentCategory.SUBTLE_PROBING -> 7
-        IntentCategory.COLD_PERFUNCTORY -> 6
-        IntentCategory.CLEAR_REJECTION -> 8
+    private fun defaultRiskFor(intent: String): Int = when {
+        intent.contains("拒") || intent.contains("诱导") || intent.contains("甩锅") -> 8
+        intent.contains("试探") || intent.contains("不满") || intent.contains("批评") -> 7
+        intent.contains("冷淡") || intent.contains("敷衍") -> 6
+        intent.contains("安抚") || intent.contains("焦虑") -> 5
+        else -> 2
     }
 
-    private fun defaultPacingFor(intent: IntentCategory, risk: Int): PacingAdvice = when {
-        risk >= 7 || intent == IntentCategory.CLEAR_REJECTION || intent == IntentCategory.COLD_PERFUNCTORY -> PacingAdvice.COOL_DOWN
-        intent == IntentCategory.SERIOUS_SHARING && risk <= 3 -> PacingAdvice.WARM_UP
-        else -> PacingAdvice.STEADY
-    }
-
-    private fun defaultSubtextFor(intent: IntentCategory): String = when (intent) {
-        IntentCategory.SERIOUS_SHARING -> "对方在主动展开生活或想法，有继续互动的意愿。"
-        IntentCategory.CASUAL_POLITENESS -> "偏向礼貌性寒暄，先轻松承接即可。"
-        IntentCategory.SEEKING_COMFORT -> "对方在释放压力或委屈，优先接住情绪而非讲道理。"
-        IntentCategory.SUBTLE_PROBING -> "话里带着测试或隐性不满，回复需注意分寸避免踩雷。"
-        IntentCategory.COLD_PERFUNCTORY -> "当下投入度偏低，不宜长篇追问或过度热情。"
-        IntentCategory.CLEAR_REJECTION -> "对方已释放边界或拒绝信号，应体面收束不纠缠。"
-    }
-
-    private fun defaultRiskReasonFor(intent: IntentCategory, risk: Int): String = when {
-        intent == IntentCategory.SEEKING_COMFORT -> "忌急着讲道理、轻描淡写或转移话题。"
-        intent == IntentCategory.SUBTLE_PROBING -> "忌急于辩解、反问质问或敷衍打哈哈。"
-        intent == IntentCategory.COLD_PERFUNCTORY -> "忌连续追问或输出长段小作文。"
-        intent == IntentCategory.CLEAR_REJECTION -> "忌强行挽留、阴阳怪气或追问原因。"
-        risk >= 5 -> "避免用力过猛或显得压迫感太强。"
-        else -> "避免油腻客套或过于机械的客服式回复。"
-    }
-
-    private fun defaultTonesFor(
-        intent: IntentCategory,
-        risk: Int,
-        availableToneNames: List<String>
-    ): List<String> {
-        val preferred = when (intent) {
-            IntentCategory.SERIOUS_SHARING -> listOf("自然接话", "温和推进")
-            IntentCategory.CASUAL_POLITENESS -> listOf("自然接话", "轻松幽默")
-            IntentCategory.SEEKING_COMFORT -> listOf("情绪承接", "自然接话")
-            IntentCategory.SUBTLE_PROBING -> listOf("情绪承接", "留白拉扯")
-            IntentCategory.COLD_PERFUNCTORY -> listOf("留白拉扯", "礼貌收尾")
-            IntentCategory.CLEAR_REJECTION -> listOf("礼貌收尾", "留白拉扯")
+    private fun defaultPacingFor(pacingOptions: List<String>, risk: Int): String {
+        if (pacingOptions.isEmpty()) return PacingAdvice.STEADY.label
+        return when {
+            risk >= 7 -> pacingOptions.last()
+            risk <= 2 -> pacingOptions.first()
+            else -> pacingOptions[pacingOptions.size / 2]
         }
+    }
+
+    private fun defaultTonesFor(intent: String, availableToneNames: List<String>): List<String> {
         val pool = availableToneNames.ifEmpty { ToneStyle.DEFAULT_NAMES }
-        val filtered = preferred.filter { it in pool }
-        return if (filtered.isNotEmpty()) filtered else listOf(pool.first())
+        if (intent.contains("拒") || intent.contains("冷淡") || intent.contains("敷衍")) {
+            val safe = pool.filter { it.contains("收尾") || it.contains("留白") || it.contains("边界") || it.contains("拒") }
+            if (safe.isNotEmpty()) return safe.take(2)
+        }
+        return pool.take(minOf(2, pool.size))
     }
 
     private fun fallbackJudge(
         reason: String,
-        availableToneNames: List<String>
+        availableToneNames: List<String>,
+        scenarioPack: ScenarioPack
     ): JudgeResult {
+        val schema = scenarioPack.judgeSchema
         val pool = availableToneNames.ifEmpty { ToneStyle.DEFAULT_NAMES }
         return JudgeResult(
-            intent = IntentCategory.CASUAL_POLITENESS.label,
+            intent = schema.intents.getOrElse(1) { schema.intents.firstOrNull() ?: IntentCategory.CASUAL_POLITENESS.label },
             confidence = 0.5f,
             subtext = reason,
             risk = 4,
             riskReason = "上下文信息有限，建议保持简短自然、留有余地。",
-            pacing = PacingAdvice.STEADY.label,
-            recommendedTones = listOfNotNull(
-                pool.firstOrNull { it.contains("自然") } ?: pool.firstOrNull(),
-                pool.firstOrNull { it.contains("留白") }
-            ).distinct().take(2),
+            pacing = schema.pacingOptions.getOrElse(1) { schema.pacingOptions.firstOrNull() ?: PacingAdvice.STEADY.label },
+            recommendedTones = pool.take(minOf(2, pool.size)),
             track = JudgeTrack.TRACK_A_LLM.label,
-            fromCache = false
+            fromCache = false,
+            riskLabel = schema.riskLabel,
+            cautionBanner = null
         )
     }
 

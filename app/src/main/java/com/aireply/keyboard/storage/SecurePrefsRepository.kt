@@ -5,7 +5,9 @@ import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.aireply.keyboard.model.AiConfig
+import com.aireply.keyboard.model.BuiltInScenarioPacks
 import com.aireply.keyboard.model.PersonaProfile
+import com.aireply.keyboard.model.ScenarioPack
 import com.aireply.keyboard.model.SelfProfile
 import com.aireply.keyboard.model.ToneStyle
 import kotlinx.serialization.encodeToString
@@ -118,14 +120,95 @@ class SecurePrefsRepository(context: Context) {
         appPrefs.edit().putString(KEY_ACTIVE_PERSONA_ID, id).apply()
     }
 
+    fun getScenarioPacks(): List<ScenarioPack> {
+        val raw = appPrefs.getString(KEY_SCENARIO_PACKS, null)
+        val stored = if (raw.isNullOrBlank()) {
+            emptyList()
+        } else {
+            try {
+                json.decodeFromString<List<ScenarioPack>>(raw)
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+        val builtIns = BuiltInScenarioPacks.all()
+        if (stored.isEmpty()) return builtIns
+
+        // Merge any newly added built-in packs without overwriting user customizations
+        val storedById = stored.associateBy { it.id }
+        val merged = stored.toMutableList()
+        for (builtIn in builtIns) {
+            if (builtIn.id !in storedById) {
+                merged.add(builtIn)
+            }
+        }
+        return merged
+    }
+
+    fun saveScenarioPacks(packs: List<ScenarioPack>) {
+        val safe = packs.ifEmpty { BuiltInScenarioPacks.all() }
+        appPrefs.edit().putString(KEY_SCENARIO_PACKS, json.encodeToString(safe)).apply()
+        val activeId = getActiveScenarioPackId()
+        if (safe.none { it.id == activeId }) {
+            setActiveScenarioPackId(safe.first().id)
+        }
+    }
+
+    fun getActiveScenarioPackId(): String {
+        return appPrefs.getString(KEY_ACTIVE_SCENARIO_ID, null)
+            ?: BuiltInScenarioPacks.ID_DATING
+    }
+
+    fun setActiveScenarioPackId(id: String) {
+        appPrefs.edit().putString(KEY_ACTIVE_SCENARIO_ID, id).apply()
+    }
+
+    fun getActiveScenarioPack(): ScenarioPack {
+        val packs = getScenarioPacks()
+        val activeId = getActiveScenarioPackId()
+        return packs.firstOrNull { it.id == activeId } ?: packs.first()
+    }
+
+    fun cycleNextScenarioPack(): ScenarioPack {
+        val packs = getScenarioPacks()
+        val idx = packs.indexOfFirst { it.id == getActiveScenarioPackId() }
+        val next = packs[(idx + 1) % packs.size]
+        setActiveScenarioPackId(next.id)
+        return next
+    }
+
+    fun updateScenarioPack(updated: ScenarioPack) {
+        val packs = getScenarioPacks().toMutableList()
+        val idx = packs.indexOfFirst { it.id == updated.id }
+        if (idx >= 0) {
+            packs[idx] = updated
+        } else {
+            packs.add(updated)
+        }
+        saveScenarioPacks(packs)
+    }
+
+    fun resetActiveScenarioPackTones(): ScenarioPack {
+        val current = getActiveScenarioPack()
+        val defaultPack = BuiltInScenarioPacks.byId(current.id)
+        val restored = if (defaultPack != null) {
+            current.copy(tones = defaultPack.tones)
+        } else {
+            current.copy(tones = ToneStyle.defaults())
+        }
+        updateScenarioPack(restored)
+        return restored
+    }
+
     fun getActivePersona(): PersonaProfile {
-        val list = getPersonas()
         val activeId = getActivePersonaId()
+        if (activeId == PersonaProfile.GENERIC_ID) return PersonaProfile.GENERIC
+        val list = getPersonas()
         return list.firstOrNull { it.id == activeId } ?: list.first()
     }
 
     fun cycleNextPersona(): PersonaProfile {
-        val list = getPersonas()
+        val list = getPersonas() + PersonaProfile.GENERIC
         val currentIdx = list.indexOfFirst { it.id == getActivePersonaId() }
         val next = list[(currentIdx + 1) % list.size]
         setActivePersonaId(next.id)
@@ -133,24 +216,17 @@ class SecurePrefsRepository(context: Context) {
     }
 
     fun getTones(): List<ToneStyle> {
-        val raw = appPrefs.getString(KEY_TONES, null) ?: return ToneStyle.defaults()
-        return try {
-            val list = json.decodeFromString<List<ToneStyle>>(raw)
-            list.ifEmpty { ToneStyle.defaults() }
-        } catch (_: Exception) {
-            ToneStyle.defaults()
-        }
+        return getActiveScenarioPack().tones.ifEmpty { ToneStyle.defaults() }
     }
 
     fun saveTones(tones: List<ToneStyle>) {
         val safe = tones.ifEmpty { ToneStyle.defaults() }
-        appPrefs.edit().putString(KEY_TONES, json.encodeToString(safe)).apply()
+        val active = getActiveScenarioPack()
+        updateScenarioPack(active.copy(tones = safe))
     }
 
     fun resetTonesToDefaults(): List<ToneStyle> {
-        val defaults = ToneStyle.defaults()
-        saveTones(defaults)
-        return defaults
+        return resetActiveScenarioPackTones().tones
     }
 
     companion object {
@@ -162,6 +238,8 @@ class SecurePrefsRepository(context: Context) {
         private const val KEY_JEV_API_KEY = "jev_systemone_api_key"
         private const val KEY_SELF_PROFILE = "self_profile_json"
         private const val KEY_AI_CONFIG = "ai_config_json"
+        private const val KEY_SCENARIO_PACKS = "scenario_packs_json"
+        private const val KEY_ACTIVE_SCENARIO_ID = "active_scenario_pack_id"
         private const val KEY_PERSONAS = "persona_profiles_json"
         private const val KEY_ACTIVE_PERSONA_ID = "active_persona_id"
         private const val KEY_TONES = "tone_styles_json"

@@ -3,7 +3,7 @@ package com.aireply.keyboard.model
 import kotlinx.serialization.Serializable
 
 /**
- * Six canonical intent categories produced by the Judge stage.
+ * Six canonical dating intent categories (kept for backward compatibility and dating ScenarioPack).
  */
 enum class IntentCategory(val label: String) {
     SERIOUS_SHARING("认真分享"),
@@ -31,7 +31,7 @@ enum class IntentCategory(val label: String) {
 }
 
 /**
- * Pacing guidance produced by the Judge stage.
+ * Pacing guidance (kept for backward compatibility and dating ScenarioPack).
  */
 enum class PacingAdvice(val label: String) {
     WARM_UP("顺势升温"),
@@ -52,6 +52,13 @@ enum class PacingAdvice(val label: String) {
     }
 }
 
+@Serializable
+enum class ReplyLanguage(val label: String, val promptInstruction: String) {
+    AUTO("自动跟随", "跟随对方最新消息所使用的语言回复（对方用中文就回中文，对方用英文就回自然英文）。"),
+    ZH("中文", "统一使用自然、地道、口语化的简体中文回复。"),
+    EN("英文", "Respond in concise, natural, idiomatic everyday English without stiff textbook phrasing.")
+}
+
 enum class JudgeTrack(val label: String) {
     TRACK_A_LLM("Track A · LLM"),
     TRACK_B_JEV("Track B · Jev")
@@ -61,7 +68,74 @@ enum class AssistMode(val label: String) {
     CLIPBOARD_REPLY("剪贴板回复"),
     DRAFT_CHECK("草稿体检"),
     SCREENSHOT_REPLY("截图研判"),
-    ICEBREAKER("破冰续聊")
+    ICEBREAKER("破冰续聊"),
+    KEYWORD_EXPAND("关键词扩写"),
+    REFINE("微调改写")
+}
+
+/**
+ * Scenario-specific Judge schema driving Stage 1 prompts, parsing, and UI labels.
+ */
+@Serializable
+data class JudgeSchema(
+    val intents: List<String>,
+    val riskLabel: String = "翻车风险",
+    val riskDescription: String = "0 极稳妥，9 极高翻车风险",
+    val pacingOptions: List<String>,
+    val cautionThreshold: Int = 7,
+    val cautionHint: String = "高风险或低投入信号，建议暂缓回复或礼貌结束"
+)
+
+/**
+ * One-tap co-editing quick-refine action bound to a ScenarioPack.
+ */
+@Serializable
+data class QuickRefineAction(
+    val id: String,
+    val label: String,
+    val instruction: String,
+    val splitIntoTwo: Boolean = false
+)
+
+/**
+ * Extensible entity/client field definition for a ScenarioPack.
+ */
+@Serializable
+data class EntityFieldDef(
+    val key: String,
+    val label: String,
+    val hint: String
+)
+
+/**
+ * Standard pluggable AI Scenario Capability Pack ("AI cell lexicon").
+ */
+@Serializable
+data class ScenarioPack(
+    val id: String,
+    val name: String,
+    val icon: String,
+    val description: String,
+    val defaultLanguage: ReplyLanguage = ReplyLanguage.AUTO,
+    val boundPackages: List<String> = emptyList(),
+    val judgeSchema: JudgeSchema,
+    val tones: List<ToneStyle>,
+    val quickRefines: List<QuickRefineAction>,
+    val guardrails: List<String> = emptyList(),
+    val entityFields: List<EntityFieldDef> = emptyList(),
+    val knowledgeSnippets: List<String> = emptyList(),
+    val builtIn: Boolean = true
+) {
+    fun fingerprint(): String = buildString {
+        append(id).append('|')
+        append(name).append('|')
+        append(defaultLanguage.name).append('|')
+        append(judgeSchema.intents.joinToString(",")).append('|')
+        append(guardrails.joinToString(",")).append('|')
+        append(knowledgeSnippets.size)
+    }
+
+    fun shortTitle(): String = "$icon $name"
 }
 
 /**
@@ -77,7 +151,10 @@ data class JudgeResult(
     val pacing: String,
     val recommendedTones: List<String>,
     val track: String = JudgeTrack.TRACK_A_LLM.label,
-    val fromCache: Boolean = false
+    val fromCache: Boolean = false,
+    val riskLabel: String = "翻车风险",
+    val cautionBanner: String? = null,
+    val extractedFacts: List<String> = emptyList()
 ) {
     val intentCategory: IntentCategory
         get() = IntentCategory.fromLabel(intent)
@@ -95,12 +172,14 @@ data class JudgeResult(
 
 /**
  * Single reply candidate produced by Stage 2 Draft.
+ * When splitIntoTwo is triggered (or model returns 2-part micro-messages), `segments` holds each part.
  */
 @Serializable
 data class ReplyCandidate(
     val text: String,
     val fitScore: Int = 85,
-    val angle: String = ""
+    val angle: String = "",
+    val segments: List<String> = emptyList()
 )
 
 /**
@@ -112,11 +191,13 @@ data class PipelineResponse(
     val judge: JudgeResult,
     val activeTone: String,
     val candidates: List<ReplyCandidate>,
-    val visionTranscript: String? = null
+    val visionTranscript: String? = null,
+    val scenarioPackId: String = "dating",
+    val fallbackUsedNotice: String? = null
 )
 
 /**
- * Editable restraint strategy tone (6 built-in defaults).
+ * Editable restraint strategy tone.
  */
 @Serializable
 data class ToneStyle(
@@ -188,7 +269,7 @@ data class SelfProfile(
 }
 
 /**
- * Target persona profile for context-aware judgment and drafting.
+ * Target persona/client profile for context-aware judgment and drafting.
  */
 @Serializable
 data class PersonaProfile(
@@ -196,32 +277,54 @@ data class PersonaProfile(
     val name: String,
     val relationshipStage: String,
     val preferencesAndTaboos: String,
-    val myPositioning: String
+    val myPositioning: String,
+    val scenarioId: String = "dating",
+    val extraFields: Map<String, String> = emptyMap()
 ) {
-    fun fingerprint(): String = "$id|$name|$relationshipStage|$preferencesAndTaboos|$myPositioning"
+    fun fingerprint(): String {
+        val extras = extraFields.entries.sortedBy { it.key }.joinToString(";") { "${it.key}=${it.value}" }
+        return "$id|$name|$relationshipStage|$preferencesAndTaboos|$myPositioning|$scenarioId|$extras"
+    }
+
+    val isGeneric: Boolean
+        get() = id == GENERIC_ID
 
     companion object {
+        const val GENERIC_ID = "__generic__"
+
+        val GENERIC = PersonaProfile(
+            id = GENERIC_ID,
+            name = "通用（不绑对象）",
+            relationshipStage = "通用/未指定具体对象",
+            preferencesAndTaboos = "保持基本礼貌与分寸，避免过度假设双方熟稔度",
+            myPositioning = "真诚自然、克制得体",
+            scenarioId = ""
+        )
+
         fun defaults(): List<PersonaProfile> = listOf(
             PersonaProfile(
                 id = "default_friend",
                 name = "默认朋友",
                 relationshipStage = "熟人/日常朋友",
                 preferencesAndTaboos = "喜欢轻松直接的交流，反感客套官话和过度说教",
-                myPositioning = "真诚松弛、有分寸感的朋友"
+                myPositioning = "真诚松弛、有分寸感的朋友",
+                scenarioId = "friends"
             ),
             PersonaProfile(
                 id = "crush_linwan",
                 name = "林晚（好感期）",
                 relationshipStage = "刚熟悉、有轻度好感，还在彼此观察",
                 preferencesAndTaboos = "看重细节与情绪共鸣；雷区是查户口式追问、油腻土味情话和催回消息",
-                myPositioning = "克制有趣、有自己生活节奏、不卑不亢"
+                myPositioning = "克制有趣、有自己生活节奏、不卑不亢",
+                scenarioId = "dating"
             ),
             PersonaProfile(
                 id = "work_partner",
                 name = "重要同事/客户",
                 relationshipStage = "职场协作伙伴",
                 preferencesAndTaboos = "注重清晰靠谱、尊重边界；雷区是推卸责任和情绪化表达",
-                myPositioning = "专业干练、沟通简洁有弹性"
+                myPositioning = "专业干练、沟通简洁有弹性",
+                scenarioId = "workplace"
             )
         )
     }
@@ -238,7 +341,8 @@ data class AiConfig(
     val disableThinking: Boolean = true,
     val enableJevTrackB: Boolean = false,
     val jevBaseUrl: String = "",
-    val jevModel: String = "systemone"
+    val jevModel: String = "systemone",
+    val replyLanguage: ReplyLanguage = ReplyLanguage.AUTO
 ) {
     companion object {
         const val DEFAULT_SILICONFLOW_BASE_URL = "https://api.siliconflow.cn/v1"

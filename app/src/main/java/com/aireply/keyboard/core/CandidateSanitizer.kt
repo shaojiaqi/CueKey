@@ -10,7 +10,8 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 
 /**
- * Parses and cleans Stage 2 Draft outputs to ensure short, natural, de-AI-ified chat replies.
+ * Parses and cleans Stage 2 Draft outputs, supporting both single-bubble replies
+ * and 2-part micro-messages (`segments`).
  */
 object CandidateSanitizer {
 
@@ -24,14 +25,23 @@ object CandidateSanitizer {
     private val repeatedQuestionRegex = Regex("[?？]{2,}")
     private val markdownEmphasisRegex = Regex("(\\*\\*|__|`)")
 
-    fun parseAndClean(rawContent: String, maxCount: Int = 3): List<ReplyCandidate> {
+    fun parseAndClean(
+        rawContent: String,
+        maxCount: Int = 3,
+        expectSplitTwo: Boolean = false
+    ): List<ReplyCandidate> {
         val cleanedRaw = JudgeParser.stripReasoningAndFences(rawContent)
         val parsed = tryParseJsonCandidates(cleanedRaw)
             .ifEmpty { parseFallbackLines(cleanedRaw) }
 
         val deduped = LinkedHashMap<String, ReplyCandidate>()
         for (candidate in parsed) {
-            val cleanText = cleanReplyText(candidate.text)
+            val cleanSegments = resolveSegments(candidate, expectSplitTwo)
+            val cleanText = if (cleanSegments.size >= 2) {
+                cleanSegments.joinToString("\n")
+            } else {
+                cleanReplyText(candidate.text)
+            }
             if (cleanText.length < 2) continue
             val normalizedKey = cleanText.lowercase().replace(Regex("[\\s，。,.!！?？~～]"), "")
             if (normalizedKey.isEmpty()) continue
@@ -39,7 +49,8 @@ object CandidateSanitizer {
             val sanitized = candidate.copy(
                 text = cleanText,
                 fitScore = candidate.fitScore.coerceIn(1, 100),
-                angle = candidate.angle.trim().take(12)
+                angle = candidate.angle.trim().take(12),
+                segments = cleanSegments
             )
             if (existing == null || sanitized.fitScore > existing.fitScore) {
                 deduped[normalizedKey] = sanitized
@@ -51,6 +62,47 @@ object CandidateSanitizer {
             .take(maxCount)
     }
 
+    private fun resolveSegments(candidate: ReplyCandidate, expectSplitTwo: Boolean): List<String> {
+        val fromField = candidate.segments
+            .map { cleanReplyText(it) }
+            .filter { it.length >= 2 }
+            .take(2)
+        if (fromField.size == 2) return fromField
+
+        // Check explicit `||` or newline separator in text
+        val rawText = candidate.text.trim()
+        if (rawText.contains("||")) {
+            val parts = rawText.split("||").map { cleanReplyText(it) }.filter { it.length >= 2 }.take(2)
+            if (parts.size == 2) return parts
+        }
+        if (rawText.contains("\n")) {
+            val parts = rawText.lines().map { cleanReplyText(it) }.filter { it.length >= 2 }.take(2)
+            if (parts.size == 2) return parts
+        }
+
+        // If caller specifically requested split-into-two, gracefully split on sentence boundary
+        if (expectSplitTwo) {
+            val clean = cleanReplyText(rawText)
+            val splitMatch = Regex("(?<=[。！？?!])\\s*").split(clean)
+                .map { it.trim() }
+                .filter { it.length >= 2 }
+            if (splitMatch.size >= 2) {
+                val first = splitMatch.first()
+                val second = splitMatch.drop(1).joinToString("")
+                if (second.length >= 2) return listOf(first, second)
+            }
+            val commaSplit = clean.split("，", ",").map { it.trim() }.filter { it.length >= 2 }
+            if (commaSplit.size >= 2) {
+                val mid = commaSplit.size / 2
+                return listOf(
+                    commaSplit.take(mid).joinToString("，"),
+                    commaSplit.drop(mid).joinToString("，")
+                )
+            }
+        }
+        return emptyList()
+    }
+
     fun cleanReplyText(raw: String): String {
         var text = raw.trim()
         text = text.replace("\r\n", "\n").replace("\n", " ").replace(Regex("\\s+"), " ")
@@ -60,7 +112,6 @@ object CandidateSanitizer {
         text = leadingNumberRegex.replace(text, "").trim()
         text = repeatedBangRegex.replace(text, "！")
         text = repeatedQuestionRegex.replace(text, "？")
-        // Trim overly enthusiastic single trailing exclamation if the sentence is already plain statement
         if (text.endsWith("！") && text.count { it == '！' || it == '!' } >= 2) {
             text = text.dropLast(1)
         }
@@ -106,14 +157,19 @@ object CandidateSanitizer {
                         if (t.isNotEmpty()) ReplyCandidate(text = t, fitScore = 92 - idx * 4) else null
                     }
                     is JsonObject -> {
+                        val segments = (elem["segments"] as? JsonArray)
+                            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim() }
+                            ?.filter { it.isNotEmpty() }
+                            .orEmpty()
                         val t = ((elem["text"] ?: elem["reply"] ?: elem["content"]) as? JsonPrimitive)
                             ?.contentOrNull?.trim().orEmpty()
+                            .ifEmpty { segments.joinToString("\n") }
                         if (t.isEmpty()) return@mapIndexedNotNull null
                         val score = ((elem["fitScore"] ?: elem["fit_score"] ?: elem["score"]) as? JsonPrimitive)
                             ?.intOrNull ?: (94 - idx * 5)
                         val angle = ((elem["angle"] ?: elem["tag"] ?: elem["label"]) as? JsonPrimitive)
                             ?.contentOrNull?.trim().orEmpty()
-                        ReplyCandidate(text = t, fitScore = score, angle = angle)
+                        ReplyCandidate(text = t, fitScore = score, angle = angle, segments = segments)
                     }
                     else -> null
                 }

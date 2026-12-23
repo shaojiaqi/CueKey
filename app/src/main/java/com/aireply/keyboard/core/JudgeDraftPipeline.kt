@@ -2,17 +2,22 @@ package com.aireply.keyboard.core
 
 import com.aireply.keyboard.model.AiConfig
 import com.aireply.keyboard.model.AssistMode
+import com.aireply.keyboard.model.BuiltInScenarioPacks
 import com.aireply.keyboard.model.JudgeResult
 import com.aireply.keyboard.model.PersonaProfile
 import com.aireply.keyboard.model.PipelineResponse
+import com.aireply.keyboard.model.ReplyLanguage
+import com.aireply.keyboard.model.ScenarioPack
 import com.aireply.keyboard.model.SelfProfile
 import com.aireply.keyboard.model.ToneStyle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
- * Core Judge-First orchestrator:
- * - Always runs Stage 1 Judge (Track B Jev if enabled & configured, else Track A LLM) before Stage 2 Draft.
- * - Never degrades to blind drafting: if Track B fails, cleanly falls back to Track A.
- * - Reuses Stage 1 Judge via 5-minute TTL cache when refreshing candidates ("换一批") or switching tones.
+ * Core Judge-First orchestrator driven by pluggable ScenarioPack + SelfProfile + PersonaProfile.
+ * - Supports staged delivery via `onJudgeReady` so the UI renders Stage 1 Judge immediately while
+ *   Stage 2 Draft streams/completes asynchronously.
+ * - Reuses Stage 1 Judge via 5-minute TTL cache on tone switch, "换一批", and co-editing refinements.
  */
 class JudgeDraftPipeline(
     private val gateway: LlmGateway,
@@ -30,24 +35,31 @@ class JudgeDraftPipeline(
         avoidReplies: List<String> = emptyList(),
         forceRefreshJudge: Boolean = false,
         visionTranscript: String? = null,
-        selfProfile: SelfProfile = SelfProfile()
+        selfProfile: SelfProfile = SelfProfile(),
+        scenarioPack: ScenarioPack = BuiltInScenarioPacks.dating,
+        onJudgeReady: (suspend (JudgeResult) -> Unit)? = null
     ): PipelineResponse {
-        val safeTones = tones.ifEmpty { ToneStyle.defaults() }
+        val safeTones = tones.ifEmpty { scenarioPack.tones.ifEmpty { ToneStyle.defaults() } }
         val toneNames = safeTones.map { it.name }
         val effectiveContext = contextText.trim().ifEmpty {
             if (mode == AssistMode.ICEBREAKER) {
                 "目前有一段时间没有聊天，想自然开启一个轻松、低压力的新话题。"
             } else {
-                throw IllegalArgumentException("输入上下文为空，请先复制对方消息或输入草稿。")
+                throw IllegalArgumentException("输入上下文为空，请先复制对方消息或输入关键词/草稿。")
             }
         }
 
+        val effectiveLanguage = resolveLanguage(config, scenarioPack)
         val useTrackB = isTrackBReady(config, jevApiKey)
-        val trackKey = if (useTrackB) "trackB:${config.jevBaseUrl}:${config.jevModel}" else "trackA:${config.textModel}"
+        val trackKey = if (useTrackB) {
+            "trackB:${config.jevBaseUrl}:${config.jevModel}"
+        } else {
+            "trackA:${config.textModel}"
+        }
         val cacheKey = judgeCache.buildKey(
             mode = mode,
             contextText = effectiveContext,
-            personaFingerprint = "${persona.fingerprint()}||${selfProfile.fingerprint()}",
+            personaFingerprint = "${scenarioPack.fingerprint()}||${persona.fingerprint()}||${selfProfile.fingerprint()}||${effectiveLanguage.name}",
             trackKey = trackKey
         )
 
@@ -60,6 +72,7 @@ class JudgeDraftPipeline(
             contextText = effectiveContext,
             persona = persona,
             selfProfile = selfProfile,
+            scenarioPack = scenarioPack,
             tones = safeTones,
             toneNames = toneNames,
             config = config,
@@ -70,13 +83,23 @@ class JudgeDraftPipeline(
             judgeCache.put(cacheKey, fresh)
         }
 
+        // Staged rendering: notify UI immediately as soon as Stage 1 Judge is ready
+        if (onJudgeReady != null) {
+            onJudgeReady(judgeResult)
+        }
+
         val selectedTone = resolveSelectedTone(
             preferredToneName = preferredToneName,
             recommendedTones = judgeResult.recommendedTones,
             allTones = safeTones
         )
 
-        val draftSystem = PromptBuilder.buildDraftSystemPrompt(selfProfile)
+        val draftSystem = PromptBuilder.buildDraftSystemPrompt(
+            selfProfile = selfProfile,
+            scenarioPack = scenarioPack,
+            replyLanguage = effectiveLanguage,
+            splitIntoTwo = false
+        )
         val draftUser = PromptBuilder.buildDraftUserPrompt(
             mode = mode,
             contextText = effectiveContext,
@@ -84,7 +107,8 @@ class JudgeDraftPipeline(
             judge = judgeResult,
             selectedTone = selectedTone,
             avoidReplies = avoidReplies,
-            selfProfile = selfProfile
+            selfProfile = selfProfile,
+            scenarioPack = scenarioPack
         )
 
         val rawDraft = gateway.chatCompletion(
@@ -93,7 +117,7 @@ class JudgeDraftPipeline(
             systemPrompt = draftSystem,
             userPrompt = draftUser,
             temperature = if (avoidReplies.isEmpty()) 0.65 else 0.85,
-            maxTokens = 420,
+            maxTokens = 460,
             jsonMode = true
         )
 
@@ -109,7 +133,80 @@ class JudgeDraftPipeline(
             judge = judgeResult,
             activeTone = selectedTone.name,
             candidates = candidates,
-            visionTranscript = visionTranscript
+            visionTranscript = visionTranscript,
+            scenarioPackId = scenarioPack.id
+        )
+    }
+
+    /**
+     * Co-editing refine pass: reuses an existing JudgeResult (zero Stage 1 latency) to apply
+     * one-tap QuickRefineAction, voice instruction, or plain-text step-by-step rewrite.
+     */
+    suspend fun executeRefine(
+        baseReply: String,
+        refineInstruction: String,
+        contextText: String,
+        existingJudge: JudgeResult,
+        persona: PersonaProfile,
+        tones: List<ToneStyle>,
+        activeToneName: String?,
+        config: AiConfig,
+        apiKey: String,
+        selfProfile: SelfProfile = SelfProfile(),
+        scenarioPack: ScenarioPack = BuiltInScenarioPacks.dating,
+        splitIntoTwo: Boolean = false
+    ): PipelineResponse {
+        val safeTones = tones.ifEmpty { scenarioPack.tones.ifEmpty { ToneStyle.defaults() } }
+        val selectedTone = resolveSelectedTone(
+            preferredToneName = activeToneName,
+            recommendedTones = existingJudge.recommendedTones,
+            allTones = safeTones
+        )
+        val effectiveLanguage = resolveLanguage(config, scenarioPack)
+        val cachedJudge = existingJudge.copy(fromCache = true)
+
+        val draftSystem = PromptBuilder.buildDraftSystemPrompt(
+            selfProfile = selfProfile,
+            scenarioPack = scenarioPack,
+            replyLanguage = effectiveLanguage,
+            splitIntoTwo = splitIntoTwo
+        )
+        val draftUser = PromptBuilder.buildRefineUserPrompt(
+            baseReply = baseReply,
+            refineInstruction = refineInstruction,
+            contextText = contextText.ifBlank { baseReply },
+            persona = persona,
+            judge = cachedJudge,
+            selectedTone = selectedTone,
+            selfProfile = selfProfile,
+            scenarioPack = scenarioPack
+        )
+
+        val rawDraft = gateway.chatCompletion(
+            config = config,
+            apiKey = apiKey,
+            systemPrompt = draftSystem,
+            userPrompt = draftUser,
+            temperature = 0.72,
+            maxTokens = 480,
+            jsonMode = true
+        )
+
+        val candidates = CandidateSanitizer.parseAndClean(
+            rawContent = rawDraft,
+            maxCount = 3,
+            expectSplitTwo = splitIntoTwo
+        ).ifEmpty {
+            throw IllegalStateException("微调未生成有效候选，请重试。")
+        }
+
+        return PipelineResponse(
+            mode = AssistMode.REFINE,
+            contextSummary = "微调：${refineInstruction.take(22)}",
+            judge = cachedJudge,
+            activeTone = selectedTone.name,
+            candidates = candidates,
+            scenarioPackId = scenarioPack.id
         )
     }
 
@@ -121,7 +218,9 @@ class JudgeDraftPipeline(
         apiKey: String,
         jevApiKey: String = "",
         preferredToneName: String? = null,
-        selfProfile: SelfProfile = SelfProfile()
+        selfProfile: SelfProfile = SelfProfile(),
+        scenarioPack: ScenarioPack = BuiltInScenarioPacks.dating,
+        onJudgeReady: (suspend (JudgeResult) -> Unit)? = null
     ): PipelineResponse {
         val visionPrompt = PromptBuilder.buildVisionExtractionPrompt()
         val transcript = gateway.visionCompletion(
@@ -129,7 +228,7 @@ class JudgeDraftPipeline(
             apiKey = apiKey,
             prompt = visionPrompt,
             base64Jpeg = base64Jpeg,
-            maxTokens = 650
+            maxTokens = 680
         ).trim()
 
         if (transcript.isBlank()) {
@@ -146,7 +245,9 @@ class JudgeDraftPipeline(
             jevApiKey = jevApiKey,
             preferredToneName = preferredToneName,
             visionTranscript = transcript,
-            selfProfile = selfProfile
+            selfProfile = selfProfile,
+            scenarioPack = scenarioPack,
+            onJudgeReady = onJudgeReady
         )
     }
 
@@ -159,6 +260,7 @@ class JudgeDraftPipeline(
         contextText: String,
         persona: PersonaProfile,
         selfProfile: SelfProfile,
+        scenarioPack: ScenarioPack,
         tones: List<ToneStyle>,
         toneNames: List<String>,
         config: AiConfig,
@@ -175,25 +277,33 @@ class JudgeDraftPipeline(
                     contextText = contextText,
                     persona = persona
                 )
-                val parsed = JudgeParser.parseTrackBJev(rawJev, toneNames)
+                val parsed = JudgeParser.parseTrackBJev(rawJev, toneNames, scenarioPack)
                 if (parsed != null) return parsed
             } catch (_: Exception) {
                 // Fall through cleanly to Track A LLM judge; never degrade to blind drafting
             }
         }
 
-        val systemPrompt = PromptBuilder.buildJudgeSystemPrompt(tones)
-        val userPrompt = PromptBuilder.buildJudgeUserPrompt(mode, contextText, persona, selfProfile)
+        val systemPrompt = PromptBuilder.buildJudgeSystemPrompt(tones, scenarioPack)
+        val userPrompt = PromptBuilder.buildJudgeUserPrompt(mode, contextText, persona, selfProfile, scenarioPack)
         val rawJudge = gateway.chatCompletion(
             config = config,
             apiKey = apiKey,
             systemPrompt = systemPrompt,
             userPrompt = userPrompt,
             temperature = 0.2,
-            maxTokens = 380,
+            maxTokens = 420,
             jsonMode = true
         )
-        return JudgeParser.parseTrackA(rawJudge, toneNames)
+        return JudgeParser.parseTrackA(rawJudge, toneNames, scenarioPack)
+    }
+
+    private fun resolveLanguage(config: AiConfig, scenarioPack: ScenarioPack): ReplyLanguage {
+        return if (config.replyLanguage != ReplyLanguage.AUTO) {
+            config.replyLanguage
+        } else {
+            scenarioPack.defaultLanguage
+        }
     }
 
     private fun resolveSelectedTone(

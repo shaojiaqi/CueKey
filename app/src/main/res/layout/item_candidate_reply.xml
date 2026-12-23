@@ -2,13 +2,13 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="6dp"
+    android:layout_marginBottom="5dp"
     android:background="@drawable/bg_candidate_card"
     android:clickable="true"
     android:focusable="true"
     android:orientation="vertical"
-    android:paddingHorizontal="11dp"
-    android:paddingVertical="8dp">
+    android:paddingHorizontal="10dp"
+    android:paddingVertical="7dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -29,9 +29,21 @@
             android:textStyle="bold" />
 
         <TextView
+            android:id="@+id/btnRewriteThis"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="点击填入"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_badge_neutral"
+            android:paddingHorizontal="6dp"
+            android:paddingVertical="1dp"
+            android:text="提要求改"
+            android:textColor="@color/text_secondary"
+            android:textSize="10sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="点此上屏"
             android:textColor="@color/text_muted"
             android:textSize="10sp" />
     </LinearLayout>
@@ -43,5 +55,46 @@
         android:layout_marginTop="3dp"
         android:lineSpacingExtra="2dp"
         android:textColor="@color/text_primary"
-        android:textSize="13.5sp" />
+        android:textSize="13sp" />
+
+    <!-- Optional 2-segment split controls when candidate contains 2 short messages -->
+    <LinearLayout
+        android:id="@+id/segmentsRow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="5dp"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/btnSegment1"
+            android:layout_width="0dp"
+            android:layout_height="26dp"
+            android:layout_marginEnd="5dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_chip_recommended"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:paddingHorizontal="6dp"
+            android:text="上屏第 1 句"
+            android:textColor="@color/accent_primary_dark"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnSegment2"
+            android:layout_width="0dp"
+            android:layout_height="26dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_chip_recommended"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:paddingHorizontal="6dp"
+            android:text="上屏第 2 句"
+            android:textColor="@color/accent_primary_dark"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+    </LinearLayout>
 </LinearLayout>

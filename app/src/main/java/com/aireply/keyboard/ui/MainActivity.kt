@@ -1,9 +1,11 @@
 package com.aireply.keyboard.ui
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.Settings
 import android.view.LayoutInflater
@@ -26,6 +28,7 @@ import com.aireply.keyboard.databinding.ActivityMainBinding
 import com.aireply.keyboard.media.ScreenshotReader
 import com.aireply.keyboard.model.AiConfig
 import com.aireply.keyboard.model.PersonaProfile
+import com.aireply.keyboard.model.ReplyLanguage
 import com.aireply.keyboard.model.SelfProfile
 import com.aireply.keyboard.model.ToneStyle
 import com.aireply.keyboard.storage.SecurePrefsRepository
@@ -37,12 +40,21 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var repository: SecurePrefsRepository
     private val apiClient = AiApiClient()
+    private var selectedReplyLanguage: ReplyLanguage = ReplyLanguage.AUTO
 
     private val mediaPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         refreshGuideStatus()
         val msg = if (granted) "已获得相册读取权限，可使用「读最新截图」" else "未授予相册权限，截图识图暂不可用"
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    }
+
+    private val micPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        refreshGuideStatus()
+        val msg = if (granted) "已获得麦克风权限，可在键盘使用「语音改」" else "未授予麦克风权限，仍可使用文字「提要求改」"
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
     }
 
@@ -125,6 +137,9 @@ class MainActivity : AppCompatActivity() {
         binding.btnRequestMediaPerm.setOnClickListener {
             mediaPermissionLauncher.launch(ScreenshotReader.requiredPermission())
         }
+        binding.btnRequestMicPerm.setOnClickListener {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
         binding.btnGoSandbox.setOnClickListener {
             binding.bottomNav.selectedItemId = R.id.nav_sandbox
             binding.etSandboxInput.requestFocus()
@@ -169,6 +184,13 @@ class MainActivity : AppCompatActivity() {
             "• 我的档案：$selfDesc",
             selfProfile.strictNoFabrication
         )
+        val hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        setStatusText(
+            binding.tvStatusMicPerm,
+            "• 麦克风权限：${if (hasMic) "已授权（可使用语音提要求）" else "未授权（按需授予）"}",
+            hasMic
+        )
     }
 
     private fun setStatusText(view: TextView, text: String, ok: Boolean) {
@@ -193,6 +215,10 @@ class MainActivity : AppCompatActivity() {
             binding.switchDisableThinking.isChecked = false
             Toast.makeText(this, "已切换 OpenAI 兼容模板", Toast.LENGTH_SHORT).show()
         }
+
+        binding.btnLangAuto.setOnClickListener { updateReplyLanguageButtons(ReplyLanguage.AUTO) }
+        binding.btnLangZh.setOnClickListener { updateReplyLanguageButtons(ReplyLanguage.ZH) }
+        binding.btnLangEn.setOnClickListener { updateReplyLanguageButtons(ReplyLanguage.EN) }
 
         binding.btnSaveModelConfig.setOnClickListener {
             saveModelForm()
@@ -226,6 +252,7 @@ class MainActivity : AppCompatActivity() {
         binding.etTextModel.setText(config.textModel)
         binding.etVisionModel.setText(config.visionModel)
         binding.switchDisableThinking.isChecked = config.disableThinking
+        updateReplyLanguageButtons(config.replyLanguage)
 
         // Security: never populate plaintext secret back into EditText
         binding.etApiKey.setText("")
@@ -256,7 +283,8 @@ class MainActivity : AppCompatActivity() {
             disableThinking = binding.switchDisableThinking.isChecked,
             enableJevTrackB = binding.switchEnableJev.isChecked,
             jevBaseUrl = binding.etJevBaseUrl.text.toString().trim(),
-            jevModel = binding.etJevModel.text.toString().trim().ifEmpty { "systemone" }
+            jevModel = binding.etJevModel.text.toString().trim().ifEmpty { "systemone" },
+            replyLanguage = selectedReplyLanguage
         )
         repository.saveConfig(config)
 
@@ -463,19 +491,78 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun updateReplyLanguageButtons(lang: ReplyLanguage) {
+        selectedReplyLanguage = lang
+        val pairs = listOf(
+            ReplyLanguage.AUTO to binding.btnLangAuto,
+            ReplyLanguage.ZH to binding.btnLangZh,
+            ReplyLanguage.EN to binding.btnLangEn
+        )
+        for ((item, view) in pairs) {
+            if (item == lang) {
+                view.setBackgroundResource(R.drawable.bg_chip_selected)
+                view.setTextColor(ContextCompat.getColor(this, R.color.text_on_dark))
+            } else {
+                view.setBackgroundResource(R.drawable.bg_chip_default)
+                view.setTextColor(ContextCompat.getColor(this, R.color.text_primary))
+            }
+        }
+    }
+
     private fun setupTonesTab() {
         binding.btnResetTones.setOnClickListener {
             repository.resetTonesToDefaults()
             renderTonesList()
-            Toast.makeText(this, "已恢复 6 档默认克制策略", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "已恢复当前场景包默认策略", Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun renderTonesList() {
+        val dp = resources.displayMetrics.density
+        val packs = repository.getScenarioPacks()
+        val activePack = repository.getActiveScenarioPack()
+
+        // ScenarioPack selector bar
+        val selector = binding.scenarioPackSelectorContainer
+        selector.removeAllViews()
+        for (pack in packs) {
+            val isActive = pack.id == activePack.id
+            val chip = TextView(this).apply {
+                text = pack.shortTitle()
+                textSize = 13f
+                setPadding((12 * dp).toInt(), (7 * dp).toInt(), (12 * dp).toInt(), (7 * dp).toInt())
+                if (isActive) {
+                    setBackgroundResource(R.drawable.bg_chip_selected)
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_on_dark))
+                } else {
+                    setBackgroundResource(R.drawable.bg_chip_default)
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_primary))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = (8 * dp).toInt() }
+                setOnClickListener {
+                    repository.setActiveScenarioPackId(pack.id)
+                    renderTonesList()
+                }
+            }
+            selector.addView(chip)
+        }
+
+        binding.tvPackSummaryTitle.text = activePack.shortTitle()
+        val guardText = if (activePack.guardrails.isNotEmpty()) {
+            "\n红线：" + activePack.guardrails.joinToString("；")
+        } else {
+            ""
+        }
+        val refinesText = "\n微调：" + activePack.quickRefines.joinToString(" / ") { it.label }
+        binding.tvPackSummaryMeta.text =
+            "${activePack.description}\n研判风险维度：${activePack.judgeSchema.riskLabel}$refinesText$guardText"
+
         val container = binding.tonesListContainer
         container.removeAllViews()
-        val tones = repository.getTones()
-        val dp = resources.displayMetrics.density
+        val tones = activePack.tones
 
         for (tone in tones) {
             val card = LinearLayout(this).apply {
