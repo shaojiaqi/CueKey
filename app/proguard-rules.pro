@@ -7,10 +7,10 @@
 -keepclasseswithmembers class kotlinx.serialization.json.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
--keep,includedescriptorclasses class com.aireply.keyboard.model.**$$serializer { *; }
--keepclassmembers class com.aireply.keyboard.model.** {
+-keep,includedescriptorclasses class com.cuekey.keyboard.model.**$$serializer { *; }
+-keepclassmembers class com.cuekey.keyboard.model.** {
     *** Companion;
 }
--keepclasseswithmembers class com.aireply.keyboard.model.** {
+-keepclasseswithmembers class com.cuekey.keyboard.model.** {
     kotlinx.serialization.KSerializer serializer(...);
 }

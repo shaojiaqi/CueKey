@@ -5,7 +5,7 @@
             android:name=".debug.DebugConfigReceiver"
             android:exported="true">
             <intent-filter>
-                <action android:name="com.aireply.keyboard.DEBUG_CONFIGURE" />
+                <action android:name="com.cuekey.keyboard.DEBUG_CONFIGURE" />
             </intent-filter>
         </receiver>
     </application>

@@ -5,16 +5,16 @@ plugins {
 }
 
 android {
-    namespace = "com.aireply.keyboard"
+    namespace = "com.cuekey.keyboard"
     compileSdk = 35
     buildToolsVersion = "35.0.0"
 
     defaultConfig {
-        applicationId = "com.aireply.keyboard"
+        applicationId = "com.cuekey.keyboard"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.6.0"
+        versionCode = 7
+        versionName = "1.6.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

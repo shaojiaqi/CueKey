@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "ai-reply-keyboard-android"
+rootProject.name = "CueKey"
 include(":app")

@@ -1,0 +1,12 @@
+CueKey (分寸键盘)
+Copyright (c) 2026 Jiaqi Shao
+
+This project is an independent Android Kotlin implementation licensed under the MIT License.
+
+Third-Party Inspirations & Attributions:
+- Based on ideas from Jev Chat Assistant (https://github.com/jev-chat/jev-chat-jarvis)
+  and jev-chat-jarvis-simple (https://github.com/jev-chat/jev-chat-jarvis-simple),
+  released under the MIT License, which inspired the minimal InputMethodService +
+  clipboard + commitText keyboard interaction paradigm without third-party app injection.
+- On-device offline Chinese text recognition powered by Google ML Kit
+  (com.google.mlkit:text-recognition-chinese).
