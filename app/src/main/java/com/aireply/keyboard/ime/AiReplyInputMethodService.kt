@@ -864,6 +864,9 @@ class AiReplyInputMethodService : InputMethodService() {
         lastCandidates = response.candidates
         renderJudgeOnly(response.judge)
         renderCandidates(response.candidates, response.activeTone)
+        if (!response.fallbackUsedNotice.isNullOrBlank()) {
+            tvContextBanner.text = response.fallbackUsedNotice
+        }
     }
 
     private fun refreshHeaderAndChips() {

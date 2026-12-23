@@ -20,7 +20,16 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
+
+class ApiCallException(
+    val httpCode: Int?,
+    val isRetryable: Boolean,
+    val friendlyMessage: String,
+    cause: Throwable? = null
+) : IOException(friendlyMessage, cause)
 
 interface LlmGateway {
     suspend fun chatCompletion(
@@ -50,6 +59,8 @@ interface LlmGateway {
     ): String
 
     suspend fun testConnection(config: AiConfig, apiKey: String): ConnectionTestResult
+
+    fun consumeLastFailoverNotice(): String? = null
 }
 
 data class ConnectionTestResult(
@@ -60,6 +71,7 @@ data class ConnectionTestResult(
 
 /**
  * HTTP client for OpenAI-compatible endpoints (SiliconFlow default) and optional Jev Track B.
+ * V1.3: Automatic primary -> fallback text model failover on 429/5xx/timeout + friendly Chinese errors.
  * Security: API keys are sent strictly in the Authorization header and are NEVER logged or echoed.
  */
 class AiApiClient(
@@ -77,6 +89,15 @@ class AiApiClient(
 
     private val mediaTypeJson = "application/json; charset=utf-8".toMediaType()
 
+    @Volatile
+    private var lastFailoverNotice: String? = null
+
+    override fun consumeLastFailoverNotice(): String? {
+        val current = lastFailoverNotice
+        lastFailoverNotice = null
+        return current
+    }
+
     override suspend fun chatCompletion(
         config: AiConfig,
         apiKey: String,
@@ -88,9 +109,60 @@ class AiApiClient(
     ): String = withContext(Dispatchers.IO) {
         val key = apiKey.trim()
         require(key.isNotEmpty()) { "尚未配置 API Key，请先在主 App「模型」页填写。" }
-        val endpoint = normalizeChatEndpoint(config.baseUrl)
-        val model = config.textModel.trim().ifEmpty { AiConfig.DEFAULT_TEXT_MODEL }
+        val primaryModel = config.textModel.trim().ifEmpty { AiConfig.DEFAULT_TEXT_MODEL }
+        val fallbackModel = config.fallbackTextModel.trim()
 
+        try {
+            executeChatWithModel(
+                config = config,
+                apiKey = key,
+                model = primaryModel,
+                systemPrompt = systemPrompt,
+                userPrompt = userPrompt,
+                temperature = temperature,
+                maxTokens = maxTokens,
+                jsonMode = jsonMode
+            )
+        } catch (primaryErr: ApiCallException) {
+            if (primaryErr.isRetryable && fallbackModel.isNotEmpty() && fallbackModel != primaryModel) {
+                try {
+                    val result = executeChatWithModel(
+                        config = config,
+                        apiKey = key,
+                        model = fallbackModel,
+                        systemPrompt = systemPrompt,
+                        userPrompt = userPrompt,
+                        temperature = temperature,
+                        maxTokens = maxTokens,
+                        jsonMode = jsonMode
+                    )
+                    lastFailoverNotice = "主模型繁忙，已自动降级至备用模型（${fallbackModel.substringAfterLast('/')}）"
+                    result
+                } catch (fallbackErr: ApiCallException) {
+                    throw ApiCallException(
+                        httpCode = fallbackErr.httpCode,
+                        isRetryable = fallbackErr.isRetryable,
+                        friendlyMessage = "主备模型均暂时不可用：${fallbackErr.friendlyMessage}",
+                        cause = fallbackErr
+                    )
+                }
+            } else {
+                throw primaryErr
+            }
+        }
+    }
+
+    private fun executeChatWithModel(
+        config: AiConfig,
+        apiKey: String,
+        model: String,
+        systemPrompt: String,
+        userPrompt: String,
+        temperature: Double,
+        maxTokens: Int,
+        jsonMode: Boolean
+    ): String {
+        val endpoint = normalizeChatEndpoint(config.baseUrl)
         val messages = buildJsonArray {
             add(buildJsonObject {
                 put("role", "system")
@@ -112,9 +184,9 @@ class AiApiClient(
             includeDisableThinking = includeDisableThinking
         )
 
-        val firstAttempt = executePost(endpoint, key, bodyObj.toString())
+        val firstAttempt = executePostSafe(endpoint, apiKey, bodyObj.toString())
         if (firstAttempt.isSuccess) {
-            return@withContext extractAssistantContent(firstAttempt.body)
+            return extractAssistantContent(firstAttempt.body)
         }
 
         // Graceful retry for OpenAI-compatible servers that reject `enable_thinking` or `response_format`
@@ -127,14 +199,14 @@ class AiApiClient(
                 jsonMode = false,
                 includeDisableThinking = false
             )
-            val retry = executePost(endpoint, key, fallbackObj.toString())
+            val retry = executePostSafe(endpoint, apiKey, fallbackObj.toString())
             if (retry.isSuccess) {
-                return@withContext extractAssistantContent(retry.body)
+                return extractAssistantContent(retry.body)
             }
-            throw IOException("请求失败 (HTTP ${retry.code}): ${summarizeError(retry.body)}")
+            throw mapHttpFailure(retry.code, retry.body)
         }
 
-        throw IOException("请求失败 (HTTP ${firstAttempt.code}): ${summarizeError(firstAttempt.body)}")
+        throw mapHttpFailure(firstAttempt.code, firstAttempt.body)
     }
 
     override suspend fun visionCompletion(
@@ -176,7 +248,7 @@ class AiApiClient(
             includeDisableThinking = config.disableThinking
         )
 
-        val firstAttempt = executePost(endpoint, key, bodyObj.toString())
+        val firstAttempt = executePostSafe(endpoint, key, bodyObj.toString())
         if (firstAttempt.isSuccess) {
             return@withContext extractAssistantContent(firstAttempt.body)
         }
@@ -190,14 +262,14 @@ class AiApiClient(
                 jsonMode = false,
                 includeDisableThinking = false
             )
-            val retry = executePost(endpoint, key, retryBody.toString())
+            val retry = executePostSafe(endpoint, key, retryBody.toString())
             if (retry.isSuccess) {
                 return@withContext extractAssistantContent(retry.body)
             }
-            throw IOException("截图识别失败 (HTTP ${retry.code}): ${summarizeError(retry.body)}")
+            throw mapHttpFailure(retry.code, retry.body, prefix = "截图识图失败")
         }
 
-        throw IOException("截图识别失败 (HTTP ${firstAttempt.code}): ${summarizeError(firstAttempt.body)}")
+        throw mapHttpFailure(firstAttempt.code, firstAttempt.body, prefix = "截图识图失败")
     }
 
     override suspend fun jevSystemOneJudge(
@@ -227,9 +299,9 @@ class AiApiClient(
             })
         }
 
-        val response = executePost(endpoint, key, payload.toString())
+        val response = executePostSafe(endpoint, key, payload.toString())
         if (!response.isSuccess) {
-            throw IOException("Jev systemone HTTP ${response.code}: ${summarizeError(response.body)}")
+            throw mapHttpFailure(response.code, response.body, prefix = "Jev 研判接口失败")
         }
         response.body
     }
@@ -247,17 +319,19 @@ class AiApiClient(
                 jsonMode = false
             )
             val latency = System.currentTimeMillis() - start
+            val failover = consumeLastFailoverNotice()
+            val extra = if (!failover.isNullOrBlank()) "（$failover）" else ""
             ConnectionTestResult(
                 success = true,
                 latencyMs = latency,
-                message = "连接成功（${latency}ms）：${reply.trim().take(24)}"
+                message = "连接成功（${latency}ms）：${reply.trim().take(24)}$extra"
             )
         } catch (e: Exception) {
             val latency = System.currentTimeMillis() - start
             ConnectionTestResult(
                 success = false,
                 latencyMs = latency,
-                message = e.message ?: "连接失败"
+                message = e.message ?: "连接失败，请检查网络或配置"
             )
         }
     }
@@ -288,7 +362,7 @@ class AiApiClient(
         val body: String
     )
 
-    private fun executePost(url: String, apiKey: String, jsonBody: String): HttpResult {
+    private fun executePostSafe(url: String, apiKey: String, jsonBody: String): HttpResult {
         val request = Request.Builder()
             .url(url)
             .addHeader("Authorization", "Bearer $apiKey")
@@ -296,24 +370,62 @@ class AiApiClient(
             .post(jsonBody.toRequestBody(mediaTypeJson))
             .build()
 
-        httpClient.newCall(request).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            return HttpResult(
-                code = response.code,
-                isSuccess = response.isSuccessful,
-                body = raw
+        return try {
+            httpClient.newCall(request).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                HttpResult(
+                    code = response.code,
+                    isSuccess = response.isSuccessful,
+                    body = raw
+                )
+            }
+        } catch (e: SocketTimeoutException) {
+            throw ApiCallException(
+                httpCode = null,
+                isRetryable = true,
+                friendlyMessage = "模型响应超时，请稍后重试或配置备用模型",
+                cause = e
+            )
+        } catch (e: UnknownHostException) {
+            throw ApiCallException(
+                httpCode = null,
+                isRetryable = true,
+                friendlyMessage = "无法连接到模型服务，请检查手机网络或 Base URL",
+                cause = e
+            )
+        } catch (e: IOException) {
+            throw ApiCallException(
+                httpCode = null,
+                isRetryable = true,
+                friendlyMessage = "网络波动导致请求中断，请稍后重试",
+                cause = e
             )
         }
+    }
+
+    private fun mapHttpFailure(code: Int, rawBody: String, prefix: String = "生成失败"): ApiCallException {
+        val retryable = code == 429 || code in 500..599
+        val reason = when (code) {
+            401, 403 -> "API Key 无效或额度不足，请在「模型」页检查密钥"
+            404 -> "模型名称或端点地址不存在，请在「模型」页核对"
+            429 -> "请求过于频繁或触发限流（HTTP 429），请稍候重试"
+            in 500..599 -> "模型服务端暂时繁忙（HTTP $code），请稍后重试"
+            else -> {
+                val cleanMsg = extractSafeMessage(rawBody)
+                if (cleanMsg.isNotEmpty()) "$prefix（HTTP $code）：$cleanMsg" else "$prefix（HTTP $code）"
+            }
+        }
+        return ApiCallException(httpCode = code, isRetryable = retryable, friendlyMessage = reason)
     }
 
     private fun extractAssistantContent(rawJson: String): String {
         val root = json.parseToJsonElement(rawJson).jsonObject
         val choices = root["choices"]?.jsonArray
-            ?: throw IOException("响应缺少 choices 字段")
+            ?: throw ApiCallException(null, false, "模型返回内容为空，请重试")
         val first = choices.firstOrNull()?.jsonObject
-            ?: throw IOException("响应 choices 为空")
+            ?: throw ApiCallException(null, false, "模型未返回有效回复，请重试")
         val message = first["message"]?.jsonObject
-            ?: throw IOException("响应缺少 message 字段")
+            ?: throw ApiCallException(null, false, "模型响应格式异常，请重试")
         val contentElem = message["content"]
         return when (contentElem) {
             is JsonPrimitive -> contentElem.contentOrNull.orEmpty()
@@ -334,15 +446,15 @@ class AiApiClient(
         }
     }
 
-    private fun summarizeError(rawBody: String): String {
+    private fun extractSafeMessage(rawBody: String): String {
         return try {
             val root = json.parseToJsonElement(rawBody).jsonObject
             val errObj = root["error"] as? JsonObject
             val msg = (errObj?.get("message") as? JsonPrimitive)?.contentOrNull
                 ?: (root["message"] as? JsonPrimitive)?.contentOrNull
-            msg?.take(120) ?: rawBody.take(120)
+            msg?.replace(Regex("sk-[A-Za-z0-9_-]{8,}"), "[REDACTED]")?.take(80).orEmpty()
         } catch (_: Exception) {
-            rawBody.take(120).ifBlank { "未知网络错误" }
+            ""
         }
     }
 }

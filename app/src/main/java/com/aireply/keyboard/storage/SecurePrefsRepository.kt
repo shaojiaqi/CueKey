@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.aireply.keyboard.core.AppBackupBundle
+import com.aireply.keyboard.core.LocalBackupCodec
 import com.aireply.keyboard.model.AiConfig
 import com.aireply.keyboard.model.BuiltInScenarioPacks
 import com.aireply.keyboard.model.PersonaProfile
@@ -75,6 +77,33 @@ class SecurePrefsRepository(context: Context) {
 
     fun saveConfig(config: AiConfig) {
         appPrefs.edit().putString(KEY_AI_CONFIG, json.encodeToString(config)).apply()
+    }
+
+    fun exportLocalBackupJson(): String {
+        val bundle = AppBackupBundle(
+            config = getConfig(),
+            selfProfile = getSelfProfile(),
+            personas = getPersonas(),
+            activePersonaId = getActivePersonaId(),
+            scenarioPacks = getScenarioPacks(),
+            activeScenarioPackId = getActiveScenarioPackId(),
+            appPackageBindings = getAppPackageBindings()
+        )
+        return LocalBackupCodec.exportToJson(bundle)
+    }
+
+    fun restoreLocalBackupJson(rawJson: String): Result<AppBackupBundle> {
+        val parsed = LocalBackupCodec.parseFromJson(rawJson)
+        parsed.onSuccess { bundle ->
+            saveConfig(bundle.config)
+            saveSelfProfile(bundle.selfProfile)
+            savePersonas(bundle.personas)
+            setActivePersonaId(bundle.activePersonaId)
+            saveScenarioPacks(bundle.scenarioPacks)
+            setActiveScenarioPackId(bundle.activeScenarioPackId)
+            saveAppPackageBindings(bundle.appPackageBindings)
+        }
+        return parsed
     }
 
     fun getSelfProfile(): SelfProfile {

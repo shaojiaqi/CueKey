@@ -337,6 +337,7 @@ data class PersonaProfile(
 data class AiConfig(
     val baseUrl: String = DEFAULT_SILICONFLOW_BASE_URL,
     val textModel: String = DEFAULT_TEXT_MODEL,
+    val fallbackTextModel: String = "",
     val visionModel: String = DEFAULT_VISION_MODEL,
     val disableThinking: Boolean = true,
     val enableJevTrackB: Boolean = false,
@@ -347,6 +348,7 @@ data class AiConfig(
     companion object {
         const val DEFAULT_SILICONFLOW_BASE_URL = "https://api.siliconflow.cn/v1"
         const val DEFAULT_TEXT_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash"
+        const val DEFAULT_FALLBACK_TEXT_MODEL = "Qwen/Qwen3-30B-A3B-Instruct-2507"
         const val DEFAULT_VISION_MODEL = "Qwen/Qwen3-VL-30B-A3B-Instruct"
     }
 }

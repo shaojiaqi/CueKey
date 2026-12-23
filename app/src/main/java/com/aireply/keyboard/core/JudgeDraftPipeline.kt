@@ -134,7 +134,8 @@ class JudgeDraftPipeline(
             activeTone = selectedTone.name,
             candidates = candidates,
             visionTranscript = visionTranscript,
-            scenarioPackId = scenarioPack.id
+            scenarioPackId = scenarioPack.id,
+            fallbackUsedNotice = gateway.consumeLastFailoverNotice()
         )
     }
 
@@ -206,7 +207,8 @@ class JudgeDraftPipeline(
             judge = cachedJudge,
             activeTone = selectedTone.name,
             candidates = candidates,
-            scenarioPackId = scenarioPack.id
+            scenarioPackId = scenarioPack.id,
+            fallbackUsedNotice = gateway.consumeLastFailoverNotice()
         )
     }
 

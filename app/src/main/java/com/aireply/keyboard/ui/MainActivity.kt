@@ -86,6 +86,34 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val exportBackupFileLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            val backupJson = repository.exportLocalBackupJson()
+            contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(backupJson.toByteArray(Charsets.UTF_8))
+            }
+            binding.tvBackupStatus.text = "已导出无密钥本地备份到文件"
+            Toast.makeText(this, "本地备份已导出（已剥离 API Key）", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "导出备份失败：${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private val restoreBackupFileLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            val raw = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+            restoreBackupFromRawJson(raw)
+        } catch (e: Exception) {
+            Toast.makeText(this, "读取备份失败：${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
@@ -172,6 +200,57 @@ class MainActivity : AppCompatActivity() {
             binding.bottomNav.selectedItemId = R.id.nav_sandbox
             binding.etSandboxInput.requestFocus()
         }
+        binding.btnExportFullBackup.setOnClickListener { showExportBackupDialog() }
+        binding.btnRestoreFullBackup.setOnClickListener { showRestoreBackupDialog() }
+    }
+
+    private fun showExportBackupDialog() {
+        AlertDialog.Builder(this)
+            .setTitle("导出全部本地数据（不含 API Key）")
+            .setItems(arrayOf("复制备份 JSON 到剪贴板", "保存为 .json 文件")) { _, which ->
+                if (which == 0) {
+                    val backupJson = repository.exportLocalBackupJson()
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("ai_reply_backup", backupJson))
+                    binding.tvBackupStatus.text = "已复制全部配置与档案备份到剪贴板（不含 API Key）"
+                    Toast.makeText(this, "已复制无密钥备份到剪贴板", Toast.LENGTH_SHORT).show()
+                } else {
+                    exportBackupFileLauncher.launch("ai-reply-keyboard-backup.json")
+                }
+            }
+            .show()
+    }
+
+    private fun showRestoreBackupDialog() {
+        AlertDialog.Builder(this)
+            .setTitle("恢复本地数据备份")
+            .setItems(arrayOf("从剪贴板恢复 JSON", "从 .json 文件恢复")) { _, which ->
+                if (which == 0) {
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    val raw = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+                    restoreBackupFromRawJson(raw)
+                } else {
+                    restoreBackupFileLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                }
+            }
+            .show()
+    }
+
+    private fun restoreBackupFromRawJson(rawJson: String) {
+        repository.restoreLocalBackupJson(rawJson)
+            .onSuccess { bundle ->
+                refreshGuideStatus()
+                loadModelForm()
+                loadSelfProfileForm()
+                renderPersonasList()
+                renderTonesList()
+                binding.tvBackupStatus.text =
+                    "恢复成功：${bundle.scenarioPacks.size} 个场景包、${bundle.personas.size} 个对象档案（原有 API Key 未受影响）"
+                Toast.makeText(this, "本地数据备份恢复成功", Toast.LENGTH_SHORT).show()
+            }
+            .onFailure { err ->
+                Toast.makeText(this, err.message ?: "恢复失败", Toast.LENGTH_LONG).show()
+            }
     }
 
     private fun refreshGuideStatus() {
@@ -231,9 +310,10 @@ class MainActivity : AppCompatActivity() {
         binding.btnPresetSiliconFlow.setOnClickListener {
             binding.etBaseUrl.setText(AiConfig.DEFAULT_SILICONFLOW_BASE_URL)
             binding.etTextModel.setText(AiConfig.DEFAULT_TEXT_MODEL)
+            binding.etFallbackTextModel.setText(AiConfig.DEFAULT_FALLBACK_TEXT_MODEL)
             binding.etVisionModel.setText(AiConfig.DEFAULT_VISION_MODEL)
             binding.switchDisableThinking.isChecked = true
-            Toast.makeText(this, "已填入硅基流动预设", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "已填入硅基流动主备模型预设", Toast.LENGTH_SHORT).show()
         }
 
         binding.btnPresetCustomOpenAi.setOnClickListener {
@@ -278,6 +358,7 @@ class MainActivity : AppCompatActivity() {
         val config = repository.getConfig()
         binding.etBaseUrl.setText(config.baseUrl)
         binding.etTextModel.setText(config.textModel)
+        binding.etFallbackTextModel.setText(config.fallbackTextModel)
         binding.etVisionModel.setText(config.visionModel)
         binding.switchDisableThinking.isChecked = config.disableThinking
         updateReplyLanguageButtons(config.replyLanguage)
@@ -306,6 +387,7 @@ class MainActivity : AppCompatActivity() {
                 .ifEmpty { AiConfig.DEFAULT_SILICONFLOW_BASE_URL },
             textModel = binding.etTextModel.text.toString().trim()
                 .ifEmpty { AiConfig.DEFAULT_TEXT_MODEL },
+            fallbackTextModel = binding.etFallbackTextModel.text.toString().trim(),
             visionModel = binding.etVisionModel.text.toString().trim()
                 .ifEmpty { AiConfig.DEFAULT_VISION_MODEL },
             disableThinking = binding.switchDisableThinking.isChecked,
