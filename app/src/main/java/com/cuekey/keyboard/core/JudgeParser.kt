@@ -197,6 +197,13 @@ object JudgeParser {
             obj["extractedFacts"] ?: obj["extracted_facts"] ?: obj["newFacts"]
         ).map { it.trim() }.filter { it.length in 2..40 }.distinct().take(5)
 
+        val detectedOtherLanguage = CrossLingualResolver.normalizeLanguageCode(
+            obj.stringAny("detectedOtherLanguage", "detected_other_language", "otherLanguage", "other_language")
+        )
+        val originalGistInUiLang = obj.stringAny(
+            "originalGistInUiLang", "original_gist_in_ui_lang", "originalGist", "gist"
+        )?.trim().orEmpty()
+
         val cautionBanner = computeCautionBanner(
             intent = resolvedIntent,
             risk = clampedRisk,
@@ -216,7 +223,9 @@ object JudgeParser {
             fromCache = false,
             riskLabel = schema.riskLabel,
             cautionBanner = cautionBanner,
-            extractedFacts = extractedFacts
+            extractedFacts = extractedFacts,
+            detectedOtherLanguage = detectedOtherLanguage,
+            originalGistInUiLang = originalGistInUiLang
         )
     }
 

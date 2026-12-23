@@ -50,7 +50,8 @@ object CandidateSanitizer {
                 text = cleanText,
                 fitScore = candidate.fitScore.coerceIn(1, 100),
                 angle = candidate.angle.trim().take(12),
-                segments = cleanSegments
+                segments = cleanSegments,
+                backTranslation = candidate.backTranslation.trim()
             )
             if (existing == null || sanitized.fitScore > existing.fitScore) {
                 deduped[normalizedKey] = sanitized
@@ -169,7 +170,15 @@ object CandidateSanitizer {
                             ?.intOrNull ?: (94 - idx * 5)
                         val angle = ((elem["angle"] ?: elem["tag"] ?: elem["label"]) as? JsonPrimitive)
                             ?.contentOrNull?.trim().orEmpty()
-                        ReplyCandidate(text = t, fitScore = score, angle = angle, segments = segments)
+                        val backTranslation = ((elem["backTranslation"] ?: elem["back_translation"] ?: elem["nativeTranslation"]) as? JsonPrimitive)
+                            ?.contentOrNull?.trim().orEmpty()
+                        ReplyCandidate(
+                            text = t,
+                            fitScore = score,
+                            angle = angle,
+                            segments = segments,
+                            backTranslation = backTranslation
+                        )
                     }
                     else -> null
                 }

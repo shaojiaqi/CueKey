@@ -52,7 +52,8 @@ class JudgeDraftPipeline(
 
         val now = TimeContextProvider.now(clock)
         val timeBucket = TimeContextProvider.anchor(now).cacheBucketKey()
-        val effectiveLanguage = resolveLanguage(config, scenarioPack)
+        val uiLanguage = config.appLanguage
+        val configuredLanguage = resolveLanguage(config, scenarioPack)
         val useTrackB = isTrackBReady(config, jevApiKey)
         val trackKey = if (useTrackB) {
             "trackB:${config.jevBaseUrl}:${config.jevModel}"
@@ -62,7 +63,7 @@ class JudgeDraftPipeline(
         val cacheKey = judgeCache.buildKey(
             mode = mode,
             contextText = effectiveContext,
-            personaFingerprint = "${scenarioPack.fingerprint()}||${persona.fingerprint()}||${selfProfile.fingerprint()}||${effectiveLanguage.name}||$timeBucket",
+            personaFingerprint = "${scenarioPack.fingerprint()}||${persona.fingerprint()}||${selfProfile.fingerprint()}||${uiLanguage.name}||$timeBucket",
             trackKey = trackKey
         )
 
@@ -92,6 +93,16 @@ class JudgeDraftPipeline(
             onJudgeReady(judgeResult)
         }
 
+        val effectiveTargetLanguage = CrossLingualResolver.resolveTargetReplyLanguage(
+            configured = configuredLanguage,
+            detectedOtherLanguage = judgeResult.detectedOtherLanguage,
+            uiLanguage = uiLanguage
+        )
+        val requireBackTranslation = CrossLingualResolver.needsBackTranslation(
+            targetReplyLanguage = effectiveTargetLanguage,
+            uiLanguage = uiLanguage
+        )
+
         val selectedTone = resolveSelectedTone(
             preferredToneName = preferredToneName,
             recommendedTones = judgeResult.recommendedTones,
@@ -101,8 +112,10 @@ class JudgeDraftPipeline(
         val draftSystem = PromptBuilder.buildDraftSystemPrompt(
             selfProfile = selfProfile,
             scenarioPack = scenarioPack,
-            replyLanguage = effectiveLanguage,
-            splitIntoTwo = false
+            replyLanguage = effectiveTargetLanguage,
+            splitIntoTwo = false,
+            uiLanguage = uiLanguage,
+            requireBackTranslation = requireBackTranslation
         )
         val draftUser = PromptBuilder.buildDraftUserPrompt(
             mode = mode,
@@ -168,14 +181,22 @@ class JudgeDraftPipeline(
             recommendedTones = existingJudge.recommendedTones,
             allTones = safeTones
         )
-        val effectiveLanguage = resolveLanguage(config, scenarioPack)
+        val uiLanguage = config.appLanguage
+        val effectiveLanguage = CrossLingualResolver.resolveTargetReplyLanguage(
+            configured = resolveLanguage(config, scenarioPack),
+            detectedOtherLanguage = existingJudge.detectedOtherLanguage,
+            uiLanguage = uiLanguage
+        )
+        val requireBackTranslation = CrossLingualResolver.needsBackTranslation(effectiveLanguage, uiLanguage)
         val cachedJudge = existingJudge.copy(fromCache = true)
 
         val draftSystem = PromptBuilder.buildDraftSystemPrompt(
             selfProfile = selfProfile,
             scenarioPack = scenarioPack,
             replyLanguage = effectiveLanguage,
-            splitIntoTwo = splitIntoTwo
+            splitIntoTwo = splitIntoTwo,
+            uiLanguage = uiLanguage,
+            requireBackTranslation = requireBackTranslation
         )
         val draftUser = PromptBuilder.buildRefineUserPrompt(
             baseReply = baseReply,
@@ -211,6 +232,96 @@ class JudgeDraftPipeline(
             mode = AssistMode.REFINE,
             contextSummary = "微调：${refineInstruction.take(22)}",
             judge = cachedJudge,
+            activeTone = selectedTone.name,
+            candidates = candidates,
+            scenarioPackId = scenarioPack.id,
+            fallbackUsedNotice = gateway.consumeLastFailoverNotice()
+        )
+    }
+
+    /**
+     * V2.0 Native-Language Voice -> Polish into Target Language + Native Back-Translation.
+     */
+    suspend fun executeVoicePolish(
+        spokenNativeThought: String,
+        chatContext: String,
+        existingJudge: JudgeResult?,
+        persona: PersonaProfile,
+        tones: List<ToneStyle>,
+        activeToneName: String?,
+        config: AiConfig,
+        apiKey: String,
+        selfProfile: SelfProfile = SelfProfile(),
+        scenarioPack: ScenarioPack = BuiltInScenarioPacks.dating
+    ): PipelineResponse {
+        val safeTones = tones.ifEmpty { scenarioPack.tones.ifEmpty { ToneStyle.defaults() } }
+        val uiLanguage = config.appLanguage
+        val targetLanguage = CrossLingualResolver.resolveTargetReplyLanguage(
+            configured = resolveLanguage(config, scenarioPack),
+            detectedOtherLanguage = existingJudge?.detectedOtherLanguage,
+            uiLanguage = uiLanguage
+        )
+        val requireBackTranslation = CrossLingualResolver.needsBackTranslation(targetLanguage, uiLanguage)
+        val selectedTone = resolveSelectedTone(
+            preferredToneName = activeToneName,
+            recommendedTones = existingJudge?.recommendedTones.orEmpty(),
+            allTones = safeTones
+        )
+
+        val effectiveJudge = existingJudge?.copy(fromCache = true) ?: JudgeResult(
+            intent = scenarioPack.judgeSchema.intents.firstOrNull() ?: "自然沟通",
+            confidence = 0.85f,
+            subtext = "将母语语音想法润色为地道「${targetLanguage.label}」",
+            risk = 1,
+            riskReason = "忠实保留原意，不编造未提及事实",
+            pacing = scenarioPack.judgeSchema.pacingOptions.firstOrNull() ?: "平缓接话",
+            recommendedTones = listOf(selectedTone.name),
+            riskLabel = scenarioPack.judgeSchema.riskLabel,
+            fromCache = true,
+            detectedOtherLanguage = when (targetLanguage) {
+                ReplyLanguage.EN -> "EN"
+                ReplyLanguage.ZH_HK -> "ZH_HK"
+                else -> "ZH_CN"
+            }
+        )
+
+        val draftSystem = PromptBuilder.buildDraftSystemPrompt(
+            selfProfile = selfProfile,
+            scenarioPack = scenarioPack,
+            replyLanguage = targetLanguage,
+            splitIntoTwo = false,
+            uiLanguage = uiLanguage,
+            requireBackTranslation = requireBackTranslation
+        )
+        val draftUser = PromptBuilder.buildVoicePolishUserPrompt(
+            spokenNativeThought = spokenNativeThought,
+            chatContext = chatContext,
+            persona = persona,
+            judge = effectiveJudge,
+            selectedTone = selectedTone,
+            targetLanguage = targetLanguage,
+            selfProfile = selfProfile,
+            scenarioPack = scenarioPack,
+            now = TimeContextProvider.now(clock)
+        )
+
+        val rawDraft = gateway.chatCompletion(
+            config = config,
+            apiKey = apiKey,
+            systemPrompt = draftSystem,
+            userPrompt = draftUser,
+            temperature = 0.6,
+            maxTokens = 560,
+            jsonMode = true
+        )
+
+        val candidates = CandidateSanitizer.parseAndClean(rawDraft, maxCount = 3)
+            .ifEmpty { throw IllegalStateException("语音润色未生成有效候选，请重试。") }
+
+        return PipelineResponse(
+            mode = AssistMode.KEYWORD_EXPAND,
+            contextSummary = "语音润色：${spokenNativeThought.take(22)}",
+            judge = effectiveJudge,
             activeTone = selectedTone.name,
             candidates = candidates,
             scenarioPackId = scenarioPack.id,
@@ -295,7 +406,7 @@ class JudgeDraftPipeline(
             }
         }
 
-        val systemPrompt = PromptBuilder.buildJudgeSystemPrompt(tones, scenarioPack)
+        val systemPrompt = PromptBuilder.buildJudgeSystemPrompt(tones, scenarioPack, config.appLanguage)
         val userPrompt = PromptBuilder.buildJudgeUserPrompt(mode, contextText, persona, selfProfile, scenarioPack, now)
         val rawJudge = gateway.chatCompletion(
             config = config,

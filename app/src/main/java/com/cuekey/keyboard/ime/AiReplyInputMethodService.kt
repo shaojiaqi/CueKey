@@ -1648,20 +1648,42 @@ class AiReplyInputMethodService : InputMethodService() {
     }
 
     private fun handleVoicePolishIntoTargetLanguage(spokenNativeThought: String) {
-        val combined = if (lastContextText.isNotBlank()) {
-            "【原对话上下文】\n$lastContextText\n\n【用户想表达的真实想法（母语语音）】\n$spokenNativeThought"
-        } else {
-            spokenNativeThought
+        val apiKey = repository.getApiKey()
+        if (apiKey.isBlank()) {
+            showMessage("尚未配置 API Key，请先在「设置 → 模型与语音」配置密钥。")
+            return
         }
+        activeJob?.cancel()
+        applyReplyPanelState(ReplyPanelState.RESULT)
         tvContextBanner.text = "语音润色：${spokenNativeThought.take(20)}"
-        runPipelineTask(
-            mode = AssistMode.KEYWORD_EXPAND,
-            contextText = combined,
-            preferredTone = selectedToneName,
-            avoidReplies = emptyList(),
-            loadingLabel = "正在将母语想法润色成目标语言…",
-            visionTranscript = lastVisionTranscript
-        )
+        setLoading(true, "正在将母语想法润色成目标语言…")
+
+        activeJob = serviceScope.launch {
+            try {
+                val config = repository.getConfig()
+                val pack = repository.getActiveScenarioPack()
+                val response = pipeline.executeVoicePolish(
+                    spokenNativeThought = spokenNativeThought,
+                    chatContext = lastContextText,
+                    existingJudge = lastJudge,
+                    persona = repository.getActivePersona(),
+                    tones = pack.tones,
+                    activeToneName = selectedToneName,
+                    config = config,
+                    apiKey = apiKey,
+                    selfProfile = repository.getSelfProfile(),
+                    scenarioPack = pack
+                )
+                lastMode = response.mode
+                renderResponse(response)
+                panelScrollView.scrollTo(0, 0)
+            } catch (_: CancellationException) {
+            } catch (e: Exception) {
+                showMessage(e.message ?: "语音润色失败，请重试。")
+            } finally {
+                if (activeJob == coroutineContext[Job]) setLoading(false)
+            }
+        }
     }
 
     private fun updateHoldToTalkVisual(elapsedMs: Long?) {
@@ -2252,7 +2274,10 @@ class AiReplyInputMethodService : InputMethodService() {
             // CRITICAL INVARIANT: Clicking card commits ONLY target-language `candidate.text`, NEVER `backTranslation`!
             itemView.setOnClickListener {
                 val replace = lastMode == AssistMode.DRAFT_CHECK
-                insertTextIntoInput(candidate.text, replaceDraft = replace)
+                insertTextIntoInput(
+                    com.cuekey.keyboard.core.CrossLingualResolver.commitPayloadFor(candidate),
+                    replaceDraft = replace
+                )
             }
             candidatesContainer.addView(itemView)
         }

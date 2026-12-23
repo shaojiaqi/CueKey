@@ -1,5 +1,6 @@
 package com.cuekey.keyboard.core
 
+import com.cuekey.keyboard.model.AppLanguage
 import com.cuekey.keyboard.model.AssistMode
 import com.cuekey.keyboard.model.BuiltInScenarioPacks
 import com.cuekey.keyboard.model.JudgeResult
@@ -18,12 +19,14 @@ object PromptBuilder {
 
     fun buildJudgeSystemPrompt(
         availableTones: List<ToneStyle>,
-        scenarioPack: ScenarioPack = BuiltInScenarioPacks.dating
+        scenarioPack: ScenarioPack = BuiltInScenarioPacks.dating,
+        uiLanguage: AppLanguage = AppLanguage.ZH_CN
     ): String {
         val schema = scenarioPack.judgeSchema
         val intents = schema.intents.joinToString(" / ")
         val pacings = schema.pacingOptions.joinToString(" / ")
         val tones = availableTones.ifEmpty { scenarioPack.tones }.joinToString(" / ") { it.name }
+        val uiLangName = CrossLingualResolver.uiLanguageDisplayName(uiLanguage)
         val guardrailsText = if (scenarioPack.guardrails.isNotEmpty()) {
             "\n场景合规与风控红线：\n" + scenarioPack.guardrails.joinToString("\n") { "- $it" }
         } else {
@@ -34,6 +37,11 @@ object PromptBuilder {
 你是「${scenarioPack.name}」场景的专业沟通局势研判专家。你的唯一任务是在起草任何回复之前，先客观研判对方真实意图、潜台词、${schema.riskLabel}与沟通节奏。
 必须只输出严格 JSON 对象，禁止输出任何 Markdown 代码块以外的解释文字。$guardrailsText
 
+跨语言母语呈现规则：
+- 无论对方发的是英文、粤语还是中英混排，subtext、riskReason、originalGistInUiLang、extractedFacts 一律使用用户母语「$uiLangName」清晰输出。
+- 准确识别对方最新消息所使用的语言并写入 detectedOtherLanguage（取值：ZH_CN / ZH_HK / EN）。
+- 当对方语言与用户母语（${uiLanguage.name}）不同时，必须在 originalGistInUiLang 中用「$uiLangName」给出一句自然地道的原意意译（<= 42 字）；若语言相同则填空字符串 ""。
+
 时间推理硬规则：
 ${TimeContextProvider.TEMPORAL_REASONING_RULES}
 
@@ -41,12 +49,14 @@ JSON 字段规范：
 {
   "intent": "从以下选项中精确选 1 项：$intents",
   "confidence": 0.0 到 1.0 之间的小数,
-  "subtext": "一句话潜台词解读（<= 34 字，直白克制，不堆术语，涉及日期/时段须按当前真实时间换算）",
+  "detectedOtherLanguage": "ZH_CN / ZH_HK / EN（对方最近消息的语言）",
+  "originalGistInUiLang": "若对方语言与用户母语不同，用${uiLangName}自然意译对方原话（<=42字）；相同则填 \"\"",
+  "subtext": "用${uiLangName}写一句话潜台词解读（<= 34 字，直白克制，不堆术语，涉及日期/时段须按当前真实时间换算）",
   "risk": 0 到 9 之间的整数（${schema.riskDescription}）,
-  "riskReason": "一句话雷区提示（<= 34 字，明确指出不能踩什么坑，包含过时时间词提醒）",
+  "riskReason": "用${uiLangName}写一句话雷区提示（<= 34 字，明确指出不能踩什么坑，包含过时时间词提醒）",
   "pacing": "从以下选项中精确选 1 项：$pacings",
   "recommendedTones": ["从以下档位中选 1 到 2 个最稳妥档位：$tones"],
-  "extractedFacts": ["可选：提取对方的具体新事实，每条<=16字；涉及相对时间必须换算为绝对日期（如把昨天说的「明天去医院」写成「12月24日去医院」）；没有则返回 []"]
+  "extractedFacts": ["可选：用${uiLangName}提取对方的具体新事实，每条<=16字；涉及相对时间必须换算为绝对日期（如把昨天说的「明天去医院」写成「12月24日去医院」）；没有则返回 []"]
 }
 """.trimIndent()
     }
@@ -92,7 +102,9 @@ $contextText
         selfProfile: SelfProfile = SelfProfile(),
         scenarioPack: ScenarioPack = BuiltInScenarioPacks.dating,
         replyLanguage: ReplyLanguage = ReplyLanguage.AUTO,
-        splitIntoTwo: Boolean = false
+        splitIntoTwo: Boolean = false,
+        uiLanguage: AppLanguage = AppLanguage.ZH_CN,
+        requireBackTranslation: Boolean = false
     ): String {
         val isAiPromptPack = scenarioPack.id == BuiltInScenarioPacks.ID_AI_PROMPT
         val rules = if (isAiPromptPack) {
@@ -136,14 +148,26 @@ $contextText
             )
         }
 
+        val uiLangName = CrossLingualResolver.uiLanguageDisplayName(uiLanguage)
+        val backTransFieldHint = if (requireBackTranslation) {
+            """, "backTranslation": "用${uiLangName}写这句回复的自然母语回译，供用户发送前核对语义""""
+        } else {
+            ""
+        }
+        val backTransRule = if (requireBackTranslation) {
+            "\n${rules.size + 1}. 【跨语言母语回译必填】每条候选的 text 必须严格使用目标回复语言（${replyLanguage.label}），且必须在 backTranslation 字段提供一句自然准确的「$uiLangName」回译（仅展示给用户核对，不会发给对方）。"
+        } else {
+            ""
+        }
+
         val jsonSchemaHint = if (splitIntoTwo) {
             """
 每条候选必须拆成连续两条极短消息，放入 "segments": ["第一句", "第二句"]，并用换行拼接到 "text"。
 JSON 格式：
 {
   "candidates": [
-    {"text": "第一句\n第二句", "segments": ["第一句", "第二句"], "fitScore": 95, "angle": "4-6字切入点"},
-    {"text": "第一句\n第二句", "segments": ["第一句", "第二句"], "fitScore": 89, "angle": "4-6字切入点"}
+    {"text": "第一句\n第二句", "segments": ["第一句", "第二句"], "fitScore": 95, "angle": "4-6字切入点"$backTransFieldHint},
+    {"text": "第一句\n第二句", "segments": ["第一句", "第二句"], "fitScore": 89, "angle": "4-6字切入点"$backTransFieldHint}
   ]
 }
 """.trimIndent()
@@ -152,9 +176,9 @@ JSON 格式：
 JSON 格式：
 {
   "candidates": [
-    {"text": "真实口语候选1", "fitScore": 95, "angle": "4-6字切入点"},
-    {"text": "真实口语候选2", "fitScore": 89, "angle": "4-6字切入点"},
-    {"text": "真实口语候选3", "fitScore": 83, "angle": "4-6字切入点"}
+    {"text": "真实口语候选1", "fitScore": 95, "angle": "4-6字切入点"$backTransFieldHint},
+    {"text": "真实口语候选2", "fitScore": 89, "angle": "4-6字切入点"$backTransFieldHint},
+    {"text": "真实口语候选3", "fitScore": 83, "angle": "4-6字切入点"$backTransFieldHint}
   ]
 }
 """.trimIndent()
@@ -163,7 +187,7 @@ JSON 格式：
         return """
 你是「${scenarioPack.name}」场景的高情商真人起草助手，专为手机聊天软件写短平快的真实回复。
 你必须严格遵循以下「反 AI 味」铁律：
-${rules.joinToString("\n")}
+${rules.joinToString("\n")}$backTransRule
 只输出严格 JSON 对象，包含 2～3 条按适配度从高到低排序的候选回复。
 
 $jsonSchemaHint
@@ -279,6 +303,51 @@ $contextText$strictChecklist
 
 【任务】
 请严格按照用户的微调要求，基于「待改写的基准回复」改写出 3 条自然、可直接上屏的新版本候选。
+请严格返回 JSON。
+""".trimIndent()
+    }
+
+    fun buildVoicePolishUserPrompt(
+        spokenNativeThought: String,
+        chatContext: String,
+        persona: PersonaProfile,
+        judge: JudgeResult?,
+        selectedTone: ToneStyle,
+        targetLanguage: ReplyLanguage,
+        selfProfile: SelfProfile = SelfProfile(),
+        scenarioPack: ScenarioPack = BuiltInScenarioPacks.dating,
+        now: ZonedDateTime = TimeContextProvider.now()
+    ): String {
+        val timeAnchor = TimeContextProvider.anchor(now)
+        val strictChecklist = buildStrictChecklist(selfProfile)
+        val knowledgeBlock = formatKnowledge("$chatContext\n$spokenNativeThought", scenarioPack)
+        val judgeBlock = if (judge != null) {
+            "\n【当前局势研判】\n- 意图：${judge.intent}｜${judge.riskLabel}：${judge.risk}/9（${judge.riskReason}）｜节奏：${judge.pacing}"
+        } else {
+            ""
+        }
+        val contextSection = if (chatContext.isNotBlank()) {
+            "\n【原聊天上下文】\n$chatContext"
+        } else {
+            ""
+        }
+        return """
+【真实时间锚点】
+${timeAnchor.formatPromptHeader()}
+
+【当前场景包】${scenarioPack.shortTitle()}
+${formatSelfProfile(selfProfile)}
+
+${formatPersona(persona)}$knowledgeBlock$judgeBlock$contextSection
+
+【用户用母语语音说出的真实想法】
+$spokenNativeThought
+
+【目标输出语言】${targetLanguage.label}（${targetLanguage.promptInstruction}）
+【参考策略档位】${selectedTone.name}（${selectedTone.guidance}）$strictChecklist
+
+【任务】
+请忠实保留用户母语语音里的真实意思，结合上下文与分寸边界，润色生成 2～3 条地道自然的「${targetLanguage.label}」候选回复；不要替用户编造未提及的额外事实或日程。
 请严格返回 JSON。
 """.trimIndent()
     }
