@@ -763,6 +763,62 @@
                         android:text=""
                         android:textColor="@color/text_secondary"
                         android:textSize="12sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/btnClonePack"
+                            android:layout_width="0dp"
+                            android:layout_height="32dp"
+                            android:layout_marginEnd="5dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_pill_action"
+                            android:gravity="center"
+                            android:text="复制自定义"
+                            android:textColor="@color/accent_primary"
+                            android:textSize="11.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/btnEditPackFaq"
+                            android:layout_width="0dp"
+                            android:layout_height="32dp"
+                            android:layout_marginEnd="5dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_pill_action"
+                            android:gravity="center"
+                            android:text="编辑 FAQ"
+                            android:textColor="@color/text_primary"
+                            android:textSize="11.5sp" />
+
+                        <TextView
+                            android:id="@+id/btnExportPackJson"
+                            android:layout_width="0dp"
+                            android:layout_height="32dp"
+                            android:layout_marginEnd="5dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_pill_action"
+                            android:gravity="center"
+                            android:text="导出 JSON"
+                            android:textColor="@color/text_primary"
+                            android:textSize="11.5sp" />
+
+                        <TextView
+                            android:id="@+id/btnImportPackJson"
+                            android:layout_width="0dp"
+                            android:layout_height="32dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_pill_action"
+                            android:gravity="center"
+                            android:text="导入 JSON"
+                            android:textColor="@color/accent_primary"
+                            android:textSize="11.5sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
                 </LinearLayout>
 
                 <LinearLayout

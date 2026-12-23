@@ -92,6 +92,54 @@ class SecurePrefsRepository(context: Context) {
             .apply()
     }
 
+    fun getAppPackageBindings(): Map<String, String> {
+        val raw = appPrefs.getString(KEY_APP_PACKAGE_BINDINGS, null) ?: return emptyMap()
+        return try {
+            json.decodeFromString<Map<String, String>>(raw)
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    fun saveAppPackageBindings(bindings: Map<String, String>) {
+        appPrefs.edit().putString(KEY_APP_PACKAGE_BINDINGS, json.encodeToString(bindings)).apply()
+    }
+
+    fun bindPackageToScenario(packageName: String, scenarioPackId: String) {
+        val pkg = packageName.trim()
+        if (pkg.isEmpty() || pkg == appContext.packageName) return
+        val updated = getAppPackageBindings().toMutableMap()
+        updated[pkg] = scenarioPackId
+        saveAppPackageBindings(updated)
+    }
+
+    /**
+     * Resolves the preferred ScenarioPack for a foreground host app package to prevent cross-talk:
+     * 1. Explicit user-remembered binding for this package.
+     * 2. Built-in ScenarioPack.boundPackages match (e.g. Lark/DingTalk/Slack -> workplace).
+     * 3. Null if no specific mapping exists (keep current pack).
+     */
+    fun resolveScenarioPackForPackage(packageName: String?): ScenarioPack? {
+        val pkg = packageName?.trim().orEmpty()
+        if (pkg.isEmpty() || pkg == appContext.packageName) return null
+        val packs = getScenarioPacks()
+        val rememberedId = getAppPackageBindings()[pkg]
+        if (!rememberedId.isNullOrBlank()) {
+            packs.firstOrNull { it.id == rememberedId }?.let { return it }
+        }
+        return packs.firstOrNull { pkg in it.boundPackages }
+    }
+
+    fun updatePersona(updated: PersonaProfile) {
+        if (updated.isGeneric) return
+        val list = getPersonas().toMutableList()
+        val idx = list.indexOfFirst { it.id == updated.id }
+        if (idx >= 0) {
+            list[idx] = updated
+            savePersonas(list)
+        }
+    }
+
     fun getPersonas(): List<PersonaProfile> {
         val raw = appPrefs.getString(KEY_PERSONAS, null) ?: return PersonaProfile.defaults()
         return try {
@@ -240,6 +288,7 @@ class SecurePrefsRepository(context: Context) {
         private const val KEY_AI_CONFIG = "ai_config_json"
         private const val KEY_SCENARIO_PACKS = "scenario_packs_json"
         private const val KEY_ACTIVE_SCENARIO_ID = "active_scenario_pack_id"
+        private const val KEY_APP_PACKAGE_BINDINGS = "app_package_bindings_json"
         private const val KEY_PERSONAS = "persona_profiles_json"
         private const val KEY_ACTIVE_PERSONA_ID = "active_persona_id"
         private const val KEY_TONES = "tone_styles_json"

@@ -24,6 +24,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import com.aireply.keyboard.R
 import com.aireply.keyboard.core.AiApiClient
+import com.aireply.keyboard.core.ScenarioPackCodec
 import com.aireply.keyboard.databinding.ActivityMainBinding
 import com.aireply.keyboard.media.ScreenshotReader
 import com.aireply.keyboard.model.AiConfig
@@ -56,6 +57,33 @@ class MainActivity : AppCompatActivity() {
         refreshGuideStatus()
         val msg = if (granted) "已获得麦克风权限，可在键盘使用「语音改」" else "未授予麦克风权限，仍可使用文字「提要求改」"
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    }
+
+    private val exportPackFileLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            val packJson = ScenarioPackCodec.exportToJson(repository.getActiveScenarioPack())
+            contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(packJson.toByteArray(Charsets.UTF_8))
+            }
+            Toast.makeText(this, "场景包 JSON 已导出到文件", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "导出失败：${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private val importPackFileLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            val raw = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+            importScenarioPackFromRawJson(raw)
+        } catch (e: Exception) {
+            Toast.makeText(this, "读取文件失败：${e.message}", Toast.LENGTH_SHORT).show()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -515,6 +543,96 @@ class MainActivity : AppCompatActivity() {
             renderTonesList()
             Toast.makeText(this, "已恢复当前场景包默认策略", Toast.LENGTH_SHORT).show()
         }
+        binding.btnClonePack.setOnClickListener { showClonePackDialog() }
+        binding.btnEditPackFaq.setOnClickListener { showEditPackFaqDialog() }
+        binding.btnExportPackJson.setOnClickListener { showExportPackDialog() }
+        binding.btnImportPackJson.setOnClickListener { showImportPackDialog() }
+    }
+
+    private fun showClonePackDialog() {
+        val active = repository.getActiveScenarioPack()
+        val input = EditText(this).apply {
+            setText("${active.name}（自定义）")
+            setPadding(48, 32, 48, 24)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("复制为自定义场景包")
+            .setView(input)
+            .setPositiveButton("创建") { _, _ ->
+                val cloned = ScenarioPackCodec.cloneAsCustom(active, input.text.toString())
+                repository.updateScenarioPack(cloned)
+                repository.setActiveScenarioPackId(cloned.id)
+                renderTonesList()
+                Toast.makeText(this, "已创建「${cloned.name}」", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun showEditPackFaqDialog() {
+        val active = repository.getActiveScenarioPack()
+        val input = EditText(this).apply {
+            hint = "每行一条本地专业知识/FAQ 片段，研判与起草时按关键词自动匹配注入"
+            setText(active.knowledgeSnippets.joinToString("\n"))
+            minLines = 5
+            setPadding(48, 32, 48, 24)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("编辑「${active.name}」本地 FAQ 片段")
+            .setView(input)
+            .setPositiveButton("保存") { _, _ ->
+                val snippets = input.text.toString().lines().map { it.trim() }.filter { it.isNotEmpty() }
+                repository.updateScenarioPack(active.copy(knowledgeSnippets = snippets))
+                renderTonesList()
+                Toast.makeText(this, "已保存 ${snippets.size} 条 FAQ 知识片段", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun showExportPackDialog() {
+        val active = repository.getActiveScenarioPack()
+        AlertDialog.Builder(this)
+            .setTitle("导出场景包「${active.name}」")
+            .setItems(arrayOf("复制 JSON 到剪贴板", "保存为 .json 文件")) { _, which ->
+                if (which == 0) {
+                    val json = ScenarioPackCodec.exportToJson(active)
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("scenario_pack_json", json))
+                    Toast.makeText(this, "已复制场景包 JSON 到剪贴板", Toast.LENGTH_SHORT).show()
+                } else {
+                    exportPackFileLauncher.launch("scenario_${active.id}.json")
+                }
+            }
+            .show()
+    }
+
+    private fun showImportPackDialog() {
+        AlertDialog.Builder(this)
+            .setTitle("导入 ScenarioPack JSON")
+            .setItems(arrayOf("从剪贴板导入 JSON", "从本地 .json 文件导入")) { _, which ->
+                if (which == 0) {
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    val raw = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+                    importScenarioPackFromRawJson(raw)
+                } else {
+                    importPackFileLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                }
+            }
+            .show()
+    }
+
+    private fun importScenarioPackFromRawJson(rawJson: String) {
+        val existingIds = repository.getScenarioPacks().map { it.id }.toSet()
+        val result = ScenarioPackCodec.importFromJson(rawJson, existingIds)
+        result.onSuccess { imported ->
+            repository.updateScenarioPack(imported)
+            repository.setActiveScenarioPackId(imported.id)
+            renderTonesList()
+            Toast.makeText(this, "成功导入场景包：${imported.shortTitle()}", Toast.LENGTH_SHORT).show()
+        }.onFailure { err ->
+            Toast.makeText(this, err.message ?: "导入失败", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun renderTonesList() {
@@ -557,8 +675,13 @@ class MainActivity : AppCompatActivity() {
             ""
         }
         val refinesText = "\n微调：" + activePack.quickRefines.joinToString(" / ") { it.label }
+        val faqText = if (activePack.knowledgeSnippets.isNotEmpty()) {
+            "\n本地知识库：${activePack.knowledgeSnippets.size} 条 FAQ 片段"
+        } else {
+            ""
+        }
         binding.tvPackSummaryMeta.text =
-            "${activePack.description}\n研判风险维度：${activePack.judgeSchema.riskLabel}$refinesText$guardText"
+            "${activePack.description}\n研判风险维度：${activePack.judgeSchema.riskLabel}$refinesText$faqText$guardText"
 
         val container = binding.tonesListContainer
         container.removeAllViews()

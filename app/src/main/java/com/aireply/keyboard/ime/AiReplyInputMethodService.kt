@@ -21,11 +21,13 @@ import androidx.core.content.ContextCompat
 import com.aireply.keyboard.R
 import com.aireply.keyboard.core.AiApiClient
 import com.aireply.keyboard.core.ClipboardContextBuffer
+import com.aireply.keyboard.core.FactMemoryMerger
 import com.aireply.keyboard.core.JudgeCache
 import com.aireply.keyboard.core.JudgeDraftPipeline
 import com.aireply.keyboard.media.ScreenshotReader
 import com.aireply.keyboard.model.AssistMode
 import com.aireply.keyboard.model.JudgeResult
+import com.aireply.keyboard.model.PersonaProfile
 import com.aireply.keyboard.model.PipelineResponse
 import com.aireply.keyboard.model.QuickRefineAction
 import com.aireply.keyboard.model.ReplyCandidate
@@ -89,6 +91,10 @@ class AiReplyInputMethodService : InputMethodService() {
     private lateinit var tvCautionBanner: TextView
     private lateinit var tvJudgeSubtext: TextView
     private lateinit var tvJudgeRiskReason: TextView
+    private lateinit var factConfirmCard: LinearLayout
+    private lateinit var factChipsContainer: LinearLayout
+    private lateinit var btnConfirmFacts: TextView
+    private lateinit var btnDismissFacts: TextView
     private lateinit var candidatesContainer: LinearLayout
     private lateinit var btnRefreshBatch: TextView
     private lateinit var btnUndoCommit: TextView
@@ -106,6 +112,9 @@ class AiReplyInputMethodService : InputMethodService() {
     private var lastVisionTranscript: String? = null
     private var lastCommittedText: String = ""
     private var pendingRewriteBase: String? = null
+    private var currentHostPackage: String = ""
+    private var lastAutoSwitchedHostPackage: String = ""
+    private val pendingFactSelections = LinkedHashMap<String, Boolean>()
 
     override fun onCreate() {
         super.onCreate()
@@ -123,6 +132,20 @@ class AiReplyInputMethodService : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        val pkg = info?.packageName.orEmpty()
+        currentHostPackage = pkg
+        if (pkg.isNotEmpty() && pkg != lastAutoSwitchedHostPackage) {
+            lastAutoSwitchedHostPackage = pkg
+            val resolved = repository.resolveScenarioPackForPackage(pkg)
+            if (resolved != null && resolved.id != repository.getActiveScenarioPackId()) {
+                repository.setActiveScenarioPackId(resolved.id)
+                selectedToneName = null
+                lastJudge = null
+                if (rootView != null) {
+                    tvContextBanner.text = "防串台：已按当前应用切换为 ${resolved.shortTitle()}"
+                }
+            }
+        }
         if (rootView != null) {
             refreshHeaderAndChips()
         }
@@ -172,6 +195,10 @@ class AiReplyInputMethodService : InputMethodService() {
         tvCautionBanner = view.findViewById(R.id.tvCautionBanner)
         tvJudgeSubtext = view.findViewById(R.id.tvJudgeSubtext)
         tvJudgeRiskReason = view.findViewById(R.id.tvJudgeRiskReason)
+        factConfirmCard = view.findViewById(R.id.factConfirmCard)
+        factChipsContainer = view.findViewById(R.id.factChipsContainer)
+        btnConfirmFacts = view.findViewById(R.id.btnConfirmFacts)
+        btnDismissFacts = view.findViewById(R.id.btnDismissFacts)
         candidatesContainer = view.findViewById(R.id.candidatesContainer)
         btnRefreshBatch = view.findViewById(R.id.btnRefreshBatch)
         btnUndoCommit = view.findViewById(R.id.btnUndoCommit)
@@ -184,6 +211,9 @@ class AiReplyInputMethodService : InputMethodService() {
     private fun setupClickListeners() {
         btnScenarioPack.setOnClickListener {
             val nextPack = repository.cycleNextScenarioPack()
+            if (currentHostPackage.isNotEmpty()) {
+                repository.bindPackageToScenario(currentHostPackage, nextPack.id)
+            }
             selectedToneName = null
             lastJudge = null
             refreshHeaderAndChips()
@@ -194,6 +224,22 @@ class AiReplyInputMethodService : InputMethodService() {
             val next = repository.cycleNextPersona()
             refreshHeaderAndChips()
             tvContextBanner.text = "已切换对象：${next.name}"
+        }
+
+        btnPersona.setOnLongClickListener {
+            repository.setActivePersonaId(PersonaProfile.GENERIC_ID)
+            refreshHeaderAndChips()
+            tvContextBanner.text = "防串台：已切回「通用（不绑对象）」"
+            true
+        }
+
+        btnConfirmFacts.setOnClickListener {
+            handleConfirmFacts()
+        }
+
+        btnDismissFacts.setOnClickListener {
+            pendingFactSelections.clear()
+            factConfirmCard.visibility = View.GONE
         }
 
         btnPrivacyClear.setOnClickListener {
@@ -262,6 +308,8 @@ class AiReplyInputMethodService : InputMethodService() {
         setLoading(false)
         judgeCard.visibility = View.GONE
         tvCautionBanner.visibility = View.GONE
+        pendingFactSelections.clear()
+        factConfirmCard.visibility = View.GONE
         candidatesContainer.removeAllViews()
         tvPlaceholder.visibility = View.VISIBLE
         tvPlaceholder.text = "已一键隐私清屏（上下文、研判与候选已清空）。"
@@ -721,7 +769,94 @@ class AiReplyInputMethodService : InputMethodService() {
             tvCautionBanner.visibility = View.GONE
         }
 
+        renderExtractedFactsCard(judge.extractedFacts)
         renderToneChips()
+    }
+
+    private fun renderExtractedFactsCard(facts: List<String>) {
+        pendingFactSelections.clear()
+        val persona = repository.getActivePersona()
+        if (facts.isEmpty() || persona.isGeneric) {
+            factConfirmCard.visibility = View.GONE
+            return
+        }
+        val filtered = facts.filter { fact -> !persona.preferencesAndTaboos.contains(fact) }
+        if (filtered.isEmpty()) {
+            factConfirmCard.visibility = View.GONE
+            return
+        }
+        for (f in filtered) {
+            pendingFactSelections[f] = true
+        }
+        factConfirmCard.visibility = View.VISIBLE
+        renderFactChips()
+    }
+
+    private fun renderFactChips() {
+        factChipsContainer.removeAllViews()
+        val dp = resources.displayMetrics.density
+        for ((fact, checked) in pendingFactSelections) {
+            val chip = TextView(this).apply {
+                text = if (checked) "☑ $fact" else "☐ $fact"
+                textSize = 11f
+                setPadding((8 * dp).toInt(), (4 * dp).toInt(), (8 * dp).toInt(), (4 * dp).toInt())
+                if (checked) {
+                    setBackgroundResource(R.drawable.bg_chip_recommended)
+                    setTextColor(ContextCompat.getColor(this@AiReplyInputMethodService, R.color.accent_primary_dark))
+                } else {
+                    setBackgroundResource(R.drawable.bg_chip_default)
+                    setTextColor(ContextCompat.getColor(this@AiReplyInputMethodService, R.color.text_secondary))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = (5 * dp).toInt() }
+                setOnClickListener {
+                    pendingFactSelections[fact] = !(pendingFactSelections[fact] ?: false)
+                    renderFactChips()
+                }
+            }
+            factChipsContainer.addView(chip)
+        }
+    }
+
+    private fun handleConfirmFacts() {
+        val confirmed = pendingFactSelections.filterValues { it }.keys.toList()
+        if (confirmed.isEmpty()) {
+            factConfirmCard.visibility = View.GONE
+            return
+        }
+        val activePersona = repository.getActivePersona()
+        if (activePersona.isGeneric) {
+            tvContextBanner.text = "当前为通用对象，请先切换具体档案再写入"
+            return
+        }
+        val merged = FactMemoryMerger.mergeConfirmedFacts(activePersona, confirmed)
+        repository.updatePersona(merged)
+        pendingFactSelections.clear()
+        factConfirmCard.visibility = View.GONE
+        tvContextBanner.text = "已确认写入「${merged.name}」档案（${confirmed.size}条）"
+    }
+
+    private fun handleAppendClipboardOnly() {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        val clip = clipboard?.primaryClip
+        val rawText = if (clip != null && clip.itemCount > 0) {
+            clip.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
+        } else {
+            ""
+        }
+        if (rawText.isEmpty()) {
+            tvContextBanner.text = "剪贴板为空，无法追加"
+            return
+        }
+        val added = clipboardBuffer.append(rawText)
+        val count = clipboardBuffer.count()
+        tvContextBanner.text = if (added) {
+            "已拼接第 ${count} 条剪贴板，点「读剪贴板」统一研判"
+        } else {
+            "该条已在缓存中（共 ${count} 条）"
+        }
     }
 
     private fun renderResponse(response: PipelineResponse) {
@@ -783,7 +918,26 @@ class AiReplyInputMethodService : InputMethodService() {
         val pack = repository.getActiveScenarioPack()
         val dp = resources.displayMetrics.density
 
-        // Voice refine button first
+        // Multi-clipboard append pill
+        val appendBtn = TextView(this).apply {
+            val count = clipboardBuffer.count()
+            text = if (count > 0) "+追加($count)" else "+追加剪贴板"
+            textSize = 11f
+            setPadding((9 * dp).toInt(), (3 * dp).toInt(), (9 * dp).toInt(), (3 * dp).toInt())
+            setBackgroundResource(R.drawable.bg_pill_action)
+            setTextColor(ContextCompat.getColor(this@AiReplyInputMethodService, R.color.text_primary))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = (5 * dp).toInt() }
+            setOnClickListener {
+                handleAppendClipboardOnly()
+                renderQuickRefineChips()
+            }
+        }
+        quickRefineContainer.addView(appendBtn)
+
+        // Voice refine button
         val voiceBtn = TextView(this).apply {
             text = if (isListeningVoice) "● 聆听中" else "🎤 语音改"
             textSize = 11f

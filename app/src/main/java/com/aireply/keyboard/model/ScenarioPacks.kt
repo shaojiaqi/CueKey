@@ -9,6 +9,8 @@ object BuiltInScenarioPacks {
     const val ID_DATING = "dating"
     const val ID_WORKPLACE = "workplace"
     const val ID_FRIENDS = "friends"
+    const val ID_NUTRITIONIST = "nutritionist"
+    const val ID_LAWYER = "lawyer"
 
     val dating: ScenarioPack = ScenarioPack(
         id = ID_DATING,
@@ -132,7 +134,97 @@ object BuiltInScenarioPacks {
         builtIn = true
     )
 
-    fun all(): List<ScenarioPack> = listOf(dating, workplace, friends)
+    val nutritionist: ScenarioPack = ScenarioPack(
+        id = ID_NUTRITIONIST,
+        name = "营养师咨询",
+        icon = "🥗",
+        description = "适用于营养师与减脂/控糖/健康管理客户沟通，兼顾科学纠偏、情绪安抚与医疗安全红线。",
+        defaultLanguage = ReplyLanguage.AUTO,
+        boundPackages = emptyList(),
+        judgeSchema = JudgeSchema(
+            intents = listOf("饮食误区", "体重焦虑", "打卡反馈", "替代食物咨询", "基础病或孕期红旗", "随口客套"),
+            riskLabel = "健康合规风险",
+            riskDescription = "0 常规饮食指导，9 涉及基础病/孕期/药物/极端节食等高危医疗边界",
+            pacingOptions = listOf("鼓励推进打卡", "温和科学纠偏", "医疗安全提醒优先"),
+            cautionThreshold = 7,
+            cautionHint = "涉及基础病、孕期或极端节食红旗，请先提示遵循主治医生医嘱，切勿代诊开药"
+        ),
+        tones = listOf(
+            ToneStyle("nut_warm", "温和科普", "用通俗生活化语言纠正饮食误区，不指责不制造身材焦虑。"),
+            ToneStyle("nut_encourage", "鼓励打卡", "先肯定客户做到的细节，再给一个极易执行的下一步微调。"),
+            ToneStyle("nut_swap", "给替代食物", "针对忌口/过敏/外食场景给出具体、平价、好买到的替代食材。"),
+            ToneStyle("nut_caution", "安全就医提示", "温和清晰地划清营养指导与临床诊疗边界，建议先咨询医生。")
+        ),
+        quickRefines = listOf(
+            QuickRefineAction("nut_alt", "给替代食物", "补充 2–3 个具体好买到的日常替代食物选项，避开客户已提过的过敏原。"),
+            QuickRefineAction("nut_3pts", "缩成3点", "整理成最多 3 条极简可执行要点，每条不超过 18 字。"),
+            QuickRefineAction("nut_gentler", "更温和", "减轻说教感，先安抚焦虑再给轻松建议。"),
+            QuickRefineAction("nut_split", "拆成两句", "拆成先肯定情绪、后给小建议的两条短消息。", splitIntoTwo = true)
+        ),
+        guardrails = listOf(
+            "绝不代替医生诊断疾病、开具药物或建议自行停药",
+            "遇糖尿病、高血压、肾病、孕期/哺乳期或明显不适症状，必须先提示及时就医并遵医嘱",
+            "禁止鼓吹极端节食或制造容貌/体重焦虑"
+        ),
+        entityFields = listOf(
+            EntityFieldDef("goal", "健康目标", "如：温和减脂、控糖稳态、增肌"),
+            EntityFieldDef("allergy", "过敏史/忌口", "如：海鲜过敏、乳糖不耐受、不吃香菜"),
+            EntityFieldDef("phase", "当前阶段", "如：第1周适应期、平台期、外食较多")
+        ),
+        knowledgeSnippets = listOf(
+            "海鲜或甲壳类过敏客户补充优质蛋白，可选鸡胸肉、瘦牛肉、鸡蛋、北豆腐或无糖豆浆替代。",
+            "减脂平台期优先排查隐形烹调用油、睡眠时长与蛋白占比，不建议长期低于基础代谢的极端节食。",
+            "外食控糖可建议按「先蔬菜、再优质蛋白、最后主食」的进餐顺序，帮助平稳餐后血糖。"
+        ),
+        builtIn = true
+    )
+
+    val lawyer: ScenarioPack = ScenarioPack(
+        id = ID_LAWYER,
+        name = "律师合规",
+        icon = "⚖️",
+        description = "适用于律师与当事人的线上初步咨询，强调事实核验、通俗释法与严格执业合规免责边界。",
+        defaultLanguage = ReplyLanguage.AUTO,
+        boundPackages = emptyList(),
+        judgeSchema = JudgeSchema(
+            intents = listOf("事实询问", "情绪宣泄", "诱导承诺结果", "证据材料核实", "流程费用咨询", "明确暂不委托"),
+            riskLabel = "执业合规风险",
+            riskDescription = "0 常规常识答复，9 极易触碰违规承诺胜诉率或未核材下定论红线",
+            pacingOptions = listOf("引导补全事实", "客观说明流程", "严守边界附免责"),
+            cautionThreshold = 7,
+            cautionHint = "存在诱导承诺胜诉率或未核实证据风险，务必附免责提示并引导提交完整材料"
+        ),
+        tones = listOf(
+            ToneStyle("law_obj", "客观专业", "冷静、条理清晰地说明法律框架与关键事实缺口，不夸大不承诺。"),
+            ToneStyle("law_plain", "大白话释法", "把专业法条翻译成当事人听得懂的日常表达，同时保留准确性。"),
+            ToneStyle("law_empathy", "共情稳情绪", "先接住当事人的焦急或委屈，再把话题拉回证据与可行步骤。"),
+            ToneStyle("law_disclaimer", "严谨免责", "明确指出线上回复仅作一般常识参考，需核验原件后方可评估。")
+        ),
+        quickRefines = listOf(
+            QuickRefineAction("law_disc", "加免责提示", "在末尾自然附上一句简短合规免责提示（基于口述仅作一般参考，不构成正式法律意见）。"),
+            QuickRefineAction("law_plain_r", "换大白话", "去掉晦涩法言法语，用通俗口语把核心意思讲明白。"),
+            QuickRefineAction("law_strict", "更严谨", "收紧措辞，避免任何可能被解读为包赢或确定赔偿金额的表达。"),
+            QuickRefineAction("law_split", "拆成两句", "拆成先稳住情绪、后列所需材料的两条短消息。", splitIntoTwo = true)
+        ),
+        guardrails = listOf(
+            "绝不承诺胜诉率、必赢结果或具体获赔金额",
+            "线上答复仅作一般性法律常识参考，不构成正式法律意见书或委托代理关系",
+            "未核验原始合同、流水或裁决文书前，不对最终责任归属下绝对结论"
+        ),
+        entityFields = listOf(
+            EntityFieldDef("caseType", "案由类型", "如：劳动争议、合同纠纷、婚姻家事"),
+            EntityFieldDef("stage", "案件阶段", "如：诉前咨询、已立案、一审庭前"),
+            EntityFieldDef("claim", "核心诉求", "如：主张加班费/经济补偿、解除合同")
+        ),
+        knowledgeSnippets = listOf(
+            "标准免责参考：以上基于您当前口述情况作一般性法律常识说明，不构成正式法律意见书，具体评估需核验完整证据材料。",
+            "劳动争议常见基础材料清单：书面劳动合同、工资银行流水、社保缴纳记录、考勤及工作交接沟通记录。",
+            "合同纠纷初步研判重点：核对合同主体、履行期限、违约责任条款、付款凭证及书面催告送达记录。"
+        ),
+        builtIn = true
+    )
+
+    fun all(): List<ScenarioPack> = listOf(dating, workplace, friends, nutritionist, lawyer)
 
     fun byId(id: String): ScenarioPack? = all().firstOrNull { it.id == id }
 }
