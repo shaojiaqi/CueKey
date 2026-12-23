@@ -48,6 +48,10 @@
 | :---: | :---: | :---: |
 | ![填入与换一批](docs/screenshots/03_scene1_commit_and_refresh.png) | ![草稿体检](docs/screenshots/04_scene2_draft_check.png) | ![截图识图研判](docs/screenshots/05_scene3_screenshot_vision.png) |
 
+| 我的档案（个人事实记忆 + 防捏造开关） | 防捏造真机实测（未写明宠物自然留白反问） |
+| :---: | :---: |
+| ![我的档案](docs/screenshots/07_self_profile.png) | ![防捏造实测](docs/screenshots/08_no_fabrication_verify.png) |
+
 ---
 
 ## 环境要求与构建方法
