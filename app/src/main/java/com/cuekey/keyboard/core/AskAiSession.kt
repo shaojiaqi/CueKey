@@ -2,6 +2,7 @@ package com.cuekey.keyboard.core
 
 import com.cuekey.keyboard.model.ReplyLanguage
 import com.cuekey.keyboard.model.SelfProfile
+import java.time.ZonedDateTime
 
 data class ChatMessage(
     val role: String,
@@ -47,10 +48,11 @@ class AskAiSession(private val maxHistoryMessages: Int = DEFAULT_MAX_HISTORY) {
 
     fun buildRequestMessages(
         selfProfile: SelfProfile = SelfProfile(),
-        replyLanguage: ReplyLanguage = ReplyLanguage.AUTO
+        replyLanguage: ReplyLanguage = ReplyLanguage.AUTO,
+        now: ZonedDateTime = TimeContextProvider.now()
     ): List<ChatMessage> {
         val result = mutableListOf(
-            ChatMessage(role = ROLE_SYSTEM, content = buildSystemPrompt(selfProfile, replyLanguage))
+            ChatMessage(role = ROLE_SYSTEM, content = buildSystemPrompt(selfProfile, replyLanguage, now))
         )
         for (turn in turns) {
             result.add(ChatMessage(role = turn.role, content = turn.content))
@@ -77,10 +79,14 @@ class AskAiSession(private val maxHistoryMessages: Int = DEFAULT_MAX_HISTORY) {
 
         fun buildSystemPrompt(
             selfProfile: SelfProfile = SelfProfile(),
-            replyLanguage: ReplyLanguage = ReplyLanguage.AUTO
+            replyLanguage: ReplyLanguage = ReplyLanguage.AUTO,
+            now: ZonedDateTime = TimeContextProvider.now()
         ): String {
+            val timeAnchor = TimeContextProvider.anchor(now)
             val parts = mutableListOf(
                 "你是嵌入在手机输入法内的「随时问 AI」高效助手，回答将直接展示在紧凑的键盘面板中，并支持用户一键填入任意 App。",
+                "真实时间锚点：${timeAnchor.formatPromptHeader()}",
+                "时间推理规则：分析聊天记录、日程或截图中的「[时间: ...]」时，必须以当前真实时间和当前时段为基准进行跨天相对日期换算（例如昨天说的「明天」在今天就是「今天」），绝不照搬过时时间词。",
                 "回答要求：结论先行、条理清晰、精炼实用，适合手机小屏快速阅读；若用户要求写文案/翻译/回复，请直接给出可直接粘贴使用的成品文本，不要堆砌多余寒暄。",
                 "语言要求：${replyLanguage.promptInstruction}"
             )

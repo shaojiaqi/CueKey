@@ -10,8 +10,8 @@ import com.cuekey.keyboard.model.ReplyLanguage
 import com.cuekey.keyboard.model.ScenarioPack
 import com.cuekey.keyboard.model.SelfProfile
 import com.cuekey.keyboard.model.ToneStyle
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import java.time.Clock
+import java.time.ZonedDateTime
 
 /**
  * Core Judge-First orchestrator driven by pluggable ScenarioPack + SelfProfile + PersonaProfile.
@@ -21,7 +21,8 @@ import kotlinx.coroutines.withContext
  */
 class JudgeDraftPipeline(
     private val gateway: LlmGateway,
-    private val judgeCache: JudgeCache = JudgeCache()
+    private val judgeCache: JudgeCache = JudgeCache(),
+    private val clock: Clock = Clock.systemDefaultZone()
 ) {
     suspend fun execute(
         mode: AssistMode,
@@ -49,6 +50,8 @@ class JudgeDraftPipeline(
             }
         }
 
+        val now = TimeContextProvider.now(clock)
+        val timeBucket = TimeContextProvider.anchor(now).cacheBucketKey()
         val effectiveLanguage = resolveLanguage(config, scenarioPack)
         val useTrackB = isTrackBReady(config, jevApiKey)
         val trackKey = if (useTrackB) {
@@ -59,7 +62,7 @@ class JudgeDraftPipeline(
         val cacheKey = judgeCache.buildKey(
             mode = mode,
             contextText = effectiveContext,
-            personaFingerprint = "${scenarioPack.fingerprint()}||${persona.fingerprint()}||${selfProfile.fingerprint()}||${effectiveLanguage.name}",
+            personaFingerprint = "${scenarioPack.fingerprint()}||${persona.fingerprint()}||${selfProfile.fingerprint()}||${effectiveLanguage.name}||$timeBucket",
             trackKey = trackKey
         )
 
@@ -78,7 +81,8 @@ class JudgeDraftPipeline(
             config = config,
             apiKey = apiKey,
             jevApiKey = jevApiKey,
-            useTrackB = useTrackB
+            useTrackB = useTrackB,
+            now = now
         ).also { fresh ->
             judgeCache.put(cacheKey, fresh)
         }
@@ -108,7 +112,8 @@ class JudgeDraftPipeline(
             selectedTone = selectedTone,
             avoidReplies = avoidReplies,
             selfProfile = selfProfile,
-            scenarioPack = scenarioPack
+            scenarioPack = scenarioPack,
+            now = now
         )
 
         val rawDraft = gateway.chatCompletion(
@@ -180,7 +185,8 @@ class JudgeDraftPipeline(
             judge = cachedJudge,
             selectedTone = selectedTone,
             selfProfile = selfProfile,
-            scenarioPack = scenarioPack
+            scenarioPack = scenarioPack,
+            now = TimeContextProvider.now(clock)
         )
 
         val rawDraft = gateway.chatCompletion(
@@ -270,7 +276,8 @@ class JudgeDraftPipeline(
         config: AiConfig,
         apiKey: String,
         jevApiKey: String,
-        useTrackB: Boolean
+        useTrackB: Boolean,
+        now: ZonedDateTime
     ): JudgeResult {
         if (useTrackB) {
             try {
@@ -289,7 +296,7 @@ class JudgeDraftPipeline(
         }
 
         val systemPrompt = PromptBuilder.buildJudgeSystemPrompt(tones, scenarioPack)
-        val userPrompt = PromptBuilder.buildJudgeUserPrompt(mode, contextText, persona, selfProfile, scenarioPack)
+        val userPrompt = PromptBuilder.buildJudgeUserPrompt(mode, contextText, persona, selfProfile, scenarioPack, now)
         val rawJudge = gateway.chatCompletion(
             config = config,
             apiKey = apiKey,

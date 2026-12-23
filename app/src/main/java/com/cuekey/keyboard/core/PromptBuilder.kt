@@ -9,9 +9,10 @@ import com.cuekey.keyboard.model.ReplyLanguage
 import com.cuekey.keyboard.model.ScenarioPack
 import com.cuekey.keyboard.model.SelfProfile
 import com.cuekey.keyboard.model.ToneStyle
+import java.time.ZonedDateTime
 
 /**
- * Data-driven Prompt builder powered by ScenarioPack + SelfProfile + PersonaProfile.
+ * Data-driven Prompt builder powered by ScenarioPack + SelfProfile + PersonaProfile + TimeContextAnchor.
  */
 object PromptBuilder {
 
@@ -33,16 +34,19 @@ object PromptBuilder {
 你是「${scenarioPack.name}」场景的专业沟通局势研判专家。你的唯一任务是在起草任何回复之前，先客观研判对方真实意图、潜台词、${schema.riskLabel}与沟通节奏。
 必须只输出严格 JSON 对象，禁止输出任何 Markdown 代码块以外的解释文字。$guardrailsText
 
+时间推理硬规则：
+${TimeContextProvider.TEMPORAL_REASONING_RULES}
+
 JSON 字段规范：
 {
   "intent": "从以下选项中精确选 1 项：$intents",
   "confidence": 0.0 到 1.0 之间的小数,
-  "subtext": "一句话潜台词解读（<= 34 字，直白克制，不堆术语）",
+  "subtext": "一句话潜台词解读（<= 34 字，直白克制，不堆术语，涉及日期/时段须按当前真实时间换算）",
   "risk": 0 到 9 之间的整数（${schema.riskDescription}）,
-  "riskReason": "一句话雷区提示（<= 34 字，明确指出不能踩什么坑）",
+  "riskReason": "一句话雷区提示（<= 34 字，明确指出不能踩什么坑，包含过时时间词提醒）",
   "pacing": "从以下选项中精确选 1 项：$pacings",
   "recommendedTones": ["从以下档位中选 1 到 2 个最稳妥档位：$tones"],
-  "extractedFacts": ["可选：从对话中提取的对方的具体新事实，如过敏/行程/偏好，每条<=14字；没有则返回空数组 []"]
+  "extractedFacts": ["可选：提取对方的具体新事实，每条<=16字；涉及相对时间必须换算为绝对日期（如把昨天说的「明天去医院」写成「12月24日去医院」）；没有则返回 []"]
 }
 """.trimIndent()
     }
@@ -52,20 +56,25 @@ JSON 字段规范：
         contextText: String,
         persona: PersonaProfile,
         selfProfile: SelfProfile = SelfProfile(),
-        scenarioPack: ScenarioPack = BuiltInScenarioPacks.dating
+        scenarioPack: ScenarioPack = BuiltInScenarioPacks.dating,
+        now: ZonedDateTime = TimeContextProvider.now()
     ): String {
+        val timeAnchor = TimeContextProvider.anchor(now)
         val selfBlock = formatSelfProfile(selfProfile)
         val personaBlock = formatPersona(persona)
         val knowledgeBlock = formatKnowledge(contextText, scenarioPack)
         val taskDesc = when (mode) {
             AssistMode.CLIPBOARD_REPLY -> "对方发来的聊天记录（按时间从早到晚，最后一条最关键）："
-            AssistMode.DRAFT_CHECK -> "用户正准备发给对方的草稿（请重点评估这条草稿发出去的潜在风险、语气盲区和节奏问题）："
-            AssistMode.SCREENSHOT_REPLY -> "从最新聊天/资料/动态截图提取的上下文："
+            AssistMode.DRAFT_CHECK -> "用户正准备发给对方的草稿（请重点评估这条草稿发出去的潜在风险、语气盲区、时间词是否与当前真实时段冲突和节奏问题）："
+            AssistMode.SCREENSHOT_REPLY -> "从最新聊天/资料/动态截图提取的上下文（含 [时间: ...] 锚点）："
             AssistMode.ICEBREAKER -> "当前处于冷场/久未联系状态，准备重新破冰或续聊的背景信息："
             AssistMode.KEYWORD_EXPAND -> "用户想表达的简短关键词（请先判断该意思的沟通风险与最合适节奏）："
             AssistMode.REFINE -> "用户正在微调既有回复的上下文："
         }
         return """
+【真实时间锚点】
+${timeAnchor.formatPromptHeader()}
+
 【当前场景包】${scenarioPack.shortTitle()}（${scenarioPack.description}）
 $selfBlock
 
@@ -75,7 +84,7 @@ $personaBlock$knowledgeBlock
 【$taskDesc】
 $contextText
 
-请严格按 JSON Schema 输出研判结论。
+请结合「真实时间锚点」与对话中的「[时间: ...]」进行跨天相对日期换算，严格按 JSON Schema 输出研判结论。
 """.trimIndent()
     }
 
@@ -103,6 +112,10 @@ $contextText
                 "5. 【语言要求】${replyLanguage.promptInstruction}"
             )
         }
+
+        rules.add(
+            "${rules.size + 1}. 【真实时间与跨天换算硬规则（最高优先级）】必须根据「真实时间锚点」与对话中的「[时间: ...]」准确判断消息发送时间：若对方在昨天说「明天……」，今天回复必须换算成「今天……」；同理准确换算「今天/明天/后天/昨天/这周/下周/下个月」，绝不照搬已过时的相对词；回复语气必须严格符合「当前真实时段」（例如现在是早上，绝不说「大晚上」「早点睡」「晚安」）。"
+        )
 
         if (scenarioPack.guardrails.isNotEmpty()) {
             rules.add(
@@ -165,8 +178,10 @@ $jsonSchemaHint
         selectedTone: ToneStyle,
         avoidReplies: List<String> = emptyList(),
         selfProfile: SelfProfile = SelfProfile(),
-        scenarioPack: ScenarioPack = BuiltInScenarioPacks.dating
+        scenarioPack: ScenarioPack = BuiltInScenarioPacks.dating,
+        now: ZonedDateTime = TimeContextProvider.now()
     ): String {
+        val timeAnchor = TimeContextProvider.anchor(now)
         val modeInstruction = if (scenarioPack.id == BuiltInScenarioPacks.ID_AI_PROMPT) {
             when (mode) {
                 AssistMode.KEYWORD_EXPAND, AssistMode.DRAFT_CHECK ->
@@ -196,6 +211,9 @@ $jsonSchemaHint
         val knowledgeBlock = formatKnowledge(contextText, scenarioPack)
 
         return """
+【真实时间锚点】
+${timeAnchor.formatPromptHeader()}
+
 【当前场景包】${scenarioPack.shortTitle()}
 ${formatSelfProfile(selfProfile)}
 
@@ -215,6 +233,7 @@ ${formatPersona(persona)}$knowledgeBlock
 【上下文内容】
 $contextText
 $avoidSection$strictChecklist
+【时间一致性自检】当前是「${timeAnchor.monthDay} ${timeAnchor.periodZh}（${timeAnchor.timeHm}）」，若对话来自昨天或更早，请务必把对方消息中的「明天/今天/今晚」换算为以当前时刻为基准的正确说法，并保持符合「${timeAnchor.periodZh}」的口吻。
 
 【任务】
 $modeInstruction
@@ -230,11 +249,16 @@ $modeInstruction
         judge: JudgeResult,
         selectedTone: ToneStyle,
         selfProfile: SelfProfile = SelfProfile(),
-        scenarioPack: ScenarioPack = BuiltInScenarioPacks.dating
+        scenarioPack: ScenarioPack = BuiltInScenarioPacks.dating,
+        now: ZonedDateTime = TimeContextProvider.now()
     ): String {
+        val timeAnchor = TimeContextProvider.anchor(now)
         val strictChecklist = buildStrictChecklist(selfProfile)
         val knowledgeBlock = formatKnowledge("$contextText\n$refineInstruction", scenarioPack)
         return """
+【真实时间锚点】
+${timeAnchor.formatPromptHeader()}
+
 【当前场景包】${scenarioPack.shortTitle()}
 ${formatSelfProfile(selfProfile)}
 
@@ -269,7 +293,7 @@ $contextText$strictChecklist
     fun buildVisionExtractionPrompt(): String {
         return """
 请仔细阅读这张手机截图，先判断截图属于以下哪种类型，再提取关键上下文用于后续研判与回复：
-- 类型 A（多轮聊天记录）：必须严格按气泡左右位置区分说话人——【右侧气泡 = 我】，【左侧气泡 = 对方】（如有顶部备注/昵称也请标注），按时间从上到下逐行还原最近 4～8 条消息，格式为「对方: ...」或「我: ...」，若有时间间隔、撤回或表情包也请简短注明。
+- 类型 A（多轮聊天记录）：必须严格按气泡左右位置区分说话人——【右侧气泡 = 我】，【左侧气泡 = 对方】（如有顶部备注/昵称也请标注），按时间从上到下逐行还原最近 4～8 条消息，格式为「[对方] ...」或「[我] ...」；**务必按原顺序保留截图中可见的聊天时间戳，格式为「[时间: 昨天 23:40]」或「[时间: 00:14]」**，若有撤回或表情包也可简短注明。
 - 类型 B（对方资料页/个人主页破冰）：提取昵称、简介、兴趣标签、城市或照片中明显可见的生活线索（仅描述画面明确可见内容，不臆测）。
 - 类型 C（朋友圈/动态评论）：提取发布者昵称、动态正文、画面内容与已有评论线索。
 

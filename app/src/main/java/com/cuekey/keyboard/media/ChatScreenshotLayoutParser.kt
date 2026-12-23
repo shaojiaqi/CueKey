@@ -48,7 +48,8 @@ data class ParsedChatScreenshot(
     val formattedTranscript: String,
     val totalCharCount: Int,
     val looksLikeImageHeavy: Boolean,
-    val rawLineCount: Int
+    val rawLineCount: Int,
+    val timestamps: List<String> = emptyList()
 )
 
 /**
@@ -64,11 +65,13 @@ object ChatScreenshotLayoutParser {
 
     private val timestampRegex = Regex(
         "^(?:" +
-            "(?:昨天|前天|今天|上午|下午|晚上|凌晨|中午|早上)?\\s*\\d{1,2}[:：]\\d{2}" +
-            "|\\d{4}[-/年]\\d{1,2}[-/月]\\d{1,2}日?(?:\\s+\\d{1,2}[:：]\\d{2})?" +
-            "|\\d{1,2}月\\d{1,2}日(?:\\s*(?:上午|下午|晚上|凌晨)?\\s*\\d{1,2}[:：]\\d{2})?" +
-            "|(?:星期|周)[一二三四五六日天](?:\\s*(?:上午|下午|晚上|凌晨)?\\s*\\d{1,2}[:：]\\d{2})?" +
-            "|(?:Yesterday|Today)(?:\\s+\\d{1,2}:\\d{2})?" +
+            "(?:(?:昨天|前天|今天)\\s*)?(?:上午|下午|晚上|凌晨|中午|早上)?\\s*\\d{1,2}[:：]\\d{2}" +
+            "|(?:AM|PM)\\s*\\d{1,2}[:：]\\d{2}" +
+            "|\\d{1,2}[:：]\\d{2}\\s*(?:AM|PM)" +
+            "|\\d{4}[-/年]\\d{1,2}[-/月]\\d{1,2}日?(?:\\s*(?:上午|下午|晚上|凌晨|中午|早上|AM|PM)?\\s*\\d{1,2}[:：]\\d{2})?" +
+            "|\\d{1,2}月\\d{1,2}日(?:\\s*(?:上午|下午|晚上|凌晨|中午|早上|AM|PM)?\\s*\\d{1,2}[:：]\\d{2})?" +
+            "|(?:星期|周)[一二三四五六日天](?:\\s*(?:上午|下午|晚上|凌晨|中午|早上|AM|PM)?\\s*\\d{1,2}[:：]\\d{2})?" +
+            "|(?:Yesterday|Today|Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:,?\\s*(?:AM|PM)?\\s*\\d{1,2}:\\d{2}(?:\\s*(?:AM|PM))?)?" +
             ")$",
         RegexOption.IGNORE_CASE
     )
@@ -146,26 +149,34 @@ object ChatScreenshotLayoutParser {
         val detectedContactName = headerResult.contactName
         val headerCutoffY = headerResult.cutoffY
 
-        // 3. Remaining chat canvas lines (below header, excluding timestamps & system notices)
-        val chatLines = bodyAndHeader.filter { line ->
-            if (line.topRatio <= headerCutoffY) return@filter false
-            if (isTimestampOrSystemNotice(line)) return@filter false
-            if (isBottomChromeLine(line.text)) return@filter false
-            true
+        // 3. Separate preserved chat timestamp anchors from speaker lines (still filtering non-time system notices)
+        val timestampLines = mutableListOf<OcrTextLine>()
+        val chatLines = mutableListOf<OcrTextLine>()
+        for (line in bodyAndHeader) {
+            if (line.topRatio <= headerCutoffY) continue
+            if (isSystemNotice(line)) continue
+            if (isBottomChromeLine(line.text)) continue
+            if (isChatTimestamp(line)) {
+                timestampLines.add(line)
+            } else {
+                chatLines.add(line)
+            }
         }
 
-        // 4. Classify each line as OTHER / SELF (with explicit prefix & pixel-tone support)
+        // 4. Classify each speaker line as OTHER / SELF (with explicit prefix & pixel-tone support)
         val classified = chatLines.map { line ->
             classifyLine(line, detectedContactName)
         }
 
-        // 5. Merge multi-line bubbles and detect optional group chat sender names
-        val messages = mergeBubblesAndGroupSenders(classified)
+        // 5. Merge multi-line bubbles (respecting timestamp separators) and detect optional group chat sender names
+        val timestampYs = timestampLines.map { it.topRatio }
+        val messages = mergeBubblesAndGroupSenders(classified, timestampYs)
 
-        // 6. Format structured transcript
-        val transcriptLines = mutableListOf<String>()
-        if (!detectedContactName.isNullOrBlank()) {
-            transcriptLines.add("聊天对象：$detectedContactName")
+        // 6. Format structured transcript interleaving [时间: ...] anchors in exact chronological vertical order
+        data class TimelineEntry(val topRatio: Float, val orderPriority: Int, val formatted: String)
+        val timeline = mutableListOf<TimelineEntry>()
+        for (ts in timestampLines) {
+            timeline.add(TimelineEntry(ts.topRatio, 0, "[时间: ${ts.text}]"))
         }
         for (msg in messages) {
             val tag = when {
@@ -173,7 +184,16 @@ object ChatScreenshotLayoutParser {
                 !msg.senderName.isNullOrBlank() -> "[对方·${msg.senderName}]"
                 else -> "[对方]"
             }
-            transcriptLines.add("$tag ${msg.text}")
+            timeline.add(TimelineEntry(msg.topRatio, 1, "$tag ${msg.text}"))
+        }
+        timeline.sortWith(compareBy<TimelineEntry>({ it.topRatio }, { it.orderPriority }))
+
+        val transcriptLines = mutableListOf<String>()
+        if (!detectedContactName.isNullOrBlank()) {
+            transcriptLines.add("聊天对象：$detectedContactName")
+        }
+        for (entry in timeline) {
+            transcriptLines.add(entry.formatted)
         }
 
         val totalChars = messages.sumOf { it.text.replace(Regex("\\s+"), "").length }
@@ -183,7 +203,8 @@ object ChatScreenshotLayoutParser {
             formattedTranscript = transcriptLines.joinToString("\n"),
             totalCharCount = totalChars,
             looksLikeImageHeavy = totalChars < IMAGE_HEAVY_CHAR_THRESHOLD,
-            rawLineCount = cleaned.size
+            rawLineCount = cleaned.size,
+            timestamps = timestampLines.map { it.text }
         )
     }
 
@@ -281,15 +302,18 @@ object ChatScreenshotLayoutParser {
         return name
     }
 
-    private fun isTimestampOrSystemNotice(line: OcrTextLine): Boolean {
+    private fun isSystemNotice(line: OcrTextLine): Boolean {
+        return systemNoticeRegex.containsMatchIn(line.text.trim())
+    }
+
+    private fun isChatTimestamp(line: OcrTextLine): Boolean {
         val text = line.text.trim()
-        if (systemNoticeRegex.containsMatchIn(text)) return true
-        if (timestampRegex.matches(text)) {
-            val isCentered = line.centerXRatio in 0.28f..0.72f && line.widthRatio <= 0.52f
-            val isCompactStandaloneTime = text.matches(Regex("^\\d{1,2}[:：]\\d{2}$"))
-            return isCentered || isCompactStandaloneTime
-        }
-        return false
+        if (!timestampRegex.matches(text)) return false
+        val isCentered = line.centerXRatio in 0.25f..0.75f && line.widthRatio <= 0.56f
+        val isCompactStandaloneTime = text.matches(
+            Regex("^(?:(?:AM|PM)\\s*)?\\d{1,2}[:：]\\d{2}(?:\\s*(?:AM|PM))?$", RegexOption.IGNORE_CASE)
+        )
+        return isCentered || isCompactStandaloneTime
     }
 
     private fun detectOwnKeyboardTopY(lines: List<OcrTextLine>): Float? {
@@ -383,7 +407,10 @@ object ChatScreenshotLayoutParser {
         return ClassifiedLine(line, speaker, raw)
     }
 
-    private fun mergeBubblesAndGroupSenders(lines: List<ClassifiedLine>): List<ParsedChatMessage> {
+    private fun mergeBubblesAndGroupSenders(
+        lines: List<ClassifiedLine>,
+        timestampYs: List<Float> = emptyList()
+    ): List<ParsedChatMessage> {
         if (lines.isEmpty()) return emptyList()
         val result = mutableListOf<ParsedChatMessage>()
         var pendingGroupSender: String? = null
@@ -412,6 +439,11 @@ object ChatScreenshotLayoutParser {
             while (j < lines.size) {
                 val cand = lines[j]
                 if (cand.speaker != current.speaker) break
+                // Never merge across an intervening timestamp separator
+                val hasInterveningTimestamp = timestampYs.any { ty ->
+                    ty > lastLine.bottomRatio && ty < cand.line.topRatio
+                }
+                if (hasInterveningTimestamp) break
                 val verticalGap = cand.line.topRatio - lastLine.bottomRatio
                 val maxGap = max(0.022f, lastLine.heightRatio * 1.25f)
                 if (verticalGap < -0.01f || verticalGap > maxGap) break

@@ -52,10 +52,12 @@ class ChatScreenshotLayoutParserAndMatcherTest {
         assertEquals("算了，这周本来还想约你看展", parsed.messages[2].text)
 
         assertTrue(parsed.formattedTranscript.contains("聊天对象：林晚"))
+        assertTrue(parsed.formattedTranscript.contains("[时间: 昨天 13:07]"))
+        assertTrue(parsed.formattedTranscript.contains("[时间: 21:42]"))
         assertTrue(parsed.formattedTranscript.contains("[对方] 刚刚忙完加班回到家，今天方案又被临时推翻了好累"))
         assertTrue(parsed.formattedTranscript.contains("[我] 辛苦了，先吃点东西早点休息"))
         assertFalse(parsed.formattedTranscript.contains("按住说话"))
-        assertFalse(parsed.formattedTranscript.contains("昨天 13:07"))
+        assertFalse(parsed.formattedTranscript.contains("撤回了一条消息"))
     }
 
     @Test
