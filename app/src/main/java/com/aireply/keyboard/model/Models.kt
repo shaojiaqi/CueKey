@@ -170,6 +170,24 @@ data class ToneStyle(
 }
 
 /**
+ * Global user self-profile (personal facts memory & strict anti-fabrication guard).
+ * Stored locally in encrypted preferences; never logged or committed.
+ */
+@Serializable
+data class SelfProfile(
+    val facts: String = "",
+    val styleAndTaboos: String = "",
+    val strictNoFabrication: Boolean = true
+) {
+    fun fingerprint(): String =
+        "${facts.trim()}|${styleAndTaboos.trim()}|$strictNoFabrication"
+
+    fun hasFacts(): Boolean = facts.isNotBlank()
+
+    fun hasStyleOrTaboos(): Boolean = styleAndTaboos.isNotBlank()
+}
+
+/**
  * Target persona profile for context-aware judgment and drafting.
  */
 @Serializable

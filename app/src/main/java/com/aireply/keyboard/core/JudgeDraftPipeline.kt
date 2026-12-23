@@ -5,6 +5,7 @@ import com.aireply.keyboard.model.AssistMode
 import com.aireply.keyboard.model.JudgeResult
 import com.aireply.keyboard.model.PersonaProfile
 import com.aireply.keyboard.model.PipelineResponse
+import com.aireply.keyboard.model.SelfProfile
 import com.aireply.keyboard.model.ToneStyle
 
 /**
@@ -28,7 +29,8 @@ class JudgeDraftPipeline(
         preferredToneName: String? = null,
         avoidReplies: List<String> = emptyList(),
         forceRefreshJudge: Boolean = false,
-        visionTranscript: String? = null
+        visionTranscript: String? = null,
+        selfProfile: SelfProfile = SelfProfile()
     ): PipelineResponse {
         val safeTones = tones.ifEmpty { ToneStyle.defaults() }
         val toneNames = safeTones.map { it.name }
@@ -45,7 +47,7 @@ class JudgeDraftPipeline(
         val cacheKey = judgeCache.buildKey(
             mode = mode,
             contextText = effectiveContext,
-            personaFingerprint = persona.fingerprint(),
+            personaFingerprint = "${persona.fingerprint()}||${selfProfile.fingerprint()}",
             trackKey = trackKey
         )
 
@@ -57,6 +59,7 @@ class JudgeDraftPipeline(
             mode = mode,
             contextText = effectiveContext,
             persona = persona,
+            selfProfile = selfProfile,
             tones = safeTones,
             toneNames = toneNames,
             config = config,
@@ -73,14 +76,15 @@ class JudgeDraftPipeline(
             allTones = safeTones
         )
 
-        val draftSystem = PromptBuilder.buildDraftSystemPrompt()
+        val draftSystem = PromptBuilder.buildDraftSystemPrompt(selfProfile)
         val draftUser = PromptBuilder.buildDraftUserPrompt(
             mode = mode,
             contextText = effectiveContext,
             persona = persona,
             judge = judgeResult,
             selectedTone = selectedTone,
-            avoidReplies = avoidReplies
+            avoidReplies = avoidReplies,
+            selfProfile = selfProfile
         )
 
         val rawDraft = gateway.chatCompletion(
@@ -116,7 +120,8 @@ class JudgeDraftPipeline(
         config: AiConfig,
         apiKey: String,
         jevApiKey: String = "",
-        preferredToneName: String? = null
+        preferredToneName: String? = null,
+        selfProfile: SelfProfile = SelfProfile()
     ): PipelineResponse {
         val visionPrompt = PromptBuilder.buildVisionExtractionPrompt()
         val transcript = gateway.visionCompletion(
@@ -140,7 +145,8 @@ class JudgeDraftPipeline(
             apiKey = apiKey,
             jevApiKey = jevApiKey,
             preferredToneName = preferredToneName,
-            visionTranscript = transcript
+            visionTranscript = transcript,
+            selfProfile = selfProfile
         )
     }
 
@@ -152,6 +158,7 @@ class JudgeDraftPipeline(
         mode: AssistMode,
         contextText: String,
         persona: PersonaProfile,
+        selfProfile: SelfProfile,
         tones: List<ToneStyle>,
         toneNames: List<String>,
         config: AiConfig,
@@ -176,7 +183,7 @@ class JudgeDraftPipeline(
         }
 
         val systemPrompt = PromptBuilder.buildJudgeSystemPrompt(tones)
-        val userPrompt = PromptBuilder.buildJudgeUserPrompt(mode, contextText, persona)
+        val userPrompt = PromptBuilder.buildJudgeUserPrompt(mode, contextText, persona, selfProfile)
         val rawJudge = gateway.chatCompletion(
             config = config,
             apiKey = apiKey,

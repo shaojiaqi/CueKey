@@ -6,6 +6,7 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.aireply.keyboard.model.AiConfig
 import com.aireply.keyboard.model.PersonaProfile
+import com.aireply.keyboard.model.SelfProfile
 import com.aireply.keyboard.model.ToneStyle
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -72,6 +73,21 @@ class SecurePrefsRepository(context: Context) {
 
     fun saveConfig(config: AiConfig) {
         appPrefs.edit().putString(KEY_AI_CONFIG, json.encodeToString(config)).apply()
+    }
+
+    fun getSelfProfile(): SelfProfile {
+        val raw = secretPrefs.getString(KEY_SELF_PROFILE, null) ?: return SelfProfile()
+        return decodeSelfProfile(raw)
+    }
+
+    fun saveSelfProfile(profile: SelfProfile) {
+        val normalized = profile.copy(
+            facts = profile.facts.trim(),
+            styleAndTaboos = profile.styleAndTaboos.trim()
+        )
+        secretPrefs.edit()
+            .putString(KEY_SELF_PROFILE, encodeSelfProfile(normalized))
+            .apply()
     }
 
     fun getPersonas(): List<PersonaProfile> {
@@ -144,9 +160,28 @@ class SecurePrefsRepository(context: Context) {
 
         private const val KEY_API_KEY = "siliconflow_or_openai_api_key"
         private const val KEY_JEV_API_KEY = "jev_systemone_api_key"
+        private const val KEY_SELF_PROFILE = "self_profile_json"
         private const val KEY_AI_CONFIG = "ai_config_json"
         private const val KEY_PERSONAS = "persona_profiles_json"
         private const val KEY_ACTIVE_PERSONA_ID = "active_persona_id"
         private const val KEY_TONES = "tone_styles_json"
+
+        private val profileJson = Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+        }
+
+        fun encodeSelfProfile(profile: SelfProfile): String {
+            return profileJson.encodeToString(profile)
+        }
+
+        fun decodeSelfProfile(raw: String?): SelfProfile {
+            if (raw.isNullOrBlank()) return SelfProfile()
+            return try {
+                profileJson.decodeFromString<SelfProfile>(raw)
+            } catch (_: Exception) {
+                SelfProfile()
+            }
+        }
     }
 }

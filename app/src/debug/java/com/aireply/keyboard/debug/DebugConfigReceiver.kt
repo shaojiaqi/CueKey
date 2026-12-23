@@ -1,6 +1,8 @@
 package com.aireply.keyboard.debug
 
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.util.Log
@@ -50,11 +52,31 @@ class DebugConfigReceiver : BroadcastReceiver() {
             repo.setJevApiKey(jevApiKey)
         }
 
-        // Security: never log the key itself, only metadata
+        if (intent.hasExtra("self_facts") || intent.hasExtra("self_style") || intent.hasExtra("strict_no_fabrication")) {
+            val currentSelf = repo.getSelfProfile()
+            val updatedSelf = currentSelf.copy(
+                facts = intent.getStringExtra("self_facts") ?: currentSelf.facts,
+                styleAndTaboos = intent.getStringExtra("self_style") ?: currentSelf.styleAndTaboos,
+                strictNoFabrication = if (intent.hasExtra("strict_no_fabrication")) {
+                    intent.getBooleanExtra("strict_no_fabrication", currentSelf.strictNoFabrication)
+                } else {
+                    currentSelf.strictNoFabrication
+                }
+            )
+            repo.saveSelfProfile(updatedSelf)
+        }
+
+        intent.getStringExtra("debug_clipboard")?.let { clipText ->
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            cm?.setPrimaryClip(ClipData.newPlainText("debug_test", clipText))
+        }
+
+        // Security: never log the key or personal facts, only metadata
         Log.i(
             TAG,
             "Debug config applied: baseUrl=${updated.baseUrl}, textModel=${updated.textModel}, " +
-                "visionModel=${updated.visionModel}, hasKey=${repo.hasApiKey()}"
+                "visionModel=${updated.visionModel}, hasKey=${repo.hasApiKey()}, " +
+                "strictNoFabrication=${repo.getSelfProfile().strictNoFabrication}"
         )
     }
 

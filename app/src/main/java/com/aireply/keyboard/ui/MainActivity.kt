@@ -26,6 +26,7 @@ import com.aireply.keyboard.databinding.ActivityMainBinding
 import com.aireply.keyboard.media.ScreenshotReader
 import com.aireply.keyboard.model.AiConfig
 import com.aireply.keyboard.model.PersonaProfile
+import com.aireply.keyboard.model.SelfProfile
 import com.aireply.keyboard.model.ToneStyle
 import com.aireply.keyboard.storage.SecurePrefsRepository
 import kotlinx.coroutines.launch
@@ -73,11 +74,18 @@ class MainActivity : AppCompatActivity() {
         setupTonesTab()
         setupSandboxTab()
 
-        // Support deep-link tab selection via intent extra (e.g. sandbox)
+        // Support deep-link tab selection via intent extra (e.g. sandbox, self_profile)
         val initialTab = intent?.getStringExtra("tab")
         when (initialTab) {
             "models" -> binding.bottomNav.selectedItemId = R.id.nav_models
-            "personas" -> binding.bottomNav.selectedItemId = R.id.nav_personas
+            "self_profile" -> {
+                binding.bottomNav.selectedItemId = R.id.nav_personas
+                showProfileSubTab(showSelf = true)
+            }
+            "personas" -> {
+                binding.bottomNav.selectedItemId = R.id.nav_personas
+                showProfileSubTab(showSelf = false)
+            }
             "tones" -> binding.bottomNav.selectedItemId = R.id.nav_tones
             "sandbox" -> binding.bottomNav.selectedItemId = R.id.nav_sandbox
             else -> binding.bottomNav.selectedItemId = R.id.nav_guide
@@ -88,6 +96,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         refreshGuideStatus()
         loadModelForm()
+        loadSelfProfileForm()
         renderPersonasList()
         renderTonesList()
     }
@@ -149,6 +158,16 @@ class MainActivity : AppCompatActivity() {
             binding.tvStatusMediaPerm,
             "• 相册读取权限：${if (hasMedia) "已授权（可使用读最新截图）" else "未授权（点击第 3 步授权）"}",
             hasMedia
+        )
+        val selfProfile = repository.getSelfProfile()
+        val selfDesc = buildString {
+            append(if (selfProfile.strictNoFabrication) "防捏造硬约束已开启" else "防捏造硬约束已关闭")
+            append(if (selfProfile.hasFacts()) " · 已填写个人事实" else " · 暂未填写事实（可正常使用）")
+        }
+        setStatusText(
+            binding.tvStatusSelfProfile,
+            "• 我的档案：$selfDesc",
+            selfProfile.strictNoFabrication
         )
     }
 
@@ -264,9 +283,77 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupPersonasTab() {
+        binding.btnSubTabSelfProfile.setOnClickListener {
+            showProfileSubTab(showSelf = true)
+        }
+        binding.btnSubTabPersonas.setOnClickListener {
+            showProfileSubTab(showSelf = false)
+        }
+        binding.btnSaveSelfProfile.setOnClickListener {
+            saveSelfProfileForm()
+            Toast.makeText(this, "我的档案已加密保存并实时生效", Toast.LENGTH_SHORT).show()
+        }
+        binding.btnClearSelfProfile.setOnClickListener {
+            binding.etSelfFacts.setText("")
+            binding.etSelfStyleTaboos.setText("")
+            saveSelfProfileForm()
+            Toast.makeText(this, "已清空个人事实内容", Toast.LENGTH_SHORT).show()
+        }
+        binding.switchStrictNoFabrication.setOnCheckedChangeListener { _, _ ->
+            saveSelfProfileForm()
+        }
         binding.btnAddPersona.setOnClickListener {
             showPersonaDialog(null)
         }
+        showProfileSubTab(showSelf = true)
+    }
+
+    private fun showProfileSubTab(showSelf: Boolean) {
+        binding.selfProfileSection.visibility = if (showSelf) View.VISIBLE else View.GONE
+        binding.targetPersonasSection.visibility = if (showSelf) View.GONE else View.VISIBLE
+
+        if (showSelf) {
+            binding.btnSubTabSelfProfile.setBackgroundResource(R.drawable.bg_chip_selected)
+            binding.btnSubTabSelfProfile.setTextColor(ContextCompat.getColor(this, R.color.text_on_dark))
+            binding.btnSubTabPersonas.setBackgroundResource(R.drawable.bg_chip_default)
+            binding.btnSubTabPersonas.setTextColor(ContextCompat.getColor(this, R.color.text_primary))
+        } else {
+            binding.btnSubTabSelfProfile.setBackgroundResource(R.drawable.bg_chip_default)
+            binding.btnSubTabSelfProfile.setTextColor(ContextCompat.getColor(this, R.color.text_primary))
+            binding.btnSubTabPersonas.setBackgroundResource(R.drawable.bg_chip_selected)
+            binding.btnSubTabPersonas.setTextColor(ContextCompat.getColor(this, R.color.text_on_dark))
+        }
+    }
+
+    private fun loadSelfProfileForm() {
+        val profile = repository.getSelfProfile()
+        binding.etSelfFacts.setText(profile.facts)
+        binding.etSelfStyleTaboos.setText(profile.styleAndTaboos)
+        binding.switchStrictNoFabrication.setOnCheckedChangeListener(null)
+        binding.switchStrictNoFabrication.isChecked = profile.strictNoFabrication
+        binding.switchStrictNoFabrication.setOnCheckedChangeListener { _, _ ->
+            saveSelfProfileForm()
+        }
+        updateSelfProfileStatus(profile)
+    }
+
+    private fun saveSelfProfileForm() {
+        val profile = SelfProfile(
+            facts = binding.etSelfFacts.text.toString().trim(),
+            styleAndTaboos = binding.etSelfStyleTaboos.text.toString().trim(),
+            strictNoFabrication = binding.switchStrictNoFabrication.isChecked
+        )
+        repository.saveSelfProfile(profile)
+        updateSelfProfileStatus(profile)
+        refreshGuideStatus()
+    }
+
+    private fun updateSelfProfileStatus(profile: SelfProfile) {
+        val guardText = if (profile.strictNoFabrication) "防捏造硬约束已开启" else "防捏造硬约束已关闭"
+        val factsText = if (profile.hasFacts()) "已记录个人事实" else "个人事实留空"
+        binding.tvSelfProfileStatus.text = "已本地加密保存并实时生效 · $guardText · $factsText"
+        val color = if (profile.strictNoFabrication) R.color.status_ok else R.color.status_warn
+        binding.tvSelfProfileStatus.setTextColor(ContextCompat.getColor(this, color))
     }
 
     private fun renderPersonasList() {

@@ -295,6 +295,7 @@ class AiReplyInputMethodService : InputMethodService() {
 
                 val config = repository.getConfig()
                 val persona = repository.getActivePersona()
+                val selfProfile = repository.getSelfProfile()
                 val tones = repository.getTones()
                 val jevKey = repository.getJevApiKey()
 
@@ -305,7 +306,8 @@ class AiReplyInputMethodService : InputMethodService() {
                     config = config,
                     apiKey = apiKey,
                     jevApiKey = jevKey,
-                    preferredToneName = null
+                    preferredToneName = null,
+                    selfProfile = selfProfile
                 )
 
                 lastMode = response.mode
@@ -374,6 +376,7 @@ class AiReplyInputMethodService : InputMethodService() {
             try {
                 val config = repository.getConfig()
                 val persona = repository.getActivePersona()
+                val selfProfile = repository.getSelfProfile()
                 val tones = repository.getTones()
                 val jevKey = repository.getJevApiKey()
 
@@ -387,7 +390,8 @@ class AiReplyInputMethodService : InputMethodService() {
                     jevApiKey = jevKey,
                     preferredToneName = preferredTone,
                     avoidReplies = avoidReplies,
-                    visionTranscript = visionTranscript
+                    visionTranscript = visionTranscript,
+                    selfProfile = selfProfile
                 )
 
                 lastMode = mode

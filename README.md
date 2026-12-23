@@ -4,6 +4,7 @@
 
 - **零无障碍权限、零录屏权限、零 App 适配**：基于标准 `InputMethodService` + 剪贴板 / `MediaStore` + `InputConnection.commitText`，通吃微信、Telegram、飞书、小红书等任意聊天软件。
 - **永不自动发送**：点击任意候选回复仅调用 `commitText` 填入输入框，发送权始终由用户掌控。
+- **全局「我的档案」与防捏造硬约束**：支持本地加密记录个人真实情况与禁用词，默认开启「严禁编造未写明事实」，杜绝 AI 替用户虚构经历、日程、城市或宠物。
 - **自有 API Key 加密存储**：默认内置硅基流动（SiliconFlow）预设并兼容任意 OpenAI 接口，密钥通过 Android Keystore + `EncryptedSharedPreferences` 本地加密保存。
 
 ---
@@ -25,7 +26,7 @@
           │
           ▼
 [阶段 2 · 起草层 Draft]
-  注入：研判结论 + 当前对象档案 + 6 档克制策略风格 + 反 AI 味约束 + 换一批避重列表
+  注入：全局我的档案（事实记忆 + 禁用词 + 防捏造硬约束）+ 研判结论 + 当前对象档案 + 6 档克制策略风格 + 反 AI 味约束 + 换一批避重列表
   输出：2–3 条短平快真人微信口语候选（清洗格式、按适配度降序展示）
           │
           ▼
@@ -92,7 +93,7 @@ adb shell ime set com.aireply.keyboard/.ime.AiReplyInputMethodService
 
 - **最小权限原则**：应用仅申请 `INTERNET`（请求用户配置的模型接口）与 `READ_MEDIA_IMAGES` / `READ_EXTERNAL_STORAGE`（仅在用户主动点击「读最新截图」时读取最新一张截图）；**不申请**无障碍服务、悬浮窗或屏幕录制权限。
 - **主动触发，不做后台监听**：输入法不会在后台记录用户的按键历史或剪贴板内容，仅在点击功能按钮时读取当次上下文。
-- **本地加密直连**：API Key 使用 Android Keystore AES256-GCM 驱动的 `EncryptedSharedPreferences` 加密保存，请求直接发往用户配置的模型端点，不经过任何第三方中转服务器；且源码、日志与截图均不包含任何明文密钥。
+- **本地加密直连**：API Key 与「我的档案（个人事实记忆 / 表达习惯）」均使用 Android Keystore AES256-GCM 驱动的 `EncryptedSharedPreferences` 加密保存，不落盘日志、不进 Git；请求直接发往用户配置的模型端点，不经过任何第三方中转服务器；且源码、日志与截图均不包含任何明文密钥。
 
 ---
 

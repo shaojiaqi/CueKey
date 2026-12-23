@@ -104,6 +104,15 @@
                         android:text="• 相册读取权限（读最新截图）：检测中…"
                         android:textColor="@color/text_secondary"
                         android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/tvStatusSelfProfile"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="• 我的档案：检测中…"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="13sp" />
                 </LinearLayout>
 
                 <LinearLayout
@@ -414,7 +423,7 @@
             </LinearLayout>
         </ScrollView>
 
-        <!-- TAB 3: Personas -->
+        <!-- TAB 3: Profiles (Self Profile + Target Personas) -->
         <ScrollView
             android:id="@+id/pagePersonas"
             android:layout_width="match_parent"
@@ -427,36 +436,203 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical">
 
+                <!-- Segmented switcher: 我的档案 | 对象档案 -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:layout_marginBottom="12dp"
+                    android:background="@drawable/bg_card"
+                    android:orientation="horizontal"
+                    android:padding="4dp">
 
                     <TextView
+                        android:id="@+id/btnSubTabSelfProfile"
                         android:layout_width="0dp"
-                        android:layout_height="wrap_content"
+                        android:layout_height="36dp"
                         android:layout_weight="1"
-                        android:text="对象档案（影响研判与起草分寸）"
+                        android:background="@drawable/bg_chip_selected"
+                        android:gravity="center"
+                        android:text="我的档案（防捏造）"
+                        android:textColor="@color/text_on_dark"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnSubTabPersonas"
+                        android:layout_width="0dp"
+                        android:layout_height="36dp"
+                        android:layout_marginStart="4dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_chip_default"
+                        android:gravity="center"
+                        android:text="对象档案（按人切换）"
+                        android:textColor="@color/text_primary"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <!-- Sub-page A: Global Self Profile -->
+                <LinearLayout
+                    android:id="@+id/selfProfileSection"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_card"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="我的档案（全局个人事实记忆）"
                         android:textColor="@color/text_primary"
                         android:textSize="15sp"
                         android:textStyle="bold" />
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnAddPersona"
-                        style="@style/Widget.Material3.Button.TonalButton"
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="仅本地加密保存，不填写也能正常使用；填写后可让回复更贴合你的真实生活。"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp" />
+
+                    <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="+ 新增档案"
+                        android:layout_marginTop="14dp"
+                        android:text="我的真实情况（选填）"
+                        android:textColor="@color/text_primary"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <EditText
+                        android:id="@+id/etSelfFacts"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:background="@drawable/bg_badge_neutral"
+                        android:gravity="top|start"
+                        android:hint="例如：常驻杭州，互联网研发/产品，平时不熬夜，喜欢摄影和手冲咖啡，目前没养宠物（未写明的内容 AI 不会替你编造）"
+                        android:inputType="textMultiLine"
+                        android:minLines="4"
+                        android:padding="10dp"
+                        android:textColor="@color/text_primary"
+                        android:textSize="13.5sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:text="表达习惯与禁用词（选填）"
+                        android:textColor="@color/text_primary"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <EditText
+                        android:id="@+id/etSelfStyleTaboos"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:background="@drawable/bg_badge_neutral"
+                        android:gravity="top|start"
+                        android:hint="例如：不用「咱俩」「亲」「哈喽」「宝子」等词；不油腻不说教；偏好克制自然的短句"
+                        android:inputType="textMultiLine"
+                        android:minLines="3"
+                        android:padding="10dp"
+                        android:textColor="@color/text_primary"
+                        android:textSize="13.5sp" />
+
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/switchStrictNoFabrication"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:checked="true"
+                        android:text="严禁编造未写明事实（防捏造硬约束）"
+                        android:textColor="@color/text_primary"
+                        android:textSize="13.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:lineSpacingExtra="2dp"
+                        android:text="开启后，AI 只能引用「我的档案」和当前对话中明确出现的个人事实；遇到未写明的经历、日程、位置、宠物或饮食，宁可自然留白或反问对方，绝不虚构。"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnSaveSelfProfile"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1.3"
+                            android:text="保存我的档案" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnClearSelfProfile"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="清空内容" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tvSelfProfileStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="状态：防捏造硬约束默认已开启（实时生效）"
+                        android:textColor="@color/status_ok"
                         android:textSize="12sp" />
                 </LinearLayout>
 
+                <!-- Sub-page B: Target Personas -->
                 <LinearLayout
-                    android:id="@+id/personasListContainer"
+                    android:id="@+id/targetPersonasSection"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:orientation="vertical" />
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="对象档案（影响研判与起草分寸）"
+                            android:textColor="@color/text_primary"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnAddPersona"
+                            style="@style/Widget.Material3.Button.TonalButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="+ 新增档案"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/personasListContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:orientation="vertical" />
+                </LinearLayout>
             </LinearLayout>
         </ScrollView>
 

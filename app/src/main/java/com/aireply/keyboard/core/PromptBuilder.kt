@@ -5,6 +5,7 @@ import com.aireply.keyboard.model.IntentCategory
 import com.aireply.keyboard.model.JudgeResult
 import com.aireply.keyboard.model.PacingAdvice
 import com.aireply.keyboard.model.PersonaProfile
+import com.aireply.keyboard.model.SelfProfile
 import com.aireply.keyboard.model.ToneStyle
 
 /**
@@ -36,8 +37,10 @@ JSON 字段规范：
     fun buildJudgeUserPrompt(
         mode: AssistMode,
         contextText: String,
-        persona: PersonaProfile
+        persona: PersonaProfile,
+        selfProfile: SelfProfile = SelfProfile()
     ): String {
+        val selfBlock = formatSelfProfile(selfProfile)
         val personaBlock = formatPersona(persona)
         val taskDesc = when (mode) {
             AssistMode.CLIPBOARD_REPLY -> "对方发来的聊天记录（按时间从早到晚，最后一条最关键）："
@@ -46,6 +49,8 @@ JSON 字段规范：
             AssistMode.ICEBREAKER -> "当前处于冷场/久未联系状态，准备重新破冰或续聊的背景信息："
         }
         return """
+$selfBlock
+
 $personaBlock
 
 【当前场景】${mode.label}
@@ -56,15 +61,36 @@ $contextText
 """.trimIndent()
     }
 
-    fun buildDraftSystemPrompt(): String {
+    fun buildDraftSystemPrompt(selfProfile: SelfProfile = SelfProfile()): String {
+        val noFabricationRule = if (selfProfile.strictNoFabrication) {
+            """
+5. 【防捏造硬约束（最高优先级）】只能引用「全局我的档案」和「当前对话上下文」里明确出现过的个人事实；凡是未写明的个人经历、日程、所在城市/位置、宠物、饮食、作息、职业等，严禁编造或替用户默认作答——既不能虚构肯定事实（如“我养了猫/我去爬山”），也不能擅自替用户下否定结论（如“我没养宠物/我没去过”）。若对方问到未写明的个人细节，直接自然留白、承接对方兴趣或反问对方（例如“怎么突然问起宠物，你家有毛孩子吗？”），把未写明的细节留给用户自己补充。
+""".trimIndent()
+        } else {
+            ""
+        }
+
+        val styleRule = if (selfProfile.hasStyleOrTaboos()) {
+            """
+6. 【用户表达习惯与禁用词（严格遵守）】必须严格遵守「全局我的档案」中的表达习惯，禁用词绝对不可在候选回复中出现。
+""".trimIndent()
+        } else {
+            ""
+        }
+
+        val extraRules = listOf(noFabricationRule, styleRule)
+            .filter { it.isNotEmpty() }
+            .joinToString("\n")
+            .let { if (it.isNotEmpty()) "\n$it" else "" }
+
         return """
 你是高情商真人聊天起草助手，专为手机微信/社交软件写短平快的真实回复。
 你必须严格遵循以下「反 AI 味」铁律：
 1. 每条候选 1～2 句，自然口语，像真人随手打出来的微信消息，绝不写小作文。
 2. 禁止排比句、禁止堆感叹号、禁止空泛鸡汤、禁止说教、禁止油腻土味情话。
 3. 禁止使用 AI 高频套话（例如：“完全理解你的感受”“这听起来太棒了”“无论发生什么我都支持你”“确实如此”）。
-4. 严格服从给定研判结论中的雷区提示与节奏建议，不要为了讨好而越界。
-5. 只输出严格 JSON 对象，包含 3 条按适配度从高到低排序的候选回复。
+4. 严格服从给定研判结论中的雷区提示与节奏建议，不要为了讨好而越界。$extraRules
+只输出严格 JSON 对象，包含 3 条按适配度从高到低排序的候选回复。
 
 JSON 格式：
 {
@@ -83,7 +109,8 @@ JSON 格式：
         persona: PersonaProfile,
         judge: JudgeResult,
         selectedTone: ToneStyle,
-        avoidReplies: List<String> = emptyList()
+        avoidReplies: List<String> = emptyList(),
+        selfProfile: SelfProfile = SelfProfile()
     ): String {
         val modeInstruction = when (mode) {
             AssistMode.CLIPBOARD_REPLY -> "请针对对方消息起草 3 条可直接填入微信输入框的候选回复。"
@@ -99,7 +126,15 @@ JSON 格式：
             ""
         }
 
+        val strictChecklist = if (selfProfile.strictNoFabrication) {
+            "\n【生成前强制自检】逐条核对每条候选：凡是「我的真实情况」和「上下文」中未写明的个人细节（例如是否养宠物、具体周末行程、城市、饮食等），严禁替用户给出“养了/没养/还没养/没有/去了/没去”等任何肯定或否定回答，直接留白或反问对方即可。"
+        } else {
+            ""
+        }
+
         return """
+${formatSelfProfile(selfProfile)}
+
 ${formatPersona(persona)}
 
 【局势研判结论】
@@ -115,7 +150,7 @@ ${formatPersona(persona)}
 
 【上下文内容】
 $contextText
-$avoidSection
+$avoidSection$strictChecklist
 
 【任务】
 $modeInstruction
@@ -135,9 +170,33 @@ $modeInstruction
 """.trimIndent()
     }
 
+    private fun formatSelfProfile(selfProfile: SelfProfile): String {
+        val factsLine = if (selfProfile.hasFacts()) {
+            "- 我的真实情况：${selfProfile.facts.trim()}"
+        } else {
+            "- 我的真实情况：（未填写，不得自行假设或补全用户背景）"
+        }
+        val styleLine = if (selfProfile.hasStyleOrTaboos()) {
+            "- 表达习惯与禁用词（必须严格遵守）：${selfProfile.styleAndTaboos.trim()}"
+        } else {
+            "- 表达习惯与禁用词：（未特别指定，默认克制自然短句）"
+        }
+        val guardLine = if (selfProfile.strictNoFabrication) {
+            "- 防捏造硬约束：已开启——仅可引用上方「我的真实情况」与当前对话中明确出现的个人事实；严禁编造任何未写明的经历、日程、城市/位置、宠物、饮食、职业等（既不虚构“养了/去了”，也不擅自替用户回答“没养/没去”）；遇到未写明的个人提问时，宁可自然留白、承接情绪或反问对方，绝不替用户下结论。"
+        } else {
+            "- 防捏造硬约束：已关闭（可按常规对话习惯适度发挥，但仍应贴合真实口语）。"
+        }
+        return """
+【全局我的档案（个人事实记忆）】
+$factsLine
+$styleLine
+$guardLine
+""".trimIndent()
+    }
+
     private fun formatPersona(persona: PersonaProfile): String {
         return """
-【对象档案】
+【当前对象档案】
 - 昵称：${persona.name}
 - 关系阶段：${persona.relationshipStage}
 - 性格偏好与雷区：${persona.preferencesAndTaboos}
