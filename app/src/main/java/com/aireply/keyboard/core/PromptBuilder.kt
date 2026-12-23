@@ -85,13 +85,24 @@ $contextText
         replyLanguage: ReplyLanguage = ReplyLanguage.AUTO,
         splitIntoTwo: Boolean = false
     ): String {
-        val rules = mutableListOf(
-            "1. 每条候选 1～2 句，自然口语，像真人随手打出来的手机消息，绝不写小作文。",
-            "2. 禁止排比句、禁止堆感叹号、禁止空泛鸡汤、禁止说教、禁止油腻土味情话。",
-            "3. 禁止使用 AI 高频套话（例如：“完全理解你的感受”“这听起来太棒了”“无论发生什么我都支持你”“确实如此”）。",
-            "4. 严格服从给定研判结论中的雷区提示与节奏建议，不要为了讨好而越界。",
-            "5. 【语言要求】${replyLanguage.promptInstruction}"
-        )
+        val isAiPromptPack = scenarioPack.id == BuiltInScenarioPacks.ID_AI_PROMPT
+        val rules = if (isAiPromptPack) {
+            mutableListOf(
+                "1. 你生成的是「可直接发给 ChatGPT/Claude/DeepSeek 等 AI 的高质量提示词」，不是替目标 AI 回答原问题。",
+                "2. 按选定策略档位组织清晰结构（如「背景 + 目标 + 约束 + 输出格式」），精炼紧凑、适合手机发送。",
+                "3. 禁止冗余寒暄、禁止擅自改变用户的核心任务意图。",
+                "4. 严格结合研判出的歧义风险，帮用户补全最关键的输出格式与边界约束。",
+                "5. 【语言要求】${replyLanguage.promptInstruction}"
+            )
+        } else {
+            mutableListOf(
+                "1. 每条候选 1～2 句，自然口语，像真人随手打出来的手机消息，绝不写小作文。",
+                "2. 禁止排比句、禁止堆感叹号、禁止空泛鸡汤、禁止说教、禁止油腻土味情话。",
+                "3. 禁止使用 AI 高频套话（例如：“完全理解你的感受”“这听起来太棒了”“无论发生什么我都支持你”“确实如此”）。",
+                "4. 严格服从给定研判结论中的雷区提示与节奏建议，不要为了讨好而越界。",
+                "5. 【语言要求】${replyLanguage.promptInstruction}"
+            )
+        }
 
         if (scenarioPack.guardrails.isNotEmpty()) {
             rules.add(
@@ -156,13 +167,22 @@ $jsonSchemaHint
         selfProfile: SelfProfile = SelfProfile(),
         scenarioPack: ScenarioPack = BuiltInScenarioPacks.dating
     ): String {
-        val modeInstruction = when (mode) {
-            AssistMode.CLIPBOARD_REPLY -> "请针对对方消息起草 3 条可直接填入输入框的候选回复。"
-            AssistMode.DRAFT_CHECK -> "请保留用户核心意思，避开研判指出的雷区，给出 3 条更自然稳妥的润色替换版。"
-            AssistMode.SCREENSHOT_REPLY -> "请承接截图中的最新对话或画面信息，起草 3 条自然真实的候选回复。"
-            AssistMode.ICEBREAKER -> "请无需假设对方刚发消息，结合当前场景与对象档案生成 3 条低压力、好接话的破冰/续聊开场白。"
-            AssistMode.KEYWORD_EXPAND -> "请把用户给出的简短关键词扩写成 3 条自然、得体、像真人随手打出来的口语回复，不要偏离用户原意，不要编造关键词和我的档案里没提到的新借口或事实。"
-            AssistMode.REFINE -> "请按微调要求重生成 3 条自然候选。"
+        val modeInstruction = if (scenarioPack.id == BuiltInScenarioPacks.ID_AI_PROMPT) {
+            when (mode) {
+                AssistMode.KEYWORD_EXPAND, AssistMode.DRAFT_CHECK ->
+                    "请把用户的零散口语或草稿整理成 3 个可直接发给其他 AI 的高质量结构化 Prompt 版本（严格遵循选定策略档位，不要替其他 AI 回答问题本身）。"
+                else ->
+                    "请结合上下文起草 3 个可直接发给其他 AI 的高质量提问 Prompt（或精准追问 Prompt），按适配度排序。"
+            }
+        } else {
+            when (mode) {
+                AssistMode.CLIPBOARD_REPLY -> "请针对对方消息起草 3 条可直接填入输入框的候选回复。"
+                AssistMode.DRAFT_CHECK -> "请保留用户核心意思，避开研判指出的雷区，给出 3 条更自然稳妥的润色替换版。"
+                AssistMode.SCREENSHOT_REPLY -> "请承接截图中的最新对话或画面信息，起草 3 条自然真实的候选回复。"
+                AssistMode.ICEBREAKER -> "请无需假设对方刚发消息，结合当前场景与对象档案生成 3 条低压力、好接话的破冰/续聊开场白。"
+                AssistMode.KEYWORD_EXPAND -> "请把用户给出的简短关键词扩写成 3 条自然、得体、像真人随手打出来的口语回复，不要偏离用户原意，不要编造关键词和我的档案里没提到的新借口或事实。"
+                AssistMode.REFINE -> "请按微调要求重生成 3 条自然候选。"
+            }
         }
 
         val avoidSection = if (avoidReplies.isNotEmpty()) {
@@ -236,6 +256,13 @@ $contextText$strictChecklist
 【任务】
 请严格按照用户的微调要求，基于「待改写的基准回复」改写出 3 条自然、可直接上屏的新版本候选。
 请严格返回 JSON。
+""".trimIndent()
+    }
+
+    fun buildAskAiScreenshotVisionPrompt(): String {
+        return """
+请仔细阅读这张手机截图（可能是代码报错、英文网页、文档段落、聊天记录或界面截图），准确提取其中的核心文字、错误信息或关键要点，供后续问答助手直接解答。
+只做客观提取与简要结构化，不要编造截图中不存在的内容。
 """.trimIndent()
     }
 

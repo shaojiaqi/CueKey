@@ -124,6 +124,7 @@ data class ScenarioPack(
     val guardrails: List<String> = emptyList(),
     val entityFields: List<EntityFieldDef> = emptyList(),
     val knowledgeSnippets: List<String> = emptyList(),
+    val quickFollowUps: List<String> = emptyList(),
     val builtIn: Boolean = true
 ) {
     fun fingerprint(): String = buildString {

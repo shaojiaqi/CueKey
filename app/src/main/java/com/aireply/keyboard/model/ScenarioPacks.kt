@@ -11,6 +11,7 @@ object BuiltInScenarioPacks {
     const val ID_FRIENDS = "friends"
     const val ID_NUTRITIONIST = "nutritionist"
     const val ID_LAWYER = "lawyer"
+    const val ID_AI_PROMPT = "ai_prompt"
 
     val dating: ScenarioPack = ScenarioPack(
         id = ID_DATING,
@@ -224,7 +225,67 @@ object BuiltInScenarioPacks {
         builtIn = true
     )
 
-    fun all(): List<ScenarioPack> = listOf(dating, workplace, friends, nutritionist, lawyer)
+    val aiPrompt: ScenarioPack = ScenarioPack(
+        id = ID_AI_PROMPT,
+        name = "AI 提问助手",
+        icon = "🤖",
+        description = "适用于 ChatGPT / Claude / DeepSeek / 豆包 / Orca 等 AI 对话 App，将零散口语整理为清晰结构化提示词，并提供快捷追问一键上屏。",
+        defaultLanguage = ReplyLanguage.AUTO,
+        boundPackages = listOf(
+            "com.openai.chatgpt",
+            "com.anthropic.claude",
+            "com.deepseek.chat",
+            "com.larus.nova",
+            "com.google.android.apps.bard",
+            "com.moonshot.kimichat"
+        ),
+        judgeSchema = JudgeSchema(
+            intents = listOf("任务清晰可直接发", "缺少背景上下文", "目标宽泛有歧义", "缺输出格式约束", "复合多任务待拆解", "追问纠偏"),
+            riskLabel = "歧义风险",
+            riskDescription = "0 需求清晰边界明确，9 极易导致 AI 答偏、幻觉或输出冗长废话",
+            pacingOptions = listOf("直接结构化输出", "补齐背景与约束", "先只读分析再执行"),
+            cautionThreshold = 7,
+            cautionHint = "当前口语需求较宽泛或缺少关键约束，建议补齐背景/验收标准，或先让 AI 只读分析"
+        ),
+        tones = listOf(
+            ToneStyle("aip_struct", "结构化Prompt", "整理为「背景 + 目标 + 约束 + 输出格式」四段清晰提示词，结构紧凑可直接发给其他 AI。"),
+            ToneStyle("aip_concise", "极简直给", "压缩成 1–2 句高密度直给指令，明确结论与边界，去掉一切客套。"),
+            ToneStyle("aip_critic", "批判挑刺", "要求目标 AI 以严格审稿人/红队视角先找漏洞、隐含假设与反例，禁止迎合。"),
+            ToneStyle("aip_compare", "方案对比", "要求目标 AI 给出 2–3 个方案，按优缺点、成本与适用边界对比并明确推荐项。"),
+            ToneStyle("aip_steps", "分步拆解", "要求目标 AI 先拆解步骤、依赖与风险点，确认后再执行细节。"),
+            ToneStyle("aip_code", "可执行代码", "要求目标 AI 明确技术栈、边界条件与单测验收，先列改动清单再给可直接运行的代码。")
+        ),
+        quickRefines = listOf(
+            QuickRefineAction("aip_bg", "加背景约束", "在提示词中明确补充前置背景位与边界限制（不编造用户未提及的事实，缺失处用简短占位提醒）。"),
+            QuickRefineAction("aip_3pts", "缩成3要点", "要求目标 AI 最多用 3 条核心要点作答，拒绝长篇大论。"),
+            QuickRefineAction("aip_concl", "要求先给结论", "在提示词中明确要求目标 AI 第一行先给明确结论，再附简短理由。"),
+            QuickRefineAction("aip_counter", "要求举反例", "在提示词中加入要求：主动给出至少 1 个反例或边界失效场景。"),
+            QuickRefineAction("aip_nofab", "禁止编造", "在提示词末尾加入硬约束：不确定直接说明未知，严禁编造数据、API 或引用来源。")
+        ),
+        guardrails = listOf(
+            "严格保留用户核心需求原意，绝不擅自篡改目标或替用户虚构未提及的项目背景",
+            "生成的内容是「可直接发给其他 AI 的高质量提示词」，不是替目标 AI 回答原问题",
+            "自动补充清晰的输出格式、边界约束与反幻觉要求，便于手机端单手发送"
+        ),
+        entityFields = listOf(
+            EntityFieldDef("model", "目标 AI 工具", "如：Claude / ChatGPT / DeepSeek / Orca"),
+            EntityFieldDef("domain", "常用领域", "如：Android开发、产品方案、英文润色")
+        ),
+        knowledgeSnippets = listOf(
+            "高质量手机端 Prompt 结构：1) 背景/角色 2) 具体目标 3) 限制与禁止项 4) 期望输出格式。",
+            "代码类提问最佳实践：先要求只读分析定位根因与改动清单，确认后再写代码并附验证命令。"
+        ),
+        quickFollowUps = listOf(
+            "太长了，缩成 3 条核心结论",
+            "举个具体可执行的例子",
+            "列出潜在风险和反方观点",
+            "用大白话重新解释",
+            "先别改代码，只做只读分析"
+        ),
+        builtIn = true
+    )
+
+    fun all(): List<ScenarioPack> = listOf(dating, workplace, friends, nutritionist, lawyer, aiPrompt)
 
     fun byId(id: String): ScenarioPack? = all().firstOrNull { it.id == id }
 }

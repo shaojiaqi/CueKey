@@ -23,6 +23,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
+import com.aireply.keyboard.BuildConfig
 import com.aireply.keyboard.R
 import com.aireply.keyboard.core.AiApiClient
 import com.aireply.keyboard.core.ScenarioPackCodec
@@ -163,6 +164,12 @@ class MainActivity : AppCompatActivity() {
             "tones" -> binding.bottomNav.selectedItemId = R.id.nav_tones
             "sandbox" -> binding.bottomNav.selectedItemId = R.id.nav_sandbox
             else -> binding.bottomNav.selectedItemId = R.id.nav_guide
+        }
+        if (BuildConfig.DEBUG) {
+            intent?.getStringExtra("sandbox_text")?.let { text ->
+                binding.etSandboxInput.setText(text)
+                binding.etSandboxInput.setSelection(text.length)
+            }
         }
     }
 

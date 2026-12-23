@@ -42,6 +42,19 @@ interface LlmGateway {
         jsonMode: Boolean = false
     ): String
 
+    suspend fun chatCompletionMessages(
+        config: AiConfig,
+        apiKey: String,
+        messages: List<ChatMessage>,
+        temperature: Double = 0.4,
+        maxTokens: Int = 700
+    ): String {
+        val sys = messages.firstOrNull { it.role == AskAiSession.ROLE_SYSTEM }?.content.orEmpty()
+        val user = messages.filter { it.role != AskAiSession.ROLE_SYSTEM }
+            .joinToString("\n") { "${it.role}: ${it.content}" }
+        return chatCompletion(config, apiKey, sys, user, temperature, maxTokens, jsonMode = false)
+    }
+
     suspend fun visionCompletion(
         config: AiConfig,
         apiKey: String,
@@ -106,6 +119,40 @@ class AiApiClient(
         temperature: Double,
         maxTokens: Int,
         jsonMode: Boolean
+    ): String = chatCompletionInternal(
+        config = config,
+        apiKey = apiKey,
+        messages = listOf(
+            ChatMessage(AskAiSession.ROLE_SYSTEM, systemPrompt),
+            ChatMessage(AskAiSession.ROLE_USER, userPrompt)
+        ),
+        temperature = temperature,
+        maxTokens = maxTokens,
+        jsonMode = jsonMode
+    )
+
+    override suspend fun chatCompletionMessages(
+        config: AiConfig,
+        apiKey: String,
+        messages: List<ChatMessage>,
+        temperature: Double,
+        maxTokens: Int
+    ): String = chatCompletionInternal(
+        config = config,
+        apiKey = apiKey,
+        messages = messages,
+        temperature = temperature,
+        maxTokens = maxTokens,
+        jsonMode = false
+    )
+
+    private suspend fun chatCompletionInternal(
+        config: AiConfig,
+        apiKey: String,
+        messages: List<ChatMessage>,
+        temperature: Double,
+        maxTokens: Int,
+        jsonMode: Boolean
     ): String = withContext(Dispatchers.IO) {
         val key = apiKey.trim()
         require(key.isNotEmpty()) { "尚未配置 API Key，请先在主 App「模型」页填写。" }
@@ -117,8 +164,7 @@ class AiApiClient(
                 config = config,
                 apiKey = key,
                 model = primaryModel,
-                systemPrompt = systemPrompt,
-                userPrompt = userPrompt,
+                chatMessages = messages,
                 temperature = temperature,
                 maxTokens = maxTokens,
                 jsonMode = jsonMode
@@ -130,8 +176,7 @@ class AiApiClient(
                         config = config,
                         apiKey = key,
                         model = fallbackModel,
-                        systemPrompt = systemPrompt,
-                        userPrompt = userPrompt,
+                        chatMessages = messages,
                         temperature = temperature,
                         maxTokens = maxTokens,
                         jsonMode = jsonMode
@@ -156,22 +201,19 @@ class AiApiClient(
         config: AiConfig,
         apiKey: String,
         model: String,
-        systemPrompt: String,
-        userPrompt: String,
+        chatMessages: List<ChatMessage>,
         temperature: Double,
         maxTokens: Int,
         jsonMode: Boolean
     ): String {
         val endpoint = normalizeChatEndpoint(config.baseUrl)
         val messages = buildJsonArray {
-            add(buildJsonObject {
-                put("role", "system")
-                put("content", systemPrompt)
-            })
-            add(buildJsonObject {
-                put("role", "user")
-                put("content", userPrompt)
-            })
+            for (msg in chatMessages) {
+                add(buildJsonObject {
+                    put("role", msg.role)
+                    put("content", msg.content)
+                })
+            }
         }
 
         val includeDisableThinking = config.disableThinking
