@@ -1,13 +1,16 @@
 package com.aireply.keyboard.media
 
 import android.Manifest
+import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
+import android.database.Cursor
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.provider.MediaStore
 import android.util.Base64
 import androidx.core.content.ContextCompat
@@ -26,14 +29,16 @@ data class EncodedScreenshot(
     val base64Jpeg: String,
     val width: Int,
     val height: Int,
-    val isSameAsPrevious: Boolean = false
+    val isSameAsPrevious: Boolean = false,
+    val capturedAtMs: Long = 0L
 )
 
 data class LoadedScreenshotBitmap(
     val uniqueKey: String,
     val displayName: String,
     val bitmap: Bitmap,
-    val isSameAsPrevious: Boolean = false
+    val isSameAsPrevious: Boolean = false,
+    val capturedAtMs: Long = 0L
 )
 
 /**
@@ -110,7 +115,8 @@ object ScreenshotReader {
             uniqueKey = selected.uniqueKey,
             displayName = selected.displayName,
             bitmap = bitmap,
-            isSameAsPrevious = isSameAsPrev
+            isSameAsPrevious = isSameAsPrev,
+            capturedAtMs = selected.effectiveTimestampMs
         )
     }
 
@@ -134,7 +140,8 @@ object ScreenshotReader {
                 base64Jpeg = base64,
                 width = loaded.bitmap.width,
                 height = loaded.bitmap.height,
-                isSameAsPrevious = loaded.isSameAsPrevious
+                isSameAsPrevious = loaded.isSameAsPrevious,
+                capturedAtMs = loaded.capturedAtMs
             )
         } finally {
             loaded.bitmap.recycle()
@@ -148,6 +155,7 @@ object ScreenshotReader {
             add(MediaStore.Images.Media._ID)
             add(MediaStore.Images.Media.DISPLAY_NAME)
             add(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
+            add(MediaStore.Images.Media.DATE_TAKEN)
             add(MediaStore.Images.Media.DATE_ADDED)
             add(MediaStore.Images.Media.DATE_MODIFIED)
             add(MediaStore.Images.Media.SIZE)
@@ -157,44 +165,82 @@ object ScreenshotReader {
             }
         }.toTypedArray()
 
-        val sortOrder = "${MediaStore.Images.Media.DATE_ADDED} DESC, " +
-            "${MediaStore.Images.Media.DATE_MODIFIED} DESC, " +
-            "${MediaStore.Images.Media._ID} DESC"
+        // Avoid SQL LIMIT in sortOrder (some Android 11+ Chinese ROMs ignore or scramble SQL LIMIT/multi-column sorts).
+        // Use Bundle sort args without LIMIT and sort strictly in Kotlin by max(DATE_TAKEN, DATE_ADDED*1000, DATE_MODIFIED*1000) & _ID DESC.
+        val queryArgs = Bundle().apply {
+            putStringArray(
+                ContentResolver.QUERY_ARG_SORT_COLUMNS,
+                arrayOf(
+                    MediaStore.Images.Media.DATE_ADDED,
+                    MediaStore.Images.Media.DATE_MODIFIED,
+                    MediaStore.Images.Media._ID
+                )
+            )
+            putInt(
+                ContentResolver.QUERY_ARG_SORT_DIRECTION,
+                ContentResolver.QUERY_SORT_DIRECTION_DESCENDING
+            )
+        }
+
+        val cursor = try {
+            resolver.query(collection, projection, queryArgs, null)
+        } catch (_: Exception) {
+            resolver.query(
+                collection,
+                projection,
+                null,
+                null,
+                "${MediaStore.Images.Media.DATE_ADDED} DESC, ${MediaStore.Images.Media._ID} DESC"
+            )
+        }
 
         val results = mutableListOf<MediaImageRecord>()
-        resolver.query(collection, projection, null, null, sortOrder)?.use { cursor ->
-            val idCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
-            val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
-            val bucketCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
-            val dateAddedCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED)
-            val dateModCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_MODIFIED)
-            val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.SIZE)
+        cursor?.use { c ->
+            val idCol = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+            val nameCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
+            val bucketCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
+            val dateTakenCol = c.getColumnIndex(MediaStore.Images.Media.DATE_TAKEN)
+            val dateAddedCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED)
+            val dateModCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_MODIFIED)
+            val sizeCol = c.getColumnIndexOrThrow(MediaStore.Images.Media.SIZE)
             val relPathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                cursor.getColumnIndex(MediaStore.Images.Media.RELATIVE_PATH)
+                c.getColumnIndex(MediaStore.Images.Media.RELATIVE_PATH)
             } else {
                 -1
             }
             val pendingCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                cursor.getColumnIndex(MediaStore.Images.Media.IS_PENDING)
+                c.getColumnIndex(MediaStore.Images.Media.IS_PENDING)
             } else {
                 -1
             }
 
-            var scanned = 0
-            while (cursor.moveToNext() && scanned < 40) {
-                scanned++
-                results.add(
-                    MediaImageRecord(
-                        id = cursor.getLong(idCol),
-                        displayName = cursor.getString(nameCol) ?: "screenshot.png",
-                        bucketName = cursor.getString(bucketCol) ?: "",
-                        relativePath = if (relPathCol >= 0) cursor.getString(relPathCol) ?: "" else "",
-                        dateAddedSec = cursor.getLong(dateAddedCol),
-                        dateModifiedSec = cursor.getLong(dateModCol),
-                        sizeBytes = cursor.getLong(sizeCol),
-                        isPending = pendingCol >= 0 && cursor.getInt(pendingCol) != 0
-                    )
-                )
+            fun readRow(cur: Cursor): MediaImageRecord = MediaImageRecord(
+                id = cur.getLong(idCol),
+                displayName = cur.getString(nameCol) ?: "screenshot.png",
+                bucketName = cur.getString(bucketCol) ?: "",
+                relativePath = if (relPathCol >= 0) cur.getString(relPathCol) ?: "" else "",
+                dateAddedSec = cur.getLong(dateAddedCol),
+                dateModifiedSec = cur.getLong(dateModCol),
+                sizeBytes = cur.getLong(sizeCol),
+                isPending = pendingCol >= 0 && cur.getInt(pendingCol) != 0,
+                dateTakenMs = if (dateTakenCol >= 0 && !cur.isNull(dateTakenCol)) cur.getLong(dateTakenCol) else 0L
+            )
+
+            val totalCount = c.count
+            val headLimit = minOf(totalCount, 150)
+            for (pos in 0 until headLimit) {
+                if (c.moveToPosition(pos)) {
+                    results.add(readRow(c))
+                }
+            }
+            // Defensive tail scan: if a ROM ignored descending sort and returned rows ascending, newest rows sit at the tail
+            if (totalCount > headLimit) {
+                val tailStart = max(headLimit, totalCount - 100)
+                for (pos in tailStart until totalCount) {
+                    if (c.moveToPosition(pos)) {
+                        results.add(readRow(c))
+                    }
+                }
             }
         }
         return results

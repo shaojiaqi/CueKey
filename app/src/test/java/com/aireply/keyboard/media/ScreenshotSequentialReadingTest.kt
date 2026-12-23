@@ -196,4 +196,52 @@ class ScreenshotSequentialReadingTest {
         assertTrue(first.candidates.first().text.contains("火锅"))
         assertTrue(second.candidates.first().text.contains("会议室"))
     }
+
+    @Test
+    fun selectLatestCompleted_sortsUnorderedChineseRomRecordsByUnifiedMillisecondTimestamp() {
+        // Simulate a Chinese ROM returning records out of order where DATE_TAKEN (ms) is the freshest field
+        val oldWeChatShot = MediaImageRecord(
+            id = 500L,
+            displayName = "Screenshot_old_wechat.png",
+            bucketName = "截屏",
+            relativePath = "Pictures/Screenshots/",
+            dateAddedSec = 1_766_528_000L,
+            dateModifiedSec = 1_766_528_000L,
+            dateTakenMs = 1_766_528_000_000L,
+            sizeBytes = 250_000L
+        )
+        val newestTelegramShot = MediaImageRecord(
+            id = 501L,
+            displayName = "Screenshot_new_telegram.png",
+            bucketName = "截屏",
+            relativePath = "DCIM/Screenshots/",
+            dateAddedSec = 1_766_528_000L, // same/stale DATE_ADDED on buggy ROM
+            dateModifiedSec = 1_766_528_000L,
+            dateTakenMs = 1_766_528_480_000L, // 8 minutes newer in DATE_TAKEN (ms)
+            sizeBytes = 230_000L
+        )
+
+        // Deliberately pass old record FIRST to verify Kotlin-side sorting doesn't depend on cursor order
+        val selected = ScreenshotSelector.selectLatestCompleted(listOf(oldWeChatShot, newestTelegramShot))
+        assertNotNull(selected)
+        assertEquals(501L, selected!!.id)
+        assertEquals("Screenshot_new_telegram.png", selected.displayName)
+    }
+
+    @Test
+    fun screenshotAgeAndStaleWarning_formatsFreshAgeAndWarnsOver60Seconds() {
+        val nowMs = 1_766_528_500_000L
+        val fiveSecAgo = nowMs - 5_000L
+        val eightMinAgo = nowMs - 8 * 60_000L
+
+        assertEquals("5秒前截图", ScreenshotSelector.formatScreenshotAgeShort(fiveSecAgo, nowMs))
+        assertEquals(null, ScreenshotSelector.buildStaleScreenshotWarning(fiveSecAgo, nowMs))
+
+        assertEquals("8分钟前截图", ScreenshotSelector.formatScreenshotAgeShort(eightMinAgo, nowMs))
+        val warning = ScreenshotSelector.buildStaleScreenshotWarning(eightMinAgo, nowMs)
+        assertNotNull(warning)
+        assertTrue(warning!!.contains("8 分钟"))
+        assertTrue(warning.contains("旧截图"))
+        assertTrue(warning.contains("全部允许"))
+    }
 }

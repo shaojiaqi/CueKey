@@ -39,7 +39,10 @@ object LocalBackupCodec {
     }
 
     fun exportToJson(bundle: AppBackupBundle): String {
-        val sanitized = bundle.copy(apiKeysExcluded = true)
+        val sanitized = bundle.copy(
+            apiKeysExcluded = true,
+            config = bundle.config.withNormalizedKeyboardHeight()
+        )
         return prettyJson.encodeToString(sanitized)
     }
 
@@ -56,7 +59,12 @@ object LocalBackupCodec {
             if (bundle.scenarioPacks.isEmpty()) {
                 return Result.failure(IllegalArgumentException("备份文件缺少有效的场景能力包"))
             }
-            Result.success(bundle.copy(apiKeysExcluded = true))
+            Result.success(
+                bundle.copy(
+                    apiKeysExcluded = true,
+                    config = bundle.config.withNormalizedKeyboardHeight()
+                )
+            )
         } catch (e: Exception) {
             Result.failure(IllegalArgumentException("备份 JSON 解析失败，请确认文件格式正确"))
         }

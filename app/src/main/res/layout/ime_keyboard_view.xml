@@ -97,7 +97,7 @@
                 android:layout_marginStart="4dp"
                 android:background="@drawable/bg_pill_action"
                 android:gravity="center"
-                android:paddingHorizontal="8dp"
+                android:paddingHorizontal="7dp"
                 android:text="清屏"
                 android:textColor="@color/text_secondary"
                 android:textSize="11sp" />
@@ -132,12 +132,27 @@
                 android:layout_marginStart="4dp"
                 android:background="@drawable/bg_pill_action"
                 android:gravity="center"
-                android:paddingHorizontal="9dp"
+                android:paddingHorizontal="8dp"
                 android:text="新对话"
                 android:textColor="@color/accent_primary"
                 android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
+
+        <!-- One-tap dismiss keyboard before taking a full-screen chat screenshot -->
+        <TextView
+            android:id="@+id/btnHideForScreenshot"
+            android:layout_width="wrap_content"
+            android:layout_height="28dp"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/bg_pill_action"
+            android:contentDescription="收起截屏"
+            android:gravity="center"
+            android:paddingHorizontal="7dp"
+            android:text="收起"
+            android:textColor="@color/accent_primary_dark"
+            android:textSize="11sp"
+            android:textStyle="bold" />
     </LinearLayout>
 
     <!-- ========================================================= -->
@@ -146,7 +161,8 @@
     <LinearLayout
         android:id="@+id/replyModeContainer"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:orientation="vertical">
 
         <!-- Compact context status bar + V1.5 quick persona/VL fallback pills -->
@@ -423,8 +439,9 @@
         <ScrollView
             android:id="@+id/panelScrollView"
             android:layout_width="match_parent"
-            android:layout_height="186dp"
+            android:layout_height="0dp"
             android:layout_marginTop="4dp"
+            android:layout_weight="1"
             android:fillViewport="false"
             android:overScrollMode="never"
             android:scrollbars="vertical">
@@ -629,7 +646,8 @@
     <LinearLayout
         android:id="@+id/askAiModeContainer"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:orientation="vertical"
         android:visibility="gone">
 
@@ -744,8 +762,9 @@
         <ScrollView
             android:id="@+id/askAiScrollView"
             android:layout_width="match_parent"
-            android:layout_height="252dp"
+            android:layout_height="0dp"
             android:layout_marginTop="5dp"
+            android:layout_weight="1"
             android:fillViewport="false"
             android:overScrollMode="never"
             android:scrollbars="vertical">
@@ -775,8 +794,9 @@
         </ScrollView>
     </LinearLayout>
 
-    <!-- Bottom micro-edit bar (shared across both modes) -->
+    <!-- Bottom micro-edit bar (shared across both modes, always pinned visible) -->
     <LinearLayout
+        android:id="@+id/bottomEditBar"
         android:layout_width="match_parent"
         android:layout_height="33dp"
         android:layout_marginTop="5dp"

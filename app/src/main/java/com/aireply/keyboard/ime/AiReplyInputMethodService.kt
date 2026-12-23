@@ -5,7 +5,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Bundle
@@ -15,25 +17,31 @@ import android.speech.SpeechRecognizer
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.aireply.keyboard.R
 import com.aireply.keyboard.core.AiApiClient
 import com.aireply.keyboard.core.AskAiSession
 import com.aireply.keyboard.core.ClipboardContextBuffer
 import com.aireply.keyboard.core.ContactPersonaMatcher
+import com.aireply.keyboard.core.CrossTalkResetReason
+import com.aireply.keyboard.core.CrossTalkSessionGuard
 import com.aireply.keyboard.core.FactMemoryMerger
 import com.aireply.keyboard.core.JudgeCache
 import com.aireply.keyboard.core.JudgeDraftPipeline
+import com.aireply.keyboard.core.KeyboardHeightCalculator
 import com.aireply.keyboard.core.PromptBuilder
 import com.aireply.keyboard.media.ChatScreenshotLayoutParser
 import com.aireply.keyboard.media.OfflineScreenshotOcrEngine
 import com.aireply.keyboard.media.ScreenshotReader
+import com.aireply.keyboard.media.ScreenshotSelector
 import com.aireply.keyboard.model.AssistMode
 import com.aireply.keyboard.model.JudgeResult
 import com.aireply.keyboard.model.PersonaProfile
@@ -68,7 +76,11 @@ class AiReplyInputMethodService : InputMethodService() {
     private val judgeCache = JudgeCache()
     private val pipeline by lazy { JudgeDraftPipeline(apiClient, judgeCache) }
     private val clipboardBuffer = ClipboardContextBuffer(maxTurns = 5)
+    private val crossTalkGuard = CrossTalkSessionGuard()
     private val askAiSession = AskAiSession(maxHistoryMessages = 10)
+    private val configPrefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        rootView?.post { applyKeyboardHeight() }
+    }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var activeJob: Job? = null
@@ -82,6 +94,7 @@ class AiReplyInputMethodService : InputMethodService() {
     private var rootView: View? = null
     private lateinit var btnModeReply: TextView
     private lateinit var btnModeAskAi: TextView
+    private lateinit var btnHideForScreenshot: TextView
     private lateinit var replyHeaderControls: LinearLayout
     private lateinit var askHeaderControls: LinearLayout
     private lateinit var replyModeContainer: LinearLayout
@@ -167,6 +180,8 @@ class AiReplyInputMethodService : InputMethodService() {
     override fun onCreate() {
         super.onCreate()
         repository = SecurePrefsRepository(applicationContext)
+        crossTalkGuard.syncInitialPersona(repository.getActivePersonaId())
+        repository.registerConfigChangeListener(configPrefListener)
     }
 
     override fun onCreateInputView(): View {
@@ -174,6 +189,7 @@ class AiReplyInputMethodService : InputMethodService() {
         rootView = view
         bindViews(view)
         setupClickListeners()
+        applyKeyboardHeight()
         applyKeyboardMode(currentMode)
         refreshHeaderAndChips()
         renderAskAiHistory()
@@ -184,6 +200,25 @@ class AiReplyInputMethodService : InputMethodService() {
         super.onStartInputView(info, restarting)
         val pkg = info?.packageName.orEmpty()
         currentHostPackage = pkg
+        var bannerMessage: String? = null
+
+        val hostResetReason = crossTalkGuard.onHostPackageObserved(pkg)
+        if (hostResetReason == CrossTalkResetReason.HOST_APP_CHANGED) {
+            val hadQueue = clipboardBuffer.count() > 0 || lastJudge != null || lastContextText.isNotEmpty()
+            resetContextForCrossTalk(hostResetReason, cancelActiveJob = true)
+            if (hadQueue) {
+                bannerMessage = "防串台：切换应用已自动清空上轮队列与上下文"
+            }
+        }
+
+        val personaResetReason = crossTalkGuard.onPersonaActivated(
+            newPersonaId = repository.getActivePersonaId(),
+            fromOcrAutoSwitch = false
+        )
+        if (personaResetReason == CrossTalkResetReason.PERSONA_MANUALLY_SWITCHED) {
+            resetContextForCrossTalk(personaResetReason, cancelActiveJob = true)
+        }
+
         if (pkg.isNotEmpty() && pkg != lastAutoSwitchedHostPackage) {
             lastAutoSwitchedHostPackage = pkg
             val resolved = repository.resolveScenarioPackForPackage(pkg)
@@ -191,14 +226,21 @@ class AiReplyInputMethodService : InputMethodService() {
                 repository.setActiveScenarioPackId(resolved.id)
                 selectedToneName = null
                 lastJudge = null
-                if (rootView != null) {
-                    tvContextBanner.text = "防串台：已按当前应用切换为 ${resolved.shortTitle()}"
-                }
+                bannerMessage = "防串台：已按当前应用切换为 ${resolved.shortTitle()}"
             }
         }
         if (rootView != null) {
+            applyKeyboardHeight()
             refreshHeaderAndChips()
+            if (!bannerMessage.isNullOrBlank()) {
+                tvContextBanner.text = bannerMessage
+            }
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyKeyboardHeight()
     }
 
     override fun onEvaluateInputViewShown(): Boolean {
@@ -209,6 +251,7 @@ class AiReplyInputMethodService : InputMethodService() {
     override fun onEvaluateFullscreenMode(): Boolean = false
 
     override fun onDestroy() {
+        repository.unregisterConfigChangeListener(configPrefListener)
         stopVoiceListening()
         speechRecognizer?.destroy()
         speechRecognizer = null
@@ -218,9 +261,71 @@ class AiReplyInputMethodService : InputMethodService() {
         super.onDestroy()
     }
 
+    private fun applyKeyboardHeight() {
+        val root = rootView ?: return
+        val screenHeightPx = resources.displayMetrics.heightPixels
+        if (screenHeightPx <= 0) return
+        val dp = resources.displayMetrics.density
+        val minHeightPx = minOf((270 * dp).toInt(), (screenHeightPx * 0.55f).toInt())
+        val percent = repository.getConfig().normalizedKeyboardHeightPercent()
+        val targetHeightPx = KeyboardHeightCalculator.computeHeightPx(
+            screenHeightPx = screenHeightPx,
+            heightPercent = percent,
+            minHeightPx = minHeightPx
+        )
+        val lp = root.layoutParams
+        if (lp == null) {
+            root.layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                targetHeightPx
+            )
+        } else if (lp.height != targetHeightPx) {
+            lp.height = targetHeightPx
+            root.layoutParams = lp
+        }
+        root.requestLayout()
+    }
+
+    private fun resetContextForCrossTalk(
+        reason: CrossTalkResetReason,
+        cancelActiveJob: Boolean
+    ) {
+        if (reason == CrossTalkResetReason.NONE) return
+        if (cancelActiveJob) {
+            activeJob?.cancel()
+            activeJob = null
+        }
+        clipboardBuffer.clear()
+        lastMode = null
+        lastContextText = ""
+        lastJudge = null
+        lastCandidates = emptyList()
+        lastVisionTranscript = null
+        selectedToneName = null
+        pendingFactSelections.clear()
+        unmatchedDetectedContactName = null
+
+        if (rootView != null) {
+            if (cancelActiveJob) {
+                setLoading(false)
+            }
+            btnQuickCreatePersona.visibility = View.GONE
+            btnFallbackToVl.visibility = View.GONE
+            cancelPendingRewrite()
+            judgeCard.visibility = View.GONE
+            tvCautionBanner.visibility = View.GONE
+            factConfirmCard.visibility = View.GONE
+            candidatesContainer.removeAllViews()
+            tvPlaceholder.visibility = View.VISIBLE
+            renderToneChips()
+            renderQuickRefineChips()
+        }
+    }
+
     private fun bindViews(view: View) {
         btnModeReply = view.findViewById(R.id.btnModeReply)
         btnModeAskAi = view.findViewById(R.id.btnModeAskAi)
+        btnHideForScreenshot = view.findViewById(R.id.btnHideForScreenshot)
         replyHeaderControls = view.findViewById(R.id.replyHeaderControls)
         askHeaderControls = view.findViewById(R.id.askHeaderControls)
         replyModeContainer = view.findViewById(R.id.replyModeContainer)
@@ -288,6 +393,10 @@ class AiReplyInputMethodService : InputMethodService() {
     private fun setupClickListeners() {
         btnModeReply.setOnClickListener { applyKeyboardMode(KeyboardMode.REPLY) }
         btnModeAskAi.setOnClickListener { applyKeyboardMode(KeyboardMode.ASK_AI) }
+        btnHideForScreenshot.setOnClickListener {
+            requestHideSelf(0)
+            Toast.makeText(applicationContext, "已收起，截屏后点输入框读截图", Toast.LENGTH_SHORT).show()
+        }
 
         // Reply mode listeners
         btnScenarioPack.setOnClickListener {
@@ -302,15 +411,33 @@ class AiReplyInputMethodService : InputMethodService() {
         }
 
         btnPersona.setOnClickListener {
+            val hadPrevious = clipboardBuffer.count() > 0 || lastJudge != null || lastContextText.isNotEmpty()
             val next = repository.cycleNextPersona()
+            val reason = crossTalkGuard.onPersonaActivated(next.id, fromOcrAutoSwitch = false)
+            if (reason != CrossTalkResetReason.NONE) {
+                resetContextForCrossTalk(reason, cancelActiveJob = true)
+            }
             refreshHeaderAndChips()
-            tvContextBanner.text = "已切换对象：${next.name}"
+            tvContextBanner.text = if (hadPrevious) {
+                "已切换对象：${next.name}（已自动清空上轮队列）"
+            } else {
+                "已切换对象：${next.name}"
+            }
         }
 
         btnPersona.setOnLongClickListener {
+            val hadPrevious = clipboardBuffer.count() > 0 || lastJudge != null || lastContextText.isNotEmpty()
             repository.setActivePersonaId(PersonaProfile.GENERIC_ID)
+            val reason = crossTalkGuard.onPersonaActivated(PersonaProfile.GENERIC_ID, fromOcrAutoSwitch = false)
+            if (reason != CrossTalkResetReason.NONE) {
+                resetContextForCrossTalk(reason, cancelActiveJob = true)
+            }
             refreshHeaderAndChips()
-            tvContextBanner.text = "防串台：已切回「通用（不绑对象）」"
+            tvContextBanner.text = if (hadPrevious) {
+                "防串台：已切回「通用」并清空上轮队列"
+            } else {
+                "防串台：已切回「通用（不绑对象）」"
+            }
             true
         }
 
@@ -499,6 +626,8 @@ class AiReplyInputMethodService : InputMethodService() {
                     )
                 }
                 lastAskScreenshotKey = loaded.uniqueKey
+                val ageShort = ScreenshotSelector.formatScreenshotAgeShort(loaded.capturedAtMs)
+                val staleWarning = ScreenshotSelector.buildStaleScreenshotWarning(loaded.capturedAtMs)
 
                 var engineBadge = "云端 VL"
                 val extracted: String
@@ -510,8 +639,12 @@ class AiReplyInputMethodService : InputMethodService() {
                         val bestOfflineText = if (parsed.totalCharCount >= 12) parsed.formattedTranscript else rawJoined
                         if (bestOfflineText.replace(Regex("\\s+"), "").length >= 12) {
                             extracted = bestOfflineText
-                            engineBadge = "离线 OCR ${ocr.elapsedMs}ms"
-                            tvAskHeaderStatus.text = "离线 OCR ${ocr.elapsedMs}ms · 零视觉 Token"
+                            engineBadge = "离线 OCR ${ocr.elapsedMs}ms · $ageShort"
+                            tvAskHeaderStatus.text = if (staleWarning != null) {
+                                "⚠️ $staleWarning"
+                            } else {
+                                "$engineBadge · 零视觉 Token"
+                            }
                         } else {
                             // Automatic VL fallback for pure images / charts / memes
                             setAskLoading(true, "文字较少，自动切换 Qwen3-VL 看画面…")
@@ -525,10 +658,10 @@ class AiReplyInputMethodService : InputMethodService() {
                                 base64Jpeg = base64,
                                 maxTokens = 680
                             ).trim()
-                            engineBadge = "VL 兜底"
+                            engineBadge = "VL 兜底 · $ageShort"
                         }
                     } else {
-                        setAskLoading(true, "Qwen3-VL 解析截图中（${loaded.displayName}）…")
+                        setAskLoading(true, "Qwen3-VL 解析截图中（$ageShort）…")
                         val base64 = withContext(Dispatchers.IO) {
                             ScreenshotReader.encodeBitmapToBase64Jpeg(loaded.bitmap)
                         }
@@ -539,6 +672,7 @@ class AiReplyInputMethodService : InputMethodService() {
                             base64Jpeg = base64,
                             maxTokens = 680
                         ).trim()
+                        engineBadge = "云端 VL · $ageShort"
                     }
                 } finally {
                     loaded.bitmap.recycle()
@@ -572,7 +706,11 @@ class AiReplyInputMethodService : InputMethodService() {
                 askAiSession.addAssistantTurn(answer)
                 renderAskAiHistory()
                 val failover = apiClient.consumeLastFailoverNotice()
-                tvAskHeaderStatus.text = failover ?: "$engineBadge · 多轮对话（${askAiSession.turnCount()} 轮）"
+                tvAskHeaderStatus.text = when {
+                    staleWarning != null -> "⚠️ $staleWarning"
+                    failover != null -> failover
+                    else -> "$engineBadge · 多轮对话（${askAiSession.turnCount()} 轮）"
+                }
             } catch (_: CancellationException) {
                 // Stopped by user
             } catch (e: Exception) {
@@ -879,6 +1017,8 @@ class AiReplyInputMethodService : InputMethodService() {
                     )
                 }
                 lastProcessedScreenshotKey = loaded.uniqueKey
+                val ageShort = ScreenshotSelector.formatScreenshotAgeShort(loaded.capturedAtMs)
+                val staleWarning = ScreenshotSelector.buildStaleScreenshotWarning(loaded.capturedAtMs)
                 val prefix = if (loaded.isSameAsPrevious) "重读截图" else "新截图"
                 candidatesContainer.removeAllViews()
 
@@ -899,6 +1039,13 @@ class AiReplyInputMethodService : InputMethodService() {
                         val contactStatus = when {
                             match.matchedPersona != null -> {
                                 repository.setActivePersonaId(match.matchedPersona.id)
+                                val switchReason = crossTalkGuard.onPersonaActivated(
+                                    newPersonaId = match.matchedPersona.id,
+                                    fromOcrAutoSwitch = true
+                                )
+                                if (switchReason != CrossTalkResetReason.NONE) {
+                                    resetContextForCrossTalk(switchReason, cancelActiveJob = false)
+                                }
                                 refreshHeaderAndChips()
                                 "已自动识别对象：${match.matchedPersona.name}"
                             }
@@ -915,9 +1062,14 @@ class AiReplyInputMethodService : InputMethodService() {
                             btnFallbackToVl.text = "改用 VL 看画面"
                             btnFallbackToVl.visibility = View.VISIBLE
                             val elapsedSec = String.format("%.2fs", ocr.elapsedMs / 1000f)
-                            tvContextBanner.text = "$contactStatus · 离线 OCR $elapsedSec（字数过少）"
+                            tvContextBanner.text = if (staleWarning != null) {
+                                "⚠️ $staleWarning"
+                            } else {
+                                "$contactStatus · 离线 OCR $elapsedSec · $ageShort"
+                            }
+                            val staleNote = if (staleWarning != null) "\n⚠️ $staleWarning" else ""
                             showMessage(
-                                "端侧离线 OCR 仅识别到 ${parsed.totalCharCount} 字（耗时 ${ocr.elapsedMs}ms），疑似纯图片、表情包或摄影照。\n" +
+                                "端侧离线 OCR 仅识别到 ${parsed.totalCharCount} 字（耗时 ${ocr.elapsedMs}ms · $ageShort），疑似纯图片、表情包或摄影照。$staleNote\n" +
                                     "请点击上方「改用 VL 看画面」（或长按「读截图」）调用云端视觉模型解析画面。"
                             )
                             return@launch
@@ -931,9 +1083,13 @@ class AiReplyInputMethodService : InputMethodService() {
                         } else {
                             "${ocr.elapsedMs}ms"
                         }
-                        finalBannerText = "$contactStatus · 离线 OCR $elapsedLabel"
+                        finalBannerText = if (staleWarning != null) {
+                            "⚠️ $staleWarning"
+                        } else {
+                            "$contactStatus · 离线 OCR $elapsedLabel · $ageShort"
+                        }
                         tvContextBanner.text = finalBannerText
-                        setLoading(true, "离线 OCR 完成（$elapsedLabel），阶段 1/2 研判中…")
+                        setLoading(true, "离线 OCR $elapsedLabel（$ageShort），阶段 1/2 研判中…")
 
                         val activePersona = repository.getActivePersona()
                         response = pipeline.execute(
@@ -956,8 +1112,12 @@ class AiReplyInputMethodService : InputMethodService() {
                         )
                     } else {
                         btnFallbackToVl.visibility = View.GONE
-                        tvContextBanner.text = "云端 VL：$prefix（${loaded.displayName}）"
-                        setLoading(true, "云端 Qwen3-VL 视觉解析中…")
+                        tvContextBanner.text = if (staleWarning != null) {
+                            "⚠️ $staleWarning"
+                        } else {
+                            "云端 VL · $ageShort · ${loaded.displayName}"
+                        }
+                        setLoading(true, "云端 Qwen3-VL 视觉解析中（$ageShort）…")
                         val base64 = withContext(Dispatchers.IO) {
                             ScreenshotReader.encodeBitmapToBase64Jpeg(loaded.bitmap)
                         }
@@ -978,7 +1138,11 @@ class AiReplyInputMethodService : InputMethodService() {
                                 setLoading(true, "研判已出，阶段 2/2 正在起草候选…")
                             }
                         )
-                        finalBannerText = "云端 VL：${loaded.displayName}"
+                        finalBannerText = if (staleWarning != null) {
+                            "⚠️ $staleWarning"
+                        } else {
+                            "云端 VL · $ageShort · ${loaded.displayName}"
+                        }
                     }
                 } finally {
                     loaded.bitmap.recycle()
@@ -988,7 +1152,15 @@ class AiReplyInputMethodService : InputMethodService() {
                 lastContextText = response.visionTranscript ?: ""
                 lastVisionTranscript = response.visionTranscript
                 renderResponse(response)
-                tvContextBanner.text = response.fallbackUsedNotice ?: finalBannerText
+                tvContextBanner.text = when {
+                    staleWarning != null -> "⚠️ $staleWarning"
+                    response.fallbackUsedNotice != null -> response.fallbackUsedNotice
+                    else -> finalBannerText
+                }
+                if (staleWarning != null && tvCautionBanner.visibility != View.VISIBLE) {
+                    tvCautionBanner.visibility = View.VISIBLE
+                    tvCautionBanner.text = "⚠️ $staleWarning"
+                }
                 panelScrollView.scrollTo(0, 0)
             } catch (_: CancellationException) {
                 // User stopped generation

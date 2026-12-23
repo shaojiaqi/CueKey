@@ -1,7 +1,5 @@
 package com.aireply.keyboard.media
 
-import kotlin.math.max
-
 /**
  * Pure JVM-testable metadata record representing a MediaStore image row.
  */
@@ -13,19 +11,33 @@ data class MediaImageRecord(
     val dateAddedSec: Long,
     val dateModifiedSec: Long,
     val sizeBytes: Long,
-    val isPending: Boolean = false
+    val isPending: Boolean = false,
+    val dateTakenMs: Long = 0L
 ) {
+    /**
+     * Unified millisecond timestamp resilient to Chinese ROM MediaStore quirks where
+     * DATE_TAKEN (ms), DATE_ADDED (sec), and DATE_MODIFIED (sec) can diverge.
+     */
+    val effectiveTimestampMs: Long
+        get() = maxOf(
+            dateTakenMs.coerceAtLeast(0L),
+            dateAddedSec.coerceAtLeast(0L) * 1000L,
+            dateModifiedSec.coerceAtLeast(0L) * 1000L
+        )
+
     val effectiveTimestampSec: Long
-        get() = max(dateAddedSec, dateModifiedSec)
+        get() = effectiveTimestampMs / 1000L
 
     val uniqueKey: String
-        get() = "$id|$displayName|$sizeBytes|$dateModifiedSec"
+        get() = "$id|$displayName|$sizeBytes|$effectiveTimestampMs"
 }
 
 /**
- * Pure JVM-testable selection & retry logic for finding the latest completed screenshot.
+ * Pure JVM-testable selection, age formatting, & retry logic for finding the latest completed screenshot.
  */
 object ScreenshotSelector {
+
+    const val STALE_SCREENSHOT_THRESHOLD_MS = 60_000L
 
     fun isScreenshotRecord(record: MediaImageRecord): Boolean {
         val haystack = "${record.relativePath} ${record.bucketName} ${record.displayName}".lowercase()
@@ -33,6 +45,8 @@ object ScreenshotSelector {
             haystack.contains("screen_shot") ||
             haystack.contains("screencapture") ||
             haystack.contains("screen_capture") ||
+            haystack.contains("screencap") ||
+            haystack.contains("screen_cap") ||
             haystack.contains("截屏") ||
             haystack.contains("截图")
     }
@@ -42,20 +56,52 @@ object ScreenshotSelector {
     }
 
     /**
-     * Selects the newest completed (non-pending, non-empty) screenshot.
+     * Selects the newest completed (non-pending, non-empty) screenshot using strict Kotlin-side sorting
+     * on unified millisecond timestamp max(DATE_TAKEN, DATE_ADDED*1000, DATE_MODIFIED*1000) and _ID DESC.
      * Falls back to the newest completed image if no screenshot folder/name matches.
      */
     fun selectLatestCompleted(records: List<MediaImageRecord>): MediaImageRecord? {
         val completed = records
             .filter { !it.isPending && it.sizeBytes > 0L }
             .sortedWith(
-                compareByDescending<MediaImageRecord> { it.effectiveTimestampSec }
+                compareByDescending<MediaImageRecord> { it.effectiveTimestampMs }
+                    .thenByDescending { it.dateTakenMs }
                     .thenByDescending { it.dateModifiedSec }
                     .thenByDescending { it.dateAddedSec }
                     .thenByDescending { it.id }
             )
         if (completed.isEmpty()) return null
         return completed.firstOrNull { isScreenshotRecord(it) } ?: completed.first()
+    }
+
+    fun ageSeconds(capturedAtMs: Long, nowMs: Long = System.currentTimeMillis()): Long {
+        if (capturedAtMs <= 0L) return 0L
+        return ((nowMs - capturedAtMs).coerceAtLeast(0L)) / 1000L
+    }
+
+    fun isStaleScreenshot(capturedAtMs: Long, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (capturedAtMs <= 0L) return false
+        return (nowMs - capturedAtMs) > STALE_SCREENSHOT_THRESHOLD_MS
+    }
+
+    fun formatScreenshotAgeShort(capturedAtMs: Long, nowMs: Long = System.currentTimeMillis()): String {
+        if (capturedAtMs <= 0L) return "刚截屏"
+        val sec = ageSeconds(capturedAtMs, nowMs)
+        return when {
+            sec < 60L -> "${sec.coerceAtLeast(1L)}秒前截图"
+            sec < 3600L -> "${sec / 60L}分钟前截图"
+            else -> "${sec / 3600L}小时前截图"
+        }
+    }
+
+    fun buildStaleScreenshotWarning(capturedAtMs: Long, nowMs: Long = System.currentTimeMillis()): String? {
+        if (!isStaleScreenshot(capturedAtMs, nowMs)) return null
+        val sec = ageSeconds(capturedAtMs, nowMs)
+        val agePhrase = when {
+            sec < 3600L -> "${(sec / 60L).coerceAtLeast(1L)} 分钟"
+            else -> "${(sec / 3600L).coerceAtLeast(1L)} 小时"
+        }
+        return "读到的是 $agePhrase 前的旧截图，请先截屏或检查相册全部允许权限"
     }
 
     /**

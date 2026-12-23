@@ -35,14 +35,21 @@ class DebugConfigReceiver : BroadcastReceiver() {
             current.enableJevTrackB
         }
 
+        val keyboardHeightPercent = if (intent.hasExtra("keyboard_height_percent")) {
+            intent.getIntExtra("keyboard_height_percent", current.keyboardHeightPercent)
+        } else {
+            current.keyboardHeightPercent
+        }
+
         val updated = current.copy(
             baseUrl = baseUrl?.takeIf { it.isNotEmpty() } ?: current.baseUrl,
             textModel = textModel?.takeIf { it.isNotEmpty() } ?: current.textModel,
             visionModel = visionModel?.takeIf { it.isNotEmpty() } ?: current.visionModel,
             enableJevTrackB = enableJev,
             jevBaseUrl = jevBaseUrl ?: current.jevBaseUrl,
-            jevModel = jevModel?.takeIf { it.isNotEmpty() } ?: current.jevModel
-        )
+            jevModel = jevModel?.takeIf { it.isNotEmpty() } ?: current.jevModel,
+            keyboardHeightPercent = keyboardHeightPercent
+        ).withNormalizedKeyboardHeight()
         repo.saveConfig(updated)
 
         if (!apiKey.isNullOrEmpty()) {

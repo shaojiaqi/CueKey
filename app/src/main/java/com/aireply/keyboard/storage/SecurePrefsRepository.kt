@@ -69,14 +69,31 @@ class SecurePrefsRepository(context: Context) {
     fun getConfig(): AiConfig {
         val raw = appPrefs.getString(KEY_AI_CONFIG, null) ?: return AiConfig()
         return try {
-            json.decodeFromString<AiConfig>(raw)
+            json.decodeFromString<AiConfig>(raw).withNormalizedKeyboardHeight()
         } catch (_: Exception) {
             AiConfig()
         }
     }
 
     fun saveConfig(config: AiConfig) {
-        appPrefs.edit().putString(KEY_AI_CONFIG, json.encodeToString(config)).apply()
+        val normalized = config.withNormalizedKeyboardHeight()
+        appPrefs.edit().putString(KEY_AI_CONFIG, json.encodeToString(normalized)).apply()
+    }
+
+    fun setKeyboardHeightPercent(percent: Int): AiConfig {
+        val updated = getConfig().copy(
+            keyboardHeightPercent = AiConfig.clampKeyboardHeightPercent(percent)
+        )
+        saveConfig(updated)
+        return updated
+    }
+
+    fun registerConfigChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        appPrefs.registerOnSharedPreferenceChangeListener(listener)
+    }
+
+    fun unregisterConfigChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        appPrefs.unregisterOnSharedPreferenceChangeListener(listener)
     }
 
     fun exportLocalBackupJson(): String {

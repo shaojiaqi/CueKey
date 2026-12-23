@@ -14,6 +14,7 @@ import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,6 +27,7 @@ import androidx.lifecycle.lifecycleScope
 import com.aireply.keyboard.BuildConfig
 import com.aireply.keyboard.R
 import com.aireply.keyboard.core.AiApiClient
+import com.aireply.keyboard.core.KeyboardHeightCalculator
 import com.aireply.keyboard.core.ScenarioPackCodec
 import com.aireply.keyboard.databinding.ActivityMainBinding
 import com.aireply.keyboard.media.MediaPermissionState
@@ -47,6 +49,7 @@ class MainActivity : AppCompatActivity() {
     private val apiClient = AiApiClient()
     private var selectedReplyLanguage: ReplyLanguage = ReplyLanguage.AUTO
     private var selectedScreenshotEngine: ScreenshotEngineMode = ScreenshotEngineMode.OFFLINE_OCR_FIRST
+    private var updatingHeightSeekBar = false
 
     private val mediaPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -181,6 +184,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshGuideStatus()
+        loadKeyboardHeightControls()
         loadModelForm()
         loadSelfProfileForm()
         renderPersonasList()
@@ -232,8 +236,69 @@ class MainActivity : AppCompatActivity() {
             binding.bottomNav.selectedItemId = R.id.nav_sandbox
             binding.etSandboxInput.requestFocus()
         }
+        setupKeyboardHeightControls()
         binding.btnExportFullBackup.setOnClickListener { showExportBackupDialog() }
         binding.btnRestoreFullBackup.setOnClickListener { showRestoreBackupDialog() }
+    }
+
+    private fun setupKeyboardHeightControls() {
+        binding.btnHeightCompact.setOnClickListener {
+            applyAndSaveKeyboardHeight(AiConfig.COMPACT_KEYBOARD_HEIGHT_PERCENT)
+        }
+        binding.btnHeightStandard.setOnClickListener {
+            applyAndSaveKeyboardHeight(AiConfig.DEFAULT_KEYBOARD_HEIGHT_PERCENT)
+        }
+        binding.btnHeightSpacious.setOnClickListener {
+            applyAndSaveKeyboardHeight(AiConfig.SPACIOUS_KEYBOARD_HEIGHT_PERCENT)
+        }
+        binding.seekBarKeyboardHeight.max =
+            AiConfig.MAX_KEYBOARD_HEIGHT_PERCENT - AiConfig.MIN_KEYBOARD_HEIGHT_PERCENT
+        binding.seekBarKeyboardHeight.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (updatingHeightSeekBar || !fromUser) return
+                val percent = AiConfig.MIN_KEYBOARD_HEIGHT_PERCENT + progress
+                applyAndSaveKeyboardHeight(percent)
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+        loadKeyboardHeightControls()
+    }
+
+    private fun loadKeyboardHeightControls() {
+        val percent = repository.getConfig().normalizedKeyboardHeightPercent()
+        renderKeyboardHeightUi(percent)
+    }
+
+    private fun applyAndSaveKeyboardHeight(percent: Int) {
+        val saved = repository.setKeyboardHeightPercent(percent).normalizedKeyboardHeightPercent()
+        renderKeyboardHeightUi(saved)
+    }
+
+    private fun renderKeyboardHeightUi(percent: Int) {
+        val clamped = AiConfig.clampKeyboardHeightPercent(percent)
+        val label = KeyboardHeightCalculator.presetLabel(clamped)
+        binding.tvKeyboardHeightValue.text = "$clamped% · $label"
+
+        updatingHeightSeekBar = true
+        binding.seekBarKeyboardHeight.progress = clamped - AiConfig.MIN_KEYBOARD_HEIGHT_PERCENT
+        updatingHeightSeekBar = false
+
+        val presets = listOf(
+            AiConfig.COMPACT_KEYBOARD_HEIGHT_PERCENT to binding.btnHeightCompact,
+            AiConfig.DEFAULT_KEYBOARD_HEIGHT_PERCENT to binding.btnHeightStandard,
+            AiConfig.SPACIOUS_KEYBOARD_HEIGHT_PERCENT to binding.btnHeightSpacious
+        )
+        for ((presetPercent, view) in presets) {
+            if (clamped == presetPercent) {
+                view.setBackgroundResource(R.drawable.bg_chip_selected)
+                view.setTextColor(ContextCompat.getColor(this, R.color.text_on_dark))
+            } else {
+                view.setBackgroundResource(R.drawable.bg_chip_default)
+                view.setTextColor(ContextCompat.getColor(this, R.color.text_primary))
+            }
+        }
     }
 
     private fun showExportBackupDialog() {
@@ -272,6 +337,7 @@ class MainActivity : AppCompatActivity() {
         repository.restoreLocalBackupJson(rawJson)
             .onSuccess { bundle ->
                 refreshGuideStatus()
+                loadKeyboardHeightControls()
                 loadModelForm()
                 loadSelfProfileForm()
                 renderPersonasList()
@@ -426,6 +492,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun saveModelForm(): Pair<AiConfig, String> {
+        val existingHeight = repository.getConfig().normalizedKeyboardHeightPercent()
         val config = AiConfig(
             baseUrl = binding.etBaseUrl.text.toString().trim()
                 .ifEmpty { AiConfig.DEFAULT_SILICONFLOW_BASE_URL },
@@ -439,7 +506,8 @@ class MainActivity : AppCompatActivity() {
             jevBaseUrl = binding.etJevBaseUrl.text.toString().trim(),
             jevModel = binding.etJevModel.text.toString().trim().ifEmpty { "systemone" },
             replyLanguage = selectedReplyLanguage,
-            screenshotEngineMode = selectedScreenshotEngine
+            screenshotEngineMode = selectedScreenshotEngine,
+            keyboardHeightPercent = existingHeight
         )
         repository.saveConfig(config)
 

@@ -351,12 +351,27 @@ data class AiConfig(
     val jevBaseUrl: String = "",
     val jevModel: String = "systemone",
     val replyLanguage: ReplyLanguage = ReplyLanguage.AUTO,
-    val screenshotEngineMode: ScreenshotEngineMode = ScreenshotEngineMode.OFFLINE_OCR_FIRST
+    val screenshotEngineMode: ScreenshotEngineMode = ScreenshotEngineMode.OFFLINE_OCR_FIRST,
+    val keyboardHeightPercent: Int = DEFAULT_KEYBOARD_HEIGHT_PERCENT
 ) {
+    fun normalizedKeyboardHeightPercent(): Int = clampKeyboardHeightPercent(keyboardHeightPercent)
+
+    fun withNormalizedKeyboardHeight(): AiConfig =
+        copy(keyboardHeightPercent = normalizedKeyboardHeightPercent())
+
     companion object {
         const val DEFAULT_SILICONFLOW_BASE_URL = "https://api.siliconflow.cn/v1"
         const val DEFAULT_TEXT_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash"
         const val DEFAULT_FALLBACK_TEXT_MODEL = "Qwen/Qwen3-30B-A3B-Instruct-2507"
         const val DEFAULT_VISION_MODEL = "Qwen/Qwen3-VL-30B-A3B-Instruct"
+
+        const val MIN_KEYBOARD_HEIGHT_PERCENT = 32
+        const val DEFAULT_KEYBOARD_HEIGHT_PERCENT = 46
+        const val MAX_KEYBOARD_HEIGHT_PERCENT = 62
+        const val COMPACT_KEYBOARD_HEIGHT_PERCENT = 38
+        const val SPACIOUS_KEYBOARD_HEIGHT_PERCENT = 56
+
+        fun clampKeyboardHeightPercent(percent: Int): Int =
+            percent.coerceIn(MIN_KEYBOARD_HEIGHT_PERCENT, MAX_KEYBOARD_HEIGHT_PERCENT)
     }
 }

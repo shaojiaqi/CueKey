@@ -82,6 +82,17 @@ object ChatScreenshotLayoutParser {
         "沙盒输入框", "在这里测试", "点击键盘里的候选", "先研判局势"
     )
 
+    // Distinctive UI strings belonging to our own IME panel (for auto-cropping if user forgot to hide keyboard)
+    private val ownKeyboardStrongSignatures = listOf(
+        "读剪贴板", "体检草稿", "换一批", "读输入框问", "读剪贴板问", "读截图问",
+        "+追加剪贴板", "用 VL 看图", "改用 VL 看画面", "先研判局势，再生成建议"
+    )
+
+    private val ownKeyboardToolbarTokens = setOf(
+        "回消息", "问 AI", "问AI", "读截图", "帮我写", "破冰", "清屏", "收起",
+        "切键盘", "语音改", "自然接话", "轻松幽默", "情绪承接", "温和推进", "留白拉扯", "礼貌收尾"
+    )
+
     private val headerIgnoreTokens = setOf(
         "<", "←", "‹", "«", "×", "x", "X", "...", "···", "•••", "⋮", "返回", "搜索", "微信",
         "AI 研判键盘", "AI研判键盘", "引导", "模型", "档案", "风格", "沙盒"
@@ -93,7 +104,8 @@ object ChatScreenshotLayoutParser {
     )
 
     private val groupCountSuffixRegex = Regex("\\s*[（(]\\s*\\d+\\s*[)）]\\s*$")
-    private val leadingUnreadBadgeRegex = Regex("^\\s*[（(]?\\d+[)）]?\\s+")
+    private val leadingUnreadBadgeRegex = Regex("^\\s*[（(\\[]?\\d+\\+?[)）\\]]?\\s+")
+    private val pureUnreadBadgeRegex = Regex("^[<←‹«\\s（(\\[]*\\d+\\+?[)）\\]\\s>]*$")
     private val leadingArrowRegex = Regex("^[<←‹«\\s]+")
     private val trailingMenuRegex = Regex("[…·•⋮\\s]+$")
     private val mockHeaderRegex = Regex("^(?:模拟对话|聊天记录|对话)\\s*[·:：\\-]\\s*(.+)$")
@@ -115,13 +127,17 @@ object ChatScreenshotLayoutParser {
             )
         }
 
-        // 1. Remove top status bar & bottom keyboard/input area
+        // 0. Detect if our own AI keyboard is visible in the screenshot and crop everything from its top bar down
+        val ownKeyboardCutoffY = detectOwnKeyboardTopY(cleaned)
+
+        // 1. Remove top status bar, our own keyboard area (if open), & bottom keyboard/input area
         val bodyAndHeader = cleaned.filter { line ->
             val inStatusBar = line.bottomRatio <= STATUS_BAR_MAX_Y || line.topRatio < 0.036f
+            val inOwnKeyboard = ownKeyboardCutoffY != null && line.topRatio >= ownKeyboardCutoffY - 0.006f
             val inBottomArea = line.topRatio >= BOTTOM_INPUT_MIN_Y
             val isBottomControl = line.topRatio >= 0.72f && isBottomChromeLine(line.text)
             val isAppChrome = isAppChromeLine(line.text)
-            !inStatusBar && !inBottomArea && !isBottomControl && !isAppChrome
+            !inStatusBar && !inOwnKeyboard && !inBottomArea && !isBottomControl && !isAppChrome
         }
 
         // 2. Extract contact name from header band (or sandbox mock chat header)
@@ -186,46 +202,81 @@ object ChatScreenshotLayoutParser {
             return HeaderExtraction(contactName = name, cutoffY = mockHeader.bottomRatio + 0.008f)
         }
 
-        // Standard chat app top bar: 0.045 <= y <= 0.135
-        val headerCandidates = lines.filter { line ->
+        // Standard chat app top bar: 0.040 <= y <= 0.135
+        val headerBandLines = lines.filter { line ->
             line.topRatio in 0.040f..HEADER_MAX_Y &&
-                line.bottomRatio <= 0.155f &&
-                !timestampRegex.matches(line.text) &&
-                line.text !in headerIgnoreTokens
+                line.bottomRatio <= 0.155f
         }
 
+        val headerCandidates = headerBandLines.filter { line ->
+            !timestampRegex.matches(line.text) &&
+                line.text !in headerIgnoreTokens &&
+                !isUnreadBadgeToken(line.text) &&
+                !isHeaderEdgeRegion(line)
+        }
+
+        var bestLine: OcrTextLine? = null
         var bestName: String? = null
         var bestScore = -1
-        var cutoffY = 0f
 
         for (line in headerCandidates) {
             val cleanedName = cleanContactName(line.text) ?: continue
             // Ignore obvious long sentences (chat messages that happen to sit high)
             if (cleanedName.length > 22 || cleanedName.contains("。") || cleanedName.contains("？")) continue
             var score = 10
-            if (line.centerXRatio in 0.22f..0.78f) score += 20 // centered or left-of-center title
+            if (line.centerXRatio in 0.22f..0.78f) {
+                score += 40 // strongly prefer centered title body over edge badges/icons
+                // Extra tie-breaker for horizontally centered WeChat-style title
+                val centerProximity = ((0.30f - abs(line.centerXRatio - 0.50f)).coerceAtLeast(0f) * 40f).toInt()
+                score += centerProximity
+            }
             if (line.topRatio in 0.050f..0.115f) score += 15
             if (cleanedName.length in 1..12) score += 10
             if (score > bestScore) {
                 bestScore = score
                 bestName = cleanedName
-                cutoffY = max(cutoffY, line.bottomRatio + 0.008f)
+                bestLine = line
             }
+        }
+
+        val cutoffY = if (bestLine != null) {
+            val sameRowBottom = headerBandLines
+                .filter { abs(it.topRatio - bestLine.topRatio) <= 0.03f }
+                .maxOfOrNull { it.bottomRatio } ?: bestLine.bottomRatio
+            max(bestLine.bottomRatio, sameRowBottom) + 0.008f
+        } else {
+            0f
         }
 
         return HeaderExtraction(contactName = bestName, cutoffY = cutoffY)
     }
 
+    private fun isUnreadBadgeToken(raw: String): Boolean {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return true
+        return pureUnreadBadgeRegex.matches(trimmed)
+    }
+
+    private fun isHeaderEdgeRegion(line: OcrTextLine): Boolean {
+        // Strictly exclude left/right edge icon & unread-badge zones (e.g. "<", "268", "99+", "...")
+        if (line.rightRatio <= 0.20f) return true
+        if (line.leftRatio >= 0.80f) return true
+        if (line.centerXRatio < 0.18f || line.centerXRatio > 0.82f) return true
+        return false
+    }
+
     private fun cleanContactName(raw: String): String? {
         var name = raw.trim()
+        if (isUnreadBadgeToken(name)) return null
         name = leadingArrowRegex.replace(name, "")
         name = trailingMenuRegex.replace(name, "")
         name = groupCountSuffixRegex.replace(name, "")
         name = leadingUnreadBadgeRegex.replace(name, "")
         name = name.trim()
         if (name.isEmpty() || name in headerIgnoreTokens) return null
-        // Pure digits/symbols are not a contact name (e.g. unread badge "99+" or time)
-        if (name.matches(Regex("^[0-9+:：\\-/.%]+$"))) return null
+        if (isUnreadBadgeToken(name)) return null
+        // Pure digits/symbols are not a contact name (e.g. unread badge "99+", "268", or time)
+        if (name.matches(Regex("^[0-9+:：\\-/.%()（）\\[\\]]+$"))) return null
         return name
     }
 
@@ -238,6 +289,40 @@ object ChatScreenshotLayoutParser {
             return isCentered || isCompactStandaloneTime
         }
         return false
+    }
+
+    private fun detectOwnKeyboardTopY(lines: List<OcrTextLine>): Float? {
+        // Keyboard can occupy at most 62% of screen height (top >= ~0.35), so scan from y >= 0.30
+        val lowerLines = lines.filter { it.topRatio >= 0.30f }
+        if (lowerLines.isEmpty()) return null
+
+        val strongHits = lowerLines.filter { line ->
+            val t = line.text.trim()
+            ownKeyboardStrongSignatures.any { sig -> t.contains(sig) } ||
+                (t == "回消息" && line.widthRatio <= 0.25f) ||
+                (t.startsWith("回消息") && t.contains("问") && t.length <= 12)
+        }
+
+        val toolbarHits = lowerLines.filter { line ->
+            val t = line.text.trim()
+            t in ownKeyboardToolbarTokens ||
+                t.startsWith("已自动识别对象：") ||
+                t.startsWith("识别到对象：") ||
+                t.startsWith("云端 VL：")
+        }
+
+        val anchorY = when {
+            strongHits.isNotEmpty() -> strongHits.minOf { it.topRatio }
+            toolbarHits.size >= 2 -> toolbarHits.minOf { it.topRatio }
+            else -> return null
+        }
+
+        // If the anchor was Row 2 / bottom bar (e.g. "读剪贴板" or "换一批"), expand slightly up to include Row 1 ("回消息" / "清屏" / "收起")
+        val row1Above = toolbarHits
+            .filter { it.topRatio in (anchorY - 0.16f)..anchorY }
+            .minOfOrNull { it.topRatio }
+
+        return if (row1Above != null) minOf(anchorY, row1Above) else anchorY
     }
 
     private fun isBottomChromeLine(text: String): Boolean {

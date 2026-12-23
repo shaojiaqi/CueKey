@@ -131,4 +131,78 @@ class ChatScreenshotLayoutParserAndMatcherTest {
         assertEquals("陈默", unknown.detectedName)
         assertNull(unknown.matchedPersona)
     }
+
+    @Test
+    fun parseWeChatTitleBar_excludesUnreadBadge268AndExtractsCenteredContactName() {
+        // Real WeChat top bar layout: "<  268   |   郑龙   |  ..."
+        val lines = listOf(
+            OcrTextLine("06:10", 0.05f, 0.01f, 0.16f, 0.032f),
+            OcrTextLine("<", 0.03f, 0.064f, 0.065f, 0.094f),
+            OcrTextLine("268", 0.08f, 0.064f, 0.165f, 0.096f),
+            OcrTextLine("郑龙", 0.43f, 0.064f, 0.57f, 0.096f),
+            OcrTextLine("...", 0.90f, 0.064f, 0.96f, 0.094f),
+            OcrTextLine("昨天 22:15", 0.40f, 0.15f, 0.60f, 0.172f),
+            OcrTextLine("兄弟周末打球去不去呀，老地方见", 0.16f, 0.22f, 0.76f, 0.252f, PixelToneHint.OTHER_TINT),
+            OcrTextLine("周六下午可以，你几点过去", 0.30f, 0.31f, 0.84f, 0.342f, PixelToneHint.SELF_TINT)
+        )
+
+        val parsed = ChatScreenshotLayoutParser.parse(lines)
+        assertEquals("郑龙", parsed.detectedContactName)
+        assertEquals(2, parsed.messages.size)
+        assertEquals(MessageSpeaker.OTHER, parsed.messages[0].speaker)
+        assertEquals("兄弟周末打球去不去呀，老地方见", parsed.messages[0].text)
+        assertEquals(MessageSpeaker.SELF, parsed.messages[1].speaker)
+        assertFalse(parsed.formattedTranscript.contains("268"))
+    }
+
+    @Test
+    fun parseWeChatTitleBar_ignores99PlusAndEdgeArtifactsAndStripsMergedBadge() {
+        val separateBadgeLines = listOf(
+            OcrTextLine("99+", 0.07f, 0.065f, 0.17f, 0.095f),
+            OcrTextLine("O", 0.89f, 0.065f, 0.96f, 0.095f),
+            OcrTextLine("郑龙", 0.42f, 0.065f, 0.58f, 0.096f),
+            OcrTextLine("下周项目进度咱们周一对一下细节", 0.16f, 0.24f, 0.78f, 0.272f, PixelToneHint.OTHER_TINT)
+        )
+        val parsedSeparate = ChatScreenshotLayoutParser.parse(separateBadgeLines)
+        assertEquals("郑龙", parsedSeparate.detectedContactName)
+
+        // Merged OCR line case: "99+ 郑龙"
+        val mergedBadgeLines = listOf(
+            OcrTextLine("99+ 郑龙", 0.18f, 0.065f, 0.58f, 0.096f),
+            OcrTextLine("下周项目进度咱们周一对一下细节", 0.16f, 0.24f, 0.78f, 0.272f, PixelToneHint.OTHER_TINT)
+        )
+        val parsedMerged = ChatScreenshotLayoutParser.parse(mergedBadgeLines)
+        assertEquals("郑龙", parsedMerged.detectedContactName)
+    }
+
+    @Test
+    fun parseScreenshotWithOpenOwnKeyboard_autoCropsKeyboardAreaWithoutMixingIntoChat() {
+        val lines = listOf(
+            // Real chat top bar & messages in upper half
+            OcrTextLine("<", 0.03f, 0.064f, 0.065f, 0.094f),
+            OcrTextLine("268", 0.08f, 0.064f, 0.16f, 0.095f),
+            OcrTextLine("郑龙", 0.43f, 0.064f, 0.57f, 0.096f),
+            OcrTextLine("今晚一起吃饭吗，我顺路过来", 0.16f, 0.20f, 0.75f, 0.232f, PixelToneHint.OTHER_TINT),
+            OcrTextLine("可以呀，你大概几点到", 0.36f, 0.29f, 0.84f, 0.322f, PixelToneHint.SELF_TINT),
+            // User forgot to hide AI Reply Keyboard: keyboard occupies y >= 0.54
+            OcrTextLine("回消息", 0.03f, 0.545f, 0.14f, 0.568f),
+            OcrTextLine("问 AI", 0.15f, 0.545f, 0.24f, 0.568f),
+            OcrTextLine("清屏", 0.80f, 0.545f, 0.88f, 0.568f),
+            OcrTextLine("收起", 0.90f, 0.545f, 0.97f, 0.568f),
+            OcrTextLine("读剪贴板", 0.03f, 0.61f, 0.22f, 0.635f),
+            OcrTextLine("体检草稿", 0.44f, 0.61f, 0.62f, 0.635f),
+            OcrTextLine("潜台词：随口邀约想确认时间", 0.06f, 0.72f, 0.78f, 0.75f),
+            OcrTextLine("换一批", 0.04f, 0.86f, 0.20f, 0.885f)
+        )
+
+        val parsed = ChatScreenshotLayoutParser.parse(lines)
+        assertEquals("郑龙", parsed.detectedContactName)
+        assertEquals(2, parsed.messages.size)
+        assertEquals("今晚一起吃饭吗，我顺路过来", parsed.messages[0].text)
+        assertEquals("可以呀，你大概几点到", parsed.messages[1].text)
+        assertFalse(parsed.formattedTranscript.contains("读剪贴板"))
+        assertFalse(parsed.formattedTranscript.contains("体检草稿"))
+        assertFalse(parsed.formattedTranscript.contains("潜台词"))
+        assertFalse(parsed.formattedTranscript.contains("换一批"))
+    }
 }
