@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark DayNight semantic fallbacks -->
+    <color name="bg_app">#111418</color>
+    <color name="bg_ime">#161A20</color>
+    <color name="surface_card">#1E242D</color>
+    <color name="surface_subtle">#262D38</color>
+    <color name="border_subtle">#323B48</color>
+
+    <color name="accent_primary">#8AB8E6</color>
+    <color name="accent_primary_dark">#B6D5F4</color>
+    <color name="accent_soft">#22354A</color>
+
+    <color name="text_primary">#E8EDF5</color>
+    <color name="text_secondary">#B0BAC9</color>
+    <color name="text_muted">#8792A3</color>
+    <color name="text_on_dark">#0F1722</color>
+
+    <color name="chip_selected_bg">#8AB8E6</color>
+    <color name="chip_rec_bg">#22354A</color>
+    <color name="chip_rec_stroke">#6D9BC9</color>
+
+    <!-- Warm Paper dark palette -->
+    <color name="warm_bg">#171411</color>
+    <color name="warm_surface">#221E1A</color>
+    <color name="warm_surface_container">#2B2620</color>
+    <color name="warm_primary">#D7B99D</color>
+    <color name="warm_primary_container">#463427</color>
+    <color name="warm_on_primary_container">#F4E6D8</color>
+    <color name="warm_outline">#3F372F</color>
+
+    <!-- Semantic Risk & Status badges (Dark — gentle contrast, never glaring) -->
+    <color name="risk_low_bg">#16332B</color>
+    <color name="risk_low_text">#6EE0B8</color>
+    <color name="risk_mid_bg">#3A2C14</color>
+    <color name="risk_mid_text">#F6C667</color>
+    <color name="risk_high_bg">#3D1B1E</color>
+    <color name="risk_high_text">#FCA5A5</color>
+
+    <color name="status_ok">#6EE0B8</color>
+    <color name="status_warn">#F6C667</color>
+    <color name="status_err">#FCA5A5</color>
+</resources>

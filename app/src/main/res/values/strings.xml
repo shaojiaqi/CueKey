@@ -1,8 +1,120 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">CueKey 分寸键盘</string>
+    <string name="app_title">CueKey · 分寸键盘</string>
+    <string name="app_subtitle">先研判局势，后生成建议 · 端侧离线 OCR · BYOK 隐私可控</string>
     <string name="ime_name">CueKey 分寸键盘</string>
     <string name="ime_subtype_zh">中文 · CueKey 分寸键盘</string>
     <string name="accessibility_capture_label">CueKey 分寸键盘 · 一键内存截屏</string>
     <string name="accessibility_capture_description">仅在你主动点击键盘「一键截屏」瞬间调用系统原生内存截屏（不读取任何应用界面控件树、不写入相册、不自动点击或发送消息）。</string>
+
+    <!-- 4-Tab Bottom Navigation -->
+    <string name="nav_home">首页</string>
+    <string name="nav_profiles">档案与场景</string>
+    <string name="nav_models">模型与语音</string>
+    <string name="nav_appearance">外观与系统</string>
+
+    <!-- Home Tab -->
+    <string name="home_status_title">就绪状态</string>
+    <string name="home_quick_setup_title">快速上手</string>
+    <string name="home_btn_enable_ime">1. 去系统设置启用「CueKey 分寸键盘」</string>
+    <string name="home_btn_switch_ime">2. 切换当前输入法</string>
+    <string name="home_btn_media_perm">3. 授予相册权限（读取最新截图）</string>
+    <string name="home_btn_mic_perm">4. 授予麦克风权限（按住说话 / 语音润色）</string>
+    <string name="home_btn_accessibility">5. 开启「一键截屏」无障碍服务（可选）</string>
+    <string name="home_accessibility_note">隐私说明：仅用于点击「一键截屏」瞬间内存截屏，不读取界面控件树、不写入相册、绝不自动点击或发送。</string>
+    <string name="home_sandbox_title">即时体验沙盒</string>
+    <string name="home_sandbox_hint">点击下方输入框直接唤起 CueKey 分寸键盘体验（点击候选仅填入，绝不自动发送）</string>
+    <string name="home_btn_copy_sample">复制示例消息</string>
+    <string name="home_btn_fill_draft">填入直白草稿</string>
+
+    <!-- Profiles & ScenarioPacks Tab -->
+    <string name="subtab_self_profile">我的档案</string>
+    <string name="subtab_target_personas">对象档案</string>
+    <string name="subtab_scenario_packs">场景能力包</string>
+
+    <!-- Appearance & System Tab -->
+    <string name="appearance_theme_title">昼夜模式</string>
+    <string name="theme_system">跟随系统</string>
+    <string name="theme_light">浅色</string>
+    <string name="theme_dark">深色</string>
+    <string name="appearance_palette_title">主题配色</string>
+    <string name="palette_dynamic">Material You 动态取色</string>
+    <string name="palette_slate">石墨青灰</string>
+    <string name="palette_warm">暖纸米灰</string>
+    <string name="appearance_language_title">界面语言（母语）</string>
+    <string name="lang_zh_cn">简体中文</string>
+    <string name="lang_zh_hk">廣東話（香港）</string>
+    <string name="lang_en">English</string>
+    <string name="appearance_height_title">键盘高度设置（实时生效）</string>
+    <string name="appearance_height_desc" formatted="false">按屏幕高度比例动态调节面板高度（32%–62%），底部语音与微编辑栏始终固定可见。</string>
+    <string name="height_compact">紧凑 38%</string>
+    <string name="height_standard">标准 46%</string>
+    <string name="height_spacious">舒展 56%</string>
+    <string name="backup_section_title">本地数据备份与恢复（默认剥离全部 API Key）</string>
+    <string name="backup_btn_export">导出本地备份</string>
+    <string name="backup_btn_restore">恢复本地备份</string>
+
+    <!-- IME Top Bar & Modes -->
+    <string name="ime_mode_reply">回消息</string>
+    <string name="ime_mode_ask">问AI</string>
+    <string name="ime_btn_clear">清屏</string>
+    <string name="ime_btn_hide">收起</string>
+    <string name="ime_btn_new_chat">新对话</string>
+    <string name="ime_target_lang_auto">自动</string>
+    <string name="ime_target_lang_zh">中</string>
+    <string name="ime_target_lang_hk">粤</string>
+    <string name="ime_target_lang_en">EN</string>
+
+    <!-- IME Idle 2x2 Cards -->
+    <string name="ime_idle_screenshot_title">读截图</string>
+    <string name="ime_idle_onetap_title">一键截屏</string>
+    <string name="ime_idle_screenshot_sub">离线 OCR 认人研判</string>
+    <string name="ime_idle_clipboard_title">读剪贴板</string>
+    <string name="ime_idle_clipboard_sub">分析刚复制的消息</string>
+    <string name="ime_idle_draft_title">体检草稿</string>
+    <string name="ime_idle_draft_sub">查雷区 / 关键词扩写</string>
+    <string name="ime_idle_icebreaker_title">破冰续聊</string>
+    <string name="ime_idle_icebreaker_sub">低压力自然开场白</string>
+
+    <!-- IME Result & Co-Edit -->
+    <string name="ime_btn_tune">微调</string>
+    <string name="ime_btn_rewrite">提要求改</string>
+    <string name="ime_tap_to_commit">点此上屏</string>
+    <string name="ime_btn_refresh">换一批</string>
+    <string name="ime_btn_reanswer">重答上问</string>
+    <string name="ime_btn_use_vl">用 VL 看图</string>
+    <string name="ime_btn_vl_fallback">改用 VL 看画面</string>
+    <string name="ime_btn_quick_add_persona">+建档</string>
+    <string name="ime_btn_stop">停止</string>
+    <string name="ime_btn_back_idle">返回</string>
+    <string name="ime_gist_prefix">原意：</string>
+    <string name="ime_subtext_prefix">潜台词：</string>
+    <string name="ime_risk_reason_prefix">雷区：</string>
+    <string name="ime_fact_title">发现对象新信息（勾选确认后写入档案）</string>
+    <string name="ime_btn_confirm_facts">确认写入</string>
+    <string name="ime_btn_ignore">忽略</string>
+
+    <!-- IME Voice & Bottom Bar -->
+    <string name="ime_voice_direct">直出</string>
+    <string name="ime_voice_polish">润色</string>
+    <string name="ime_hold_to_talk_direct">按住说话 · 直出文字</string>
+    <string name="ime_hold_to_talk_polish">按住说母语 · 润色成目标语</string>
+    <string name="ime_hold_release_cancel">松手取消录音</string>
+    <string name="ime_btn_undo">撤销</string>
+    <string name="ime_btn_clear_input">清空</string>
+    <string name="ime_btn_switch_kb">切键盘</string>
+    <string name="ime_btn_settings">设置</string>
+    <string name="ime_picker_title">切换场景包与对象档案</string>
+    <string name="ime_picker_done">完成</string>
+
+    <!-- Ask AI Controls -->
+    <string name="ime_ask_from_input">读输入框问</string>
+    <string name="ime_ask_voice">语音问</string>
+    <string name="ime_ask_clipboard">剪贴板问</string>
+    <string name="ime_ask_screenshot">读截图问</string>
+    <string name="ime_ask_onetap_screenshot">一键截屏问</string>
+    <string name="ime_ask_append">追加填入</string>
+    <string name="ime_ask_replace">替换输入框</string>
+    <string name="ime_ask_copy">复制</string>
 </resources>

@@ -53,10 +53,37 @@ enum class PacingAdvice(val label: String) {
 }
 
 @Serializable
-enum class ReplyLanguage(val label: String, val promptInstruction: String) {
-    AUTO("自动跟随", "跟随对方最新消息所使用的语言回复（对方用中文就回中文，对方用英文就回自然英文）。"),
-    ZH("中文", "统一使用自然、地道、口语化的简体中文回复。"),
-    EN("英文", "Respond in concise, natural, idiomatic everyday English without stiff textbook phrasing.")
+enum class ReplyLanguage(val label: String, val shortBadge: String, val promptInstruction: String) {
+    AUTO("自动跟随", "自动", "跟随对方最新消息所使用的语言回复（对方用普通话就回简体中文，对方用粤语就回地道港式粤语，对方用英文就回自然英文）。"),
+    ZH("简体中文", "中", "统一使用自然、地道、口语化的简体中文回复。"),
+    ZH_HK("港式粤语", "粤", "統一使用自然地道嘅香港廣東話口語回覆（用『係/唔係/冇/嘅/咗/啲/啦/喎』等自然港式口語，絕對唔好用書面語硬譯）。"),
+    EN("English", "EN", "Respond in concise, natural, idiomatic everyday English without stiff textbook phrasing.");
+
+    fun next(): ReplyLanguage {
+        val all = entries
+        return all[(ordinal + 1) % all.size]
+    }
+}
+
+@Serializable
+enum class ThemeMode {
+    SYSTEM,
+    LIGHT,
+    DARK
+}
+
+@Serializable
+enum class ColorPalette {
+    DYNAMIC,
+    SLATE_BLUE,
+    WARM_PAPER
+}
+
+@Serializable
+enum class AppLanguage(val languageTag: String) {
+    ZH_CN("zh-CN"),
+    ZH_HK("zh-HK"),
+    EN("en")
 }
 
 @Serializable
@@ -161,7 +188,9 @@ data class JudgeResult(
     val fromCache: Boolean = false,
     val riskLabel: String = "翻车风险",
     val cautionBanner: String? = null,
-    val extractedFacts: List<String> = emptyList()
+    val extractedFacts: List<String> = emptyList(),
+    val detectedOtherLanguage: String = "",
+    val originalGistInUiLang: String = ""
 ) {
     val intentCategory: IntentCategory
         get() = IntentCategory.fromLabel(intent)
@@ -186,7 +215,8 @@ data class ReplyCandidate(
     val text: String,
     val fitScore: Int = 85,
     val angle: String = "",
-    val segments: List<String> = emptyList()
+    val segments: List<String> = emptyList(),
+    val backTranslation: String = ""
 )
 
 /**
@@ -354,7 +384,10 @@ data class AiConfig(
     val jevModel: String = "systemone",
     val replyLanguage: ReplyLanguage = ReplyLanguage.AUTO,
     val screenshotEngineMode: ScreenshotEngineMode = ScreenshotEngineMode.OFFLINE_OCR_FIRST,
-    val keyboardHeightPercent: Int = DEFAULT_KEYBOARD_HEIGHT_PERCENT
+    val keyboardHeightPercent: Int = DEFAULT_KEYBOARD_HEIGHT_PERCENT,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val colorPalette: ColorPalette = ColorPalette.DYNAMIC,
+    val appLanguage: AppLanguage = AppLanguage.ZH_CN
 ) {
     fun normalizedKeyboardHeightPercent(): Int = clampKeyboardHeightPercent(keyboardHeightPercent)
 

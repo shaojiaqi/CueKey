@@ -40,6 +40,18 @@ class DebugConfigReceiver : BroadcastReceiver() {
         } else {
             current.keyboardHeightPercent
         }
+        val themeMode = intent.getStringExtra("theme_mode")?.let { raw ->
+            runCatching { com.cuekey.keyboard.model.ThemeMode.valueOf(raw.uppercase()) }.getOrNull()
+        } ?: current.themeMode
+        val colorPalette = intent.getStringExtra("color_palette")?.let { raw ->
+            runCatching { com.cuekey.keyboard.model.ColorPalette.valueOf(raw.uppercase()) }.getOrNull()
+        } ?: current.colorPalette
+        val appLanguage = intent.getStringExtra("app_language")?.let { raw ->
+            runCatching { com.cuekey.keyboard.model.AppLanguage.valueOf(raw.uppercase()) }.getOrNull()
+        } ?: current.appLanguage
+        val replyLanguage = intent.getStringExtra("reply_language")?.let { raw ->
+            runCatching { com.cuekey.keyboard.model.ReplyLanguage.valueOf(raw.uppercase()) }.getOrNull()
+        } ?: current.replyLanguage
 
         val updated = current.copy(
             baseUrl = baseUrl?.takeIf { it.isNotEmpty() } ?: current.baseUrl,
@@ -48,7 +60,11 @@ class DebugConfigReceiver : BroadcastReceiver() {
             enableJevTrackB = enableJev,
             jevBaseUrl = jevBaseUrl ?: current.jevBaseUrl,
             jevModel = jevModel?.takeIf { it.isNotEmpty() } ?: current.jevModel,
-            keyboardHeightPercent = keyboardHeightPercent
+            keyboardHeightPercent = keyboardHeightPercent,
+            themeMode = themeMode,
+            colorPalette = colorPalette,
+            appLanguage = appLanguage,
+            replyLanguage = replyLanguage
         ).withNormalizedKeyboardHeight()
         repo.saveConfig(updated)
 

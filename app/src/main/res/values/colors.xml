@@ -1,32 +1,43 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg_app">#F6F8FB</color>
-    <color name="bg_ime">#F1F4F9</color>
+    <!-- Light DayNight semantic fallbacks -->
+    <color name="bg_app">#F5F7FA</color>
+    <color name="bg_ime">#EFF2F7</color>
     <color name="surface_card">#FFFFFF</color>
-    <color name="surface_subtle">#EEF2F7</color>
-    <color name="border_subtle">#E2E8F0</color>
+    <color name="surface_subtle">#E9EEF5</color>
+    <color name="border_subtle">#D8E0EC</color>
 
-    <color name="accent_primary">#2563EB</color>
-    <color name="accent_primary_dark">#1D4ED8</color>
-    <color name="accent_soft">#EBF2FF</color>
+    <color name="accent_primary">#335C81</color>
+    <color name="accent_primary_dark">#234563</color>
+    <color name="accent_soft">#DCE9F6</color>
 
-    <color name="text_primary">#0F172A</color>
-    <color name="text_secondary">#475569</color>
-    <color name="text_muted">#94A3B8</color>
+    <color name="text_primary">#111827</color>
+    <color name="text_secondary">#4B5563</color>
+    <color name="text_muted">#7B8794</color>
     <color name="text_on_dark">#FFFFFF</color>
 
-    <color name="chip_selected_bg">#1E293B</color>
-    <color name="chip_rec_bg">#E6EEFF</color>
-    <color name="chip_rec_stroke">#3B82F6</color>
+    <color name="chip_selected_bg">#234563</color>
+    <color name="chip_rec_bg">#DCE9F6</color>
+    <color name="chip_rec_stroke">#335C81</color>
 
-    <color name="risk_low_bg">#E6F7F4</color>
-    <color name="risk_low_text">#0F766E</color>
-    <color name="risk_mid_bg">#FEF3C7</color>
-    <color name="risk_mid_text">#B45309</color>
-    <color name="risk_high_bg">#FEE2E2</color>
-    <color name="risk_high_text">#B91C1C</color>
+    <!-- Warm Paper light palette -->
+    <color name="warm_bg">#F7F4EE</color>
+    <color name="warm_surface">#FFFDF9</color>
+    <color name="warm_surface_container">#EFEAE0</color>
+    <color name="warm_primary">#6B4F3B</color>
+    <color name="warm_primary_container">#EDE0D4</color>
+    <color name="warm_on_primary_container">#3B2618</color>
+    <color name="warm_outline">#DCD3C6</color>
 
-    <color name="status_ok">#15803D</color>
-    <color name="status_warn">#B45309</color>
-    <color name="status_err">#B91C1C</color>
+    <!-- Semantic Risk & Status badges (Light) -->
+    <color name="risk_low_bg">#E3F5EE</color>
+    <color name="risk_low_text">#0F6E56</color>
+    <color name="risk_mid_bg">#FEF2D6</color>
+    <color name="risk_mid_text">#A15C07</color>
+    <color name="risk_high_bg">#FCE4E4</color>
+    <color name="risk_high_text">#B42318</color>
+
+    <color name="status_ok">#157F3D</color>
+    <color name="status_warn">#A15C07</color>
+    <color name="status_err">#B42318</color>
 </resources>

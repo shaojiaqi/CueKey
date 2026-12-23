@@ -1,11 +1,39 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.AiReplyKeyboard" parent="Theme.Material3.Light.NoActionBar">
+    <!-- Base CueKey Material 3 DayNight Theme (Slate Blue fallback when DynamicColors is off/unavailable) -->
+    <style name="Theme.AiReplyKeyboard" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">@color/accent_primary</item>
         <item name="colorOnPrimary">@color/text_on_dark</item>
-        <item name="colorSurface">@color/surface_card</item>
+        <item name="colorPrimaryContainer">@color/accent_soft</item>
+        <item name="colorOnPrimaryContainer">@color/accent_primary_dark</item>
+        <item name="colorSurface">@color/bg_app</item>
+        <item name="colorSurfaceContainerLowest">@color/surface_card</item>
+        <item name="colorSurfaceContainerLow">@color/bg_ime</item>
+        <item name="colorSurfaceContainer">@color/surface_card</item>
+        <item name="colorSurfaceContainerHigh">@color/surface_subtle</item>
+        <item name="colorOnSurface">@color/text_primary</item>
+        <item name="colorOnSurfaceVariant">@color/text_secondary</item>
+        <item name="colorOutlineVariant">@color/border_subtle</item>
         <item name="android:colorBackground">@color/bg_app</item>
-        <item name="android:statusBarColor">@color/bg_app</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">true</item>
+    </style>
+
+    <!-- Slate Blue explicit palette -->
+    <style name="Theme.CueKey.SlateBlue" parent="Theme.AiReplyKeyboard" />
+
+    <!-- Warm Paper editorial palette -->
+    <style name="Theme.CueKey.WarmPaper" parent="Theme.AiReplyKeyboard">
+        <item name="colorPrimary">@color/warm_primary</item>
+        <item name="colorOnPrimary">@color/text_on_dark</item>
+        <item name="colorPrimaryContainer">@color/warm_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/warm_on_primary_container</item>
+        <item name="colorSurface">@color/warm_bg</item>
+        <item name="colorSurfaceContainerLowest">@color/warm_surface</item>
+        <item name="colorSurfaceContainerLow">@color/warm_bg</item>
+        <item name="colorSurfaceContainer">@color/warm_surface</item>
+        <item name="colorSurfaceContainerHigh">@color/warm_surface_container</item>
+        <item name="colorOutlineVariant">@color/warm_outline</item>
+        <item name="android:colorBackground">@color/warm_bg</item>
     </style>
 </resources>

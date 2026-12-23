@@ -29,6 +29,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.cuekey.keyboard.R
+import com.cuekey.keyboard.capture.CachedFrame
 import com.cuekey.keyboard.capture.InMemoryScreenshotCache
 import com.cuekey.keyboard.capture.ScreenCaptureAccessibilityService
 import com.cuekey.keyboard.capture.ScreenshotCaptureRoute
@@ -54,9 +55,11 @@ import com.cuekey.keyboard.model.PersonaProfile
 import com.cuekey.keyboard.model.PipelineResponse
 import com.cuekey.keyboard.model.QuickRefineAction
 import com.cuekey.keyboard.model.ReplyCandidate
+import com.cuekey.keyboard.model.ReplyLanguage
 import com.cuekey.keyboard.model.ScreenshotEngineMode
 import com.cuekey.keyboard.storage.SecurePrefsRepository
 import com.cuekey.keyboard.ui.MainActivity
+import com.cuekey.keyboard.ui.ThemeAndLocaleHelper
 import com.cuekey.keyboard.voice.PcmWavVoiceRecorder
 import com.cuekey.keyboard.voice.VoiceRecordingResult
 import kotlinx.coroutines.CancellationException
@@ -70,15 +73,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Dual-mode ScenarioPack AI Keyboard (InputMethodService):
- * - Mode A ("回消息"): Judge-First ScenarioPack pipeline (including ai_prompt Prompt Helper + quick follow-ups).
- * - Mode B ("问 AI"): In-keyboard multi-turn Anywhere AI Chat (input box / voice / clipboard / screenshot)
- *   with Append, Replace, and Copy actions — never sends answers to the chat partner.
+ * CueKey V2.0 State-Machine AI Keyboard (InputMethodService):
+ * - Material 3 DayNight + DynamicColors + Trilingual (ZH_CN / ZH_HK / EN) live theming.
+ * - 3-Layer State Machine: Minimal Top Bar -> Idle (2x2 cards) / Result (Judge + Candidates + on-demand Co-Edit) / AskAI -> Always-reachable Voice (Direct / Polish) + Micro-Edit Bar.
+ * - Never auto-sends; clicking any candidate strictly commits ONLY target-language `candidate.text` (never `backTranslation`).
  */
 class AiReplyInputMethodService : InputMethodService() {
 
     private enum class KeyboardMode { REPLY, ASK_AI }
-    private enum class VoiceTarget { DIRECT_DICTATION, REFINE_REPLY, ASK_AI }
+    private enum class ReplyPanelState { IDLE, RESULT }
+    private enum class VoiceInputMode { DIRECT, POLISH }
+    private enum class VoiceTarget { DIRECT_DICTATION, POLISH_VOICE, REFINE_REPLY, ASK_AI }
 
     private lateinit var repository: SecurePrefsRepository
     private val apiClient = AiApiClient()
@@ -88,7 +93,12 @@ class AiReplyInputMethodService : InputMethodService() {
     private val crossTalkGuard = CrossTalkSessionGuard()
     private val askAiSession = AskAiSession(maxHistoryMessages = 10)
     private val configPrefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-        rootView?.post { applyKeyboardHeight() }
+        rootView?.post {
+            if (!rebuildInputViewIfThemeChanged()) {
+                applyKeyboardHeight()
+                refreshHeaderAndChips()
+            }
+        }
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -97,14 +107,21 @@ class AiReplyInputMethodService : InputMethodService() {
     private var voiceTranscribeJob: Job? = null
     private val voiceRecorder = PcmWavVoiceRecorder()
     private var speechRecognizer: SpeechRecognizer? = null
+
+    private var themedContext: Context = this
+    private var appliedThemeSignature: String = ""
+
     private var isListeningVoice = false
     private var isRecordingCloudVoice = false
     private var holdToTalkActive = false
     private var holdToTalkCancelling = false
     private var holdToTalkDownY = 0f
     private var pendingVoiceRefineBase = ""
-    private var voiceTarget = VoiceTarget.REFINE_REPLY
+    private var voiceTarget = VoiceTarget.DIRECT_DICTATION
+    private var voiceInputMode = VoiceInputMode.DIRECT
     private var currentMode = KeyboardMode.REPLY
+    private var replyPanelState = ReplyPanelState.IDLE
+    private var coEditExpanded = false
 
     // Shared header & mode views
     private var rootView: View? = null
@@ -116,18 +133,36 @@ class AiReplyInputMethodService : InputMethodService() {
     private lateinit var replyModeContainer: LinearLayout
     private lateinit var askAiModeContainer: LinearLayout
 
-    // Reply mode views
-    private lateinit var btnScenarioPack: TextView
-    private lateinit var btnPersona: TextView
+    // Top bar reply views
+    private lateinit var btnContextPicker: TextView
+    private lateinit var btnTargetLang: TextView
+    private lateinit var btnPrivacyClear: TextView
+
+    // Context status & overlay picker
+    private lateinit var btnBackToIdle: TextView
     private lateinit var tvContextBanner: TextView
     private lateinit var btnQuickCreatePersona: TextView
     private lateinit var btnFallbackToVl: TextView
-    private lateinit var btnPrivacyClear: TextView
-    private lateinit var btnReadClipboard: TextView
-    private lateinit var btnReadScreenshot: TextView
-    private lateinit var btnCheckDraft: TextView
-    private lateinit var btnKeywordExpand: TextView
-    private lateinit var btnIcebreaker: TextView
+    private lateinit var btnToggleCoEdit: TextView
+    private lateinit var contextPickerOverlay: LinearLayout
+    private lateinit var btnCloseContextPicker: TextView
+    private lateinit var pickerScenarioList: LinearLayout
+    private lateinit var pickerPersonaList: LinearLayout
+
+    // Idle 2x2 grid views
+    private lateinit var idleActionGrid: LinearLayout
+    private lateinit var idleFollowUpsScroll: HorizontalScrollView
+    private lateinit var idleFollowUpsContainer: LinearLayout
+    private lateinit var cardIdleScreenshot: LinearLayout
+    private lateinit var tvIdleScreenshotTitle: TextView
+    private lateinit var cardIdleClipboard: LinearLayout
+    private lateinit var btnIdleAppendClip: TextView
+    private lateinit var cardIdleDraft: LinearLayout
+    private lateinit var cardIdleIcebreaker: LinearLayout
+
+    // Result state & co-edit drawer views
+    private lateinit var resultPanelContainer: LinearLayout
+    private lateinit var coEditDrawer: LinearLayout
     private lateinit var toneChipsContainer: LinearLayout
     private lateinit var quickRefineContainer: LinearLayout
     private lateinit var quickFollowUpsScroll: HorizontalScrollView
@@ -146,6 +181,7 @@ class AiReplyInputMethodService : InputMethodService() {
     private lateinit var tvJudgeRisk: TextView
     private lateinit var tvJudgePacing: TextView
     private lateinit var tvJudgeMeta: TextView
+    private lateinit var tvJudgeOriginalGist: TextView
     private lateinit var tvCautionBanner: TextView
     private lateinit var tvJudgeSubtext: TextView
     private lateinit var tvJudgeRiskReason: TextView
@@ -169,8 +205,9 @@ class AiReplyInputMethodService : InputMethodService() {
     private lateinit var tvAskPlaceholder: TextView
     private lateinit var askAiMessagesContainer: LinearLayout
 
-    // Bottom bar
-    private lateinit var btnRefreshBatch: TextView
+    // Bottom voice & micro-edit bar
+    private lateinit var btnVoiceModeDirect: TextView
+    private lateinit var btnVoiceModePolish: TextView
     private lateinit var btnHoldToTalk: TextView
     private lateinit var btnUndoCommit: TextView
     private lateinit var btnBackspace: TextView
@@ -202,19 +239,45 @@ class AiReplyInputMethodService : InputMethodService() {
     }
 
     override fun onCreateInputView(): View {
-        val view = layoutInflater.inflate(R.layout.ime_keyboard_view, null)
+        return inflateThemedInputView()
+    }
+
+    private fun inflateThemedInputView(): View {
+        val config = repository.getConfig()
+        themedContext = ThemeAndLocaleHelper.createThemedImeContext(this, config)
+        appliedThemeSignature = ThemeAndLocaleHelper.themeSignature(config, resources.configuration.uiMode)
+
+        val view = LayoutInflater.from(themedContext).inflate(R.layout.ime_keyboard_view, null)
         rootView = view
         bindViews(view)
         setupClickListeners()
         applyKeyboardHeight()
         applyKeyboardMode(currentMode)
+        applyReplyPanelState(replyPanelState)
+        applyVoiceInputMode(voiceInputMode)
         refreshHeaderAndChips()
         renderAskAiHistory()
+        if (lastJudge != null && replyPanelState == ReplyPanelState.RESULT) {
+            renderJudgeOnly(lastJudge!!)
+            if (lastCandidates.isNotEmpty()) {
+                renderCandidates(lastCandidates, selectedToneName ?: "")
+            }
+        }
         return view
+    }
+
+    private fun rebuildInputViewIfThemeChanged(): Boolean {
+        val config = repository.getConfig()
+        val sig = ThemeAndLocaleHelper.themeSignature(config, resources.configuration.uiMode)
+        if (sig == appliedThemeSignature && rootView != null) return false
+        val newView = inflateThemedInputView()
+        setInputView(newView)
+        return true
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        rebuildInputViewIfThemeChanged()
         val pkg = info?.packageName.orEmpty()
         currentHostPackage = pkg
         var bannerMessage: String? = null
@@ -257,7 +320,9 @@ class AiReplyInputMethodService : InputMethodService() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        applyKeyboardHeight()
+        if (!rebuildInputViewIfThemeChanged()) {
+            applyKeyboardHeight()
+        }
     }
 
     override fun onEvaluateInputViewShown(): Boolean {
@@ -337,12 +402,17 @@ class AiReplyInputMethodService : InputMethodService() {
             btnFallbackToVl.visibility = View.GONE
             cancelPendingRewrite()
             judgeCard.visibility = View.GONE
+            tvJudgeOriginalGist.visibility = View.GONE
             tvCautionBanner.visibility = View.GONE
             factConfirmCard.visibility = View.GONE
             candidatesContainer.removeAllViews()
-            tvPlaceholder.visibility = View.VISIBLE
+            tvPlaceholder.visibility = View.GONE
+            if (cancelActiveJob) {
+                applyReplyPanelState(ReplyPanelState.IDLE)
+            }
             renderToneChips()
             renderQuickRefineChips()
+            updateIdleAppendBadge()
         }
     }
 
@@ -355,17 +425,32 @@ class AiReplyInputMethodService : InputMethodService() {
         replyModeContainer = view.findViewById(R.id.replyModeContainer)
         askAiModeContainer = view.findViewById(R.id.askAiModeContainer)
 
-        btnScenarioPack = view.findViewById(R.id.btnScenarioPack)
-        btnPersona = view.findViewById(R.id.btnPersona)
+        btnContextPicker = view.findViewById(R.id.btnContextPicker)
+        btnTargetLang = view.findViewById(R.id.btnTargetLang)
+        btnPrivacyClear = view.findViewById(R.id.btnPrivacyClear)
+
+        btnBackToIdle = view.findViewById(R.id.btnBackToIdle)
         tvContextBanner = view.findViewById(R.id.tvContextBanner)
         btnQuickCreatePersona = view.findViewById(R.id.btnQuickCreatePersona)
         btnFallbackToVl = view.findViewById(R.id.btnFallbackToVl)
-        btnPrivacyClear = view.findViewById(R.id.btnPrivacyClear)
-        btnReadClipboard = view.findViewById(R.id.btnReadClipboard)
-        btnReadScreenshot = view.findViewById(R.id.btnReadScreenshot)
-        btnCheckDraft = view.findViewById(R.id.btnCheckDraft)
-        btnKeywordExpand = view.findViewById(R.id.btnKeywordExpand)
-        btnIcebreaker = view.findViewById(R.id.btnIcebreaker)
+        btnToggleCoEdit = view.findViewById(R.id.btnToggleCoEdit)
+        contextPickerOverlay = view.findViewById(R.id.contextPickerOverlay)
+        btnCloseContextPicker = view.findViewById(R.id.btnCloseContextPicker)
+        pickerScenarioList = view.findViewById(R.id.pickerScenarioList)
+        pickerPersonaList = view.findViewById(R.id.pickerPersonaList)
+
+        idleActionGrid = view.findViewById(R.id.idleActionGrid)
+        idleFollowUpsScroll = view.findViewById(R.id.idleFollowUpsScroll)
+        idleFollowUpsContainer = view.findViewById(R.id.idleFollowUpsContainer)
+        cardIdleScreenshot = view.findViewById(R.id.cardIdleScreenshot)
+        tvIdleScreenshotTitle = view.findViewById(R.id.tvIdleScreenshotTitle)
+        cardIdleClipboard = view.findViewById(R.id.cardIdleClipboard)
+        btnIdleAppendClip = view.findViewById(R.id.btnIdleAppendClip)
+        cardIdleDraft = view.findViewById(R.id.cardIdleDraft)
+        cardIdleIcebreaker = view.findViewById(R.id.cardIdleIcebreaker)
+
+        resultPanelContainer = view.findViewById(R.id.resultPanelContainer)
+        coEditDrawer = view.findViewById(R.id.coEditDrawer)
         toneChipsContainer = view.findViewById(R.id.toneChipsContainer)
         quickRefineContainer = view.findViewById(R.id.quickRefineContainer)
         quickFollowUpsScroll = view.findViewById(R.id.quickFollowUpsScroll)
@@ -384,6 +469,7 @@ class AiReplyInputMethodService : InputMethodService() {
         tvJudgeRisk = view.findViewById(R.id.tvJudgeRisk)
         tvJudgePacing = view.findViewById(R.id.tvJudgePacing)
         tvJudgeMeta = view.findViewById(R.id.tvJudgeMeta)
+        tvJudgeOriginalGist = view.findViewById(R.id.tvJudgeOriginalGist)
         tvCautionBanner = view.findViewById(R.id.tvCautionBanner)
         tvJudgeSubtext = view.findViewById(R.id.tvJudgeSubtext)
         tvJudgeRiskReason = view.findViewById(R.id.tvJudgeRiskReason)
@@ -406,7 +492,8 @@ class AiReplyInputMethodService : InputMethodService() {
         tvAskPlaceholder = view.findViewById(R.id.tvAskPlaceholder)
         askAiMessagesContainer = view.findViewById(R.id.askAiMessagesContainer)
 
-        btnRefreshBatch = view.findViewById(R.id.btnRefreshBatch)
+        btnVoiceModeDirect = view.findViewById(R.id.btnVoiceModeDirect)
+        btnVoiceModePolish = view.findViewById(R.id.btnVoiceModePolish)
         btnHoldToTalk = view.findViewById(R.id.btnHoldToTalk)
         btnUndoCommit = view.findViewById(R.id.btnUndoCommit)
         btnBackspace = view.findViewById(R.id.btnBackspace)
@@ -423,64 +510,50 @@ class AiReplyInputMethodService : InputMethodService() {
             Toast.makeText(applicationContext, "已收起，截屏后点输入框读截图", Toast.LENGTH_SHORT).show()
         }
 
-        // Reply mode listeners
-        btnScenarioPack.setOnClickListener {
-            val nextPack = repository.cycleNextScenarioPack()
-            if (currentHostPackage.isNotEmpty()) {
-                repository.bindPackageToScenario(currentHostPackage, nextPack.id)
-            }
-            selectedToneName = null
-            lastJudge = null
-            refreshHeaderAndChips()
-            tvContextBanner.text = "已切换场景包：${nextPack.shortTitle()}"
-        }
+        // Merged ScenarioPack + Persona picker overlay
+        btnContextPicker.setOnClickListener { toggleContextPicker() }
+        btnCloseContextPicker.setOnClickListener { contextPickerOverlay.visibility = View.GONE }
 
-        btnPersona.setOnClickListener {
-            val hadPrevious = clipboardBuffer.count() > 0 || lastJudge != null || lastContextText.isNotEmpty()
-            val next = repository.cycleNextPersona()
-            val reason = crossTalkGuard.onPersonaActivated(next.id, fromOcrAutoSwitch = false)
-            if (reason != CrossTalkResetReason.NONE) {
-                resetContextForCrossTalk(reason, cancelActiveJob = true)
-            }
+        // Target reply language quick badge cycle: AUTO -> ZH -> ZH_HK -> EN
+        btnTargetLang.setOnClickListener {
+            val current = repository.getConfig()
+            val nextLang = current.replyLanguage.next()
+            repository.saveConfig(current.copy(replyLanguage = nextLang))
             refreshHeaderAndChips()
-            tvContextBanner.text = if (hadPrevious) {
-                "已切换对象：${next.name}（已自动清空上轮队列）"
-            } else {
-                "已切换对象：${next.name}"
+            tvContextBanner.text = "目标回复语言：${nextLang.label}"
+            if (replyPanelState == ReplyPanelState.RESULT && lastMode != null && lastContextText.isNotBlank()) {
+                runPipelineTask(
+                    mode = lastMode!!,
+                    contextText = lastContextText,
+                    preferredTone = selectedToneName,
+                    avoidReplies = emptyList(),
+                    loadingLabel = "按「${nextLang.label}」重新生成候选…",
+                    visionTranscript = lastVisionTranscript
+                )
             }
-        }
-
-        btnPersona.setOnLongClickListener {
-            val hadPrevious = clipboardBuffer.count() > 0 || lastJudge != null || lastContextText.isNotEmpty()
-            repository.setActivePersonaId(PersonaProfile.GENERIC_ID)
-            val reason = crossTalkGuard.onPersonaActivated(PersonaProfile.GENERIC_ID, fromOcrAutoSwitch = false)
-            if (reason != CrossTalkResetReason.NONE) {
-                resetContextForCrossTalk(reason, cancelActiveJob = true)
-            }
-            refreshHeaderAndChips()
-            tvContextBanner.text = if (hadPrevious) {
-                "防串台：已切回「通用」并清空上轮队列"
-            } else {
-                "防串台：已切回「通用（不绑对象）」"
-            }
-            true
-        }
-
-        btnConfirmFacts.setOnClickListener { handleConfirmFacts() }
-        btnDismissFacts.setOnClickListener {
-            pendingFactSelections.clear()
-            factConfirmCard.visibility = View.GONE
         }
 
         btnPrivacyClear.setOnClickListener { performPrivacyClear() }
-        btnReadClipboard.setOnClickListener { handleReadClipboard() }
-        btnReadScreenshot.setOnClickListener {
+        btnBackToIdle.setOnClickListener { applyReplyPanelState(ReplyPanelState.IDLE) }
+        btnToggleCoEdit.setOnClickListener { setCoEditExpanded(!coEditExpanded) }
+
+        // Idle 2x2 action cards
+        cardIdleScreenshot.setOnClickListener {
             handleReadScreenshot(forceCloudVl = false, reuseInMemoryIfAvailable = false)
         }
-        btnReadScreenshot.setOnLongClickListener {
+        cardIdleScreenshot.setOnLongClickListener {
             handleReadScreenshot(forceCloudVl = true, reuseInMemoryIfAvailable = false)
             true
         }
+        cardIdleClipboard.setOnClickListener { handleReadClipboard() }
+        btnIdleAppendClip.setOnClickListener {
+            handleAppendClipboardOnly()
+            updateIdleAppendBadge()
+            renderQuickRefineChips()
+        }
+        cardIdleDraft.setOnClickListener { handleSmartDraftOrKeyword() }
+        cardIdleIcebreaker.setOnClickListener { handleIcebreaker() }
+
         btnFallbackToVl.setOnClickListener {
             handleReadScreenshot(forceCloudVl = true, reuseInMemoryIfAvailable = true)
         }
@@ -493,9 +566,13 @@ class AiReplyInputMethodService : InputMethodService() {
             }
             startActivity(intent)
         }
-        btnCheckDraft.setOnClickListener { handleCheckDraft() }
-        btnKeywordExpand.setOnClickListener { handleKeywordExpand() }
-        btnIcebreaker.setOnClickListener { handleIcebreaker() }
+
+        btnConfirmFacts.setOnClickListener { handleConfirmFacts() }
+        btnDismissFacts.setOnClickListener {
+            pendingFactSelections.clear()
+            factConfirmCard.visibility = View.GONE
+        }
+
         btnApplyRewrite.setOnClickListener { handleApplyPlainTextRewrite() }
         btnCancelRewrite.setOnClickListener { cancelPendingRewrite() }
 
@@ -506,7 +583,7 @@ class AiReplyInputMethodService : InputMethodService() {
             tvContextBanner.text = "已停止当前生成"
         }
 
-        // Ask AI mode listeners
+        // Ask AI listeners
         btnAskNewChat.setOnClickListener { handleAskNewChat() }
         btnAskFromInput.setOnClickListener { handleAskFromInput() }
         btnAskVoice.setOnClickListener { toggleVoiceCapture(VoiceTarget.ASK_AI) }
@@ -523,29 +600,17 @@ class AiReplyInputMethodService : InputMethodService() {
             tvAskHeaderStatus.text = "已停止当前回答"
         }
 
-        // Shared bottom micro-edit bar + press-to-talk
+        // Bottom Voice mode toggle + Hold-to-Talk + Micro-edit bar
+        btnVoiceModeDirect.setOnClickListener { applyVoiceInputMode(VoiceInputMode.DIRECT) }
+        btnVoiceModePolish.setOnClickListener { applyVoiceInputMode(VoiceInputMode.POLISH) }
         setupHoldToTalkListener()
 
-        btnRefreshBatch.setOnClickListener {
-            if (currentMode == KeyboardMode.REPLY) {
-                handleRefreshBatch()
-            } else {
-                handleAskRegenerateLast()
-            }
-        }
-
         btnUndoCommit.setOnClickListener { undoLastCommit() }
-
         btnClearInput.setOnClickListener {
             clearCurrentInputField()
             lastCommittedText = ""
-            if (currentMode == KeyboardMode.REPLY) {
-                tvContextBanner.text = "已清空输入框"
-            } else {
-                tvAskHeaderStatus.text = "已清空宿主输入框"
-            }
+            setStatusBannerForActiveMode("已清空输入框")
         }
-
         btnBackspace.setOnClickListener {
             val ic = currentInputConnection ?: return@setOnClickListener
             val selected = ic.getSelectedText(0)
@@ -555,43 +620,156 @@ class AiReplyInputMethodService : InputMethodService() {
                 ic.deleteSurroundingText(1, 0)
             }
         }
-
         btnSwitchKeyboard.setOnClickListener { switchToSystemKeyboard() }
-
         btnOpenSettings.setOnClickListener {
-            val intent = Intent(this, MainActivity::class.java).apply {
+            startActivity(Intent(this, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            startActivity(intent)
+            })
         }
     }
 
     private fun applyKeyboardMode(mode: KeyboardMode) {
         currentMode = mode
+        contextPickerOverlay.visibility = View.GONE
         val isReply = mode == KeyboardMode.REPLY
         replyHeaderControls.visibility = if (isReply) View.VISIBLE else View.GONE
         askHeaderControls.visibility = if (isReply) View.GONE else View.VISIBLE
         replyModeContainer.visibility = if (isReply) View.VISIBLE else View.GONE
         askAiModeContainer.visibility = if (isReply) View.GONE else View.VISIBLE
 
+        val colorOnPrimary = ThemeAndLocaleHelper.resolveColor(themedContext, com.google.android.material.R.attr.colorOnPrimary)
+        val colorVariant = ThemeAndLocaleHelper.resolveColor(themedContext, com.google.android.material.R.attr.colorOnSurfaceVariant)
         if (isReply) {
             btnModeReply.setBackgroundResource(R.drawable.bg_chip_selected)
-            btnModeReply.setTextColor(ContextCompat.getColor(this, R.color.text_on_dark))
+            btnModeReply.setTextColor(colorOnPrimary)
             btnModeAskAi.background = null
-            btnModeAskAi.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
-            btnRefreshBatch.text = "换一批"
+            btnModeAskAi.setTextColor(colorVariant)
         } else {
             btnModeAskAi.setBackgroundResource(R.drawable.bg_chip_selected)
-            btnModeAskAi.setTextColor(ContextCompat.getColor(this, R.color.text_on_dark))
+            btnModeAskAi.setTextColor(colorOnPrimary)
             btnModeReply.background = null
-            btnModeReply.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
-            btnRefreshBatch.text = "重答上问"
+            btnModeReply.setTextColor(colorVariant)
             renderAskAiHistory()
         }
     }
 
+    private fun applyReplyPanelState(state: ReplyPanelState) {
+        replyPanelState = state
+        val isIdle = state == ReplyPanelState.IDLE
+        idleActionGrid.visibility = if (isIdle) View.VISIBLE else View.GONE
+        resultPanelContainer.visibility = if (isIdle) View.GONE else View.VISIBLE
+        btnBackToIdle.visibility = if (isIdle) View.GONE else View.VISIBLE
+        btnToggleCoEdit.visibility = if (isIdle) View.GONE else View.VISIBLE
+        if (isIdle) {
+            setCoEditExpanded(false)
+        }
+    }
+
+    private fun setCoEditExpanded(expanded: Boolean) {
+        coEditExpanded = expanded
+        coEditDrawer.visibility = if (expanded && replyPanelState == ReplyPanelState.RESULT) View.VISIBLE else View.GONE
+        val baseLabel = themedContext.getString(R.string.ime_btn_tune)
+        btnToggleCoEdit.text = if (expanded) "$baseLabel ▴" else "$baseLabel ▾"
+    }
+
+    private fun applyVoiceInputMode(mode: VoiceInputMode) {
+        voiceInputMode = mode
+        val colorOnPrimary = ThemeAndLocaleHelper.resolveColor(themedContext, com.google.android.material.R.attr.colorOnPrimary)
+        val colorVariant = ThemeAndLocaleHelper.resolveColor(themedContext, com.google.android.material.R.attr.colorOnSurfaceVariant)
+        if (mode == VoiceInputMode.DIRECT) {
+            btnVoiceModeDirect.setBackgroundResource(R.drawable.bg_chip_selected)
+            btnVoiceModeDirect.setTextColor(colorOnPrimary)
+            btnVoiceModePolish.background = null
+            btnVoiceModePolish.setTextColor(colorVariant)
+        } else {
+            btnVoiceModePolish.setBackgroundResource(R.drawable.bg_chip_selected)
+            btnVoiceModePolish.setTextColor(colorOnPrimary)
+            btnVoiceModeDirect.background = null
+            btnVoiceModeDirect.setTextColor(colorVariant)
+        }
+        resetHoldToTalkVisual()
+    }
+
+    private fun toggleContextPicker() {
+        if (contextPickerOverlay.visibility == View.VISIBLE) {
+            contextPickerOverlay.visibility = View.GONE
+            return
+        }
+        renderContextPickerLists()
+        contextPickerOverlay.visibility = View.VISIBLE
+    }
+
+    private fun renderContextPickerLists() {
+        val dp = themedContext.resources.displayMetrics.density
+        val colorOnPrimary = ThemeAndLocaleHelper.resolveColor(themedContext, com.google.android.material.R.attr.colorOnPrimary)
+        val colorOnSurface = ThemeAndLocaleHelper.resolveColor(themedContext, com.google.android.material.R.attr.colorOnSurface)
+
+        val activePackId = repository.getActiveScenarioPackId()
+        pickerScenarioList.removeAllViews()
+        for (pack in repository.getScenarioPacks()) {
+            val selected = pack.id == activePackId
+            val chip = TextView(themedContext).apply {
+                text = pack.shortTitle()
+                textSize = 12f
+                setPadding((10 * dp).toInt(), (6 * dp).toInt(), (10 * dp).toInt(), (6 * dp).toInt())
+                setBackgroundResource(if (selected) R.drawable.bg_chip_selected else R.drawable.bg_chip_default)
+                setTextColor(if (selected) colorOnPrimary else colorOnSurface)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = (6 * dp).toInt() }
+                setOnClickListener {
+                    repository.setActiveScenarioPackId(pack.id)
+                    if (currentHostPackage.isNotEmpty()) {
+                        repository.bindPackageToScenario(currentHostPackage, pack.id)
+                    }
+                    selectedToneName = null
+                    lastJudge = null
+                    refreshHeaderAndChips()
+                    renderContextPickerLists()
+                    tvContextBanner.text = "已切换场景：${pack.shortTitle()}"
+                }
+            }
+            pickerScenarioList.addView(chip)
+        }
+
+        val activePersonaId = repository.getActivePersonaId()
+        val allPersonas = repository.getPersonas() + PersonaProfile.GENERIC
+        pickerPersonaList.removeAllViews()
+        for (persona in allPersonas) {
+            val selected = persona.id == activePersonaId
+            val chip = TextView(themedContext).apply {
+                text = persona.name
+                textSize = 12f
+                setPadding((10 * dp).toInt(), (6 * dp).toInt(), (10 * dp).toInt(), (6 * dp).toInt())
+                setBackgroundResource(if (selected) R.drawable.bg_chip_selected else R.drawable.bg_chip_default)
+                setTextColor(if (selected) colorOnPrimary else colorOnSurface)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = (6 * dp).toInt() }
+                setOnClickListener {
+                    val hadPrev = clipboardBuffer.count() > 0 || lastJudge != null || lastContextText.isNotEmpty()
+                    repository.setActivePersonaId(persona.id)
+                    val reason = crossTalkGuard.onPersonaActivated(persona.id, fromOcrAutoSwitch = false)
+                    if (reason != CrossTalkResetReason.NONE) {
+                        resetContextForCrossTalk(reason, cancelActiveJob = true)
+                    }
+                    refreshHeaderAndChips()
+                    renderContextPickerLists()
+                    tvContextBanner.text = if (hadPrev) {
+                        "已切换对象：${persona.name}（已清空上轮队列）"
+                    } else {
+                        "已切换对象：${persona.name}"
+                    }
+                }
+            }
+            pickerPersonaList.addView(chip)
+        }
+    }
+
     // =========================================================================
-    // FORM B: IN-KEYBOARD ASK AI MULTI-TURN CHAT
+    // MODE B: IN-KEYBOARD ASK AI MULTI-TURN CHAT
     // =========================================================================
 
     private fun handleAskNewChat() {
@@ -601,13 +779,13 @@ class AiReplyInputMethodService : InputMethodService() {
         lastAskScreenshotKey = null
         setAskLoading(false)
         renderAskAiHistory()
-        tvAskHeaderStatus.text = "已开启新对话（回答绝不发给对方）"
+        tvAskHeaderStatus.text = "已开启新对话"
     }
 
     private fun handleAskFromInput() {
         val question = readCurrentInputFieldText().trim()
         if (question.isEmpty()) {
-            showAskError("宿主输入框为空，请先打一段问题（或用「语音问」「读剪贴板问」「读截图问」）。")
+            showAskError("宿主输入框为空，请先打一段问题或使用语音/剪贴板/截屏发问。")
             return
         }
         sendAskAiQuestion(question = question, sourceTag = "输入框问")
@@ -615,31 +793,22 @@ class AiReplyInputMethodService : InputMethodService() {
 
     private fun handleAskFromClipboard() {
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        val clip = clipboard?.primaryClip
-        val text = if (clip != null && clip.itemCount > 0) {
-            clip.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
-        } else {
-            ""
-        }
+        val text = clipboard?.primaryClip?.takeIf { it.itemCount > 0 }
+            ?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
         if (text.isEmpty()) {
-            showAskError("剪贴板为空，请先复制需要分析的文字或报错后再点「读剪贴板问」。")
+            showAskError("剪贴板为空，请先复制需要分析的内容。")
             return
         }
-        sendAskAiQuestion(
-            question = "请分析或直接解答下面这段内容：\n$text",
-            sourceTag = "剪贴板问"
-        )
+        sendAskAiQuestion(question = "请分析或直接解答下面这段内容：\n$text", sourceTag = "剪贴板问")
     }
 
     private fun handleAskFromScreenshot(forceCloudVl: Boolean = false) {
         val apiKey = repository.getApiKey()
         if (apiKey.isBlank()) {
-            showAskError("请先点右下角「设置」→「模型」配置硅基流动 API Key。")
+            showAskError("请先在「设置 → 模型与语音」配置 API Key。")
             return
         }
-
-        val previousJob = askJob
-        previousJob?.cancel()
+        askJob?.cancel()
         val config = repository.getConfig()
         val preferOfflineOcr = !forceCloudVl && config.screenshotEngineMode == ScreenshotEngineMode.OFFLINE_OCR_FIRST
         val useOneTapCapture = ScreenshotRouteResolver.resolve(
@@ -650,9 +819,9 @@ class AiReplyInputMethodService : InputMethodService() {
         setAskLoading(
             true,
             when {
-                useOneTapCapture -> "正在自动收起键盘并内存截屏…"
-                preferOfflineOcr -> "正在读取最新截图并执行端侧离线 OCR…"
-                else -> "正在读取最新截图并调用云端 VL 解析…"
+                useOneTapCapture -> "自动收起键盘并内存截屏…"
+                preferOfflineOcr -> "端侧离线 OCR 识图中…"
+                else -> "云端 VL 解析截图中…"
             }
         )
 
@@ -669,10 +838,6 @@ class AiReplyInputMethodService : InputMethodService() {
                     capturedAtMs = frame.capturedAtMs
                     ownedLocally = false
                     sourceIsInMemory = true
-                    setAskLoading(
-                        true,
-                        if (preferOfflineOcr) "内存截屏完成，正在端侧离线 OCR…" else "内存截屏完成，云端 VL 解析中…"
-                    )
                 } else {
                     val loaded = withContext(Dispatchers.IO) {
                         ScreenshotReader.readLatestScreenshotBitmap(
@@ -688,16 +853,8 @@ class AiReplyInputMethodService : InputMethodService() {
                     sourceIsInMemory = false
                 }
 
-                val ageShort = if (sourceIsInMemory) {
-                    "内存截屏"
-                } else {
-                    ScreenshotSelector.formatScreenshotAgeShort(capturedAtMs)
-                }
-                val staleWarning = if (sourceIsInMemory) {
-                    null
-                } else {
-                    ScreenshotSelector.buildStaleScreenshotWarning(capturedAtMs)
-                }
+                val ageShort = if (sourceIsInMemory) "内存截屏" else ScreenshotSelector.formatScreenshotAgeShort(capturedAtMs)
+                val staleWarning = if (sourceIsInMemory) null else ScreenshotSelector.buildStaleScreenshotWarning(capturedAtMs)
 
                 var engineBadge = "云端 VL"
                 val extracted: String
@@ -709,22 +866,10 @@ class AiReplyInputMethodService : InputMethodService() {
                         val bestOfflineText = if (parsed.totalCharCount >= 12) parsed.formattedTranscript else rawJoined
                         if (bestOfflineText.replace(Regex("\\s+"), "").length >= 12) {
                             extracted = bestOfflineText
-                            engineBadge = if (sourceIsInMemory) {
-                                "一键截屏 ${ocr.elapsedMs}ms"
-                            } else {
-                                "离线 OCR ${ocr.elapsedMs}ms · $ageShort"
-                            }
-                            tvAskHeaderStatus.text = if (staleWarning != null) {
-                                "⚠️ $staleWarning"
-                            } else {
-                                "$engineBadge · 零视觉 Token"
-                            }
+                            engineBadge = if (sourceIsInMemory) "一键截屏 ${ocr.elapsedMs}ms" else "离线 OCR ${ocr.elapsedMs}ms · $ageShort"
                         } else {
-                            // Automatic VL fallback for pure images / charts / memes
-                            setAskLoading(true, "文字较少，自动切换 Qwen3-VL 看画面…")
-                            val base64 = withContext(Dispatchers.IO) {
-                                ScreenshotReader.encodeBitmapToBase64Jpeg(bitmap)
-                            }
+                            setAskLoading(true, "文字较少，自动切换云端 VL 看画面…")
+                            val base64 = withContext(Dispatchers.IO) { ScreenshotReader.encodeBitmapToBase64Jpeg(bitmap) }
                             extracted = apiClient.visionCompletion(
                                 config = config,
                                 apiKey = apiKey,
@@ -735,10 +880,7 @@ class AiReplyInputMethodService : InputMethodService() {
                             engineBadge = "VL 兜底 · $ageShort"
                         }
                     } else {
-                        setAskLoading(true, "Qwen3-VL 解析截图中（$ageShort）…")
-                        val base64 = withContext(Dispatchers.IO) {
-                            ScreenshotReader.encodeBitmapToBase64Jpeg(bitmap)
-                        }
+                        val base64 = withContext(Dispatchers.IO) { ScreenshotReader.encodeBitmapToBase64Jpeg(bitmap) }
                         extracted = apiClient.visionCompletion(
                             config = config,
                             apiKey = apiKey,
@@ -749,78 +891,48 @@ class AiReplyInputMethodService : InputMethodService() {
                         engineBadge = "云端 VL · $ageShort"
                     }
                 } finally {
-                    if (ownedLocally && !bitmap.isRecycled) {
-                        bitmap.recycle()
-                    }
+                    if (ownedLocally && !bitmap.isRecycled) bitmap.recycle()
                 }
 
-                if (extracted.isBlank()) {
-                    throw IllegalStateException("未能从截图中识别出有效内容。")
-                }
-
-                val extraInputQuestion = readCurrentInputFieldText().trim()
-                val userPrompt = if (extraInputQuestion.isNotEmpty()) {
-                    "结合下面截图内容回答我的问题：$extraInputQuestion\n\n【截图提取内容】\n$extracted"
+                if (extracted.isBlank()) throw IllegalStateException("未能从截图中识别出有效内容。")
+                val extraQ = readCurrentInputFieldText().trim()
+                val userPrompt = if (extraQ.isNotEmpty()) {
+                    "结合下面截图内容回答我的问题：$extraQ\n\n【截图提取内容】\n$extracted"
                 } else {
-                    "请帮我解读下面这张截图的核心内容（若是报错给定位与修复建议，若是英文给简明翻译与要点）：\n\n$extracted"
+                    "请解读下面截图的核心内容：\n\n$extracted"
                 }
 
-                askAiSession.addUserTurn(userPrompt, sourceTag = "截图问 · $engineBadge")
+                askAiSession.addUserTurn(userPrompt, sourceTag = engineBadge)
                 renderAskAiHistory()
-                setAskLoading(true, "$engineBadge 解析完成，AI 正在生成解答…")
+                setAskLoading(true, "AI 正在生成解答…")
 
-                val selfProfile = repository.getSelfProfile()
-                val messages = askAiSession.buildRequestMessages(selfProfile, config.replyLanguage)
-                val answer = apiClient.chatCompletionMessages(
-                    config = config,
-                    apiKey = apiKey,
-                    messages = messages,
-                    temperature = 0.4,
-                    maxTokens = 760
-                ).trim()
-
+                val messages = askAiSession.buildRequestMessages(repository.getSelfProfile(), config.replyLanguage)
+                val answer = apiClient.chatCompletionMessages(config, apiKey, messages, 0.4, 760).trim()
                 askAiSession.addAssistantTurn(answer)
                 renderAskAiHistory()
                 val failover = apiClient.consumeLastFailoverNotice()
                 tvAskHeaderStatus.text = when {
                     staleWarning != null -> "⚠️ $staleWarning"
                     failover != null -> failover
-                    else -> "$engineBadge · 多轮对话（${askAiSession.turnCount()} 轮）"
+                    else -> "$engineBadge · ${askAiSession.turnCount()} 轮"
                 }
             } catch (_: CancellationException) {
-                // Stopped by user
             } catch (e: Exception) {
                 showAskError(e.message ?: "截图提问失败，请稍后重试。")
             } finally {
-                if (askJob == coroutineContext[Job]) {
-                    setAskLoading(false)
-                }
+                if (askJob == coroutineContext[Job]) setAskLoading(false)
             }
         }
         askJob = job
     }
 
-    private fun handleAskRegenerateLast() {
-        val lastUser = askAiSession.history().lastOrNull { it.role == AskAiSession.ROLE_USER }
-        if (lastUser == null) {
-            showAskError("暂无历史提问，请先使用上方任意方式向 AI 发问。")
-            return
-        }
-        sendAskAiQuestion(
-            question = "请换一个更清晰简洁的角度重新回答上一个问题。",
-            sourceTag = "重答"
-        )
-    }
-
     private fun sendAskAiQuestion(question: String, sourceTag: String) {
         val apiKey = repository.getApiKey()
         if (apiKey.isBlank()) {
-            showAskError("尚未配置 API Key，请点右下角「设置」→「模型」填写。")
+            showAskError("尚未配置 API Key，请点右下角「设置 → 模型与语音」填写。")
             return
         }
-
-        val previousJob = askJob
-        previousJob?.cancel()
+        askJob?.cancel()
         askAiSession.addUserTurn(question, sourceTag = sourceTag)
         renderAskAiHistory()
         setAskLoading(true, "AI 正在思考回答…")
@@ -828,32 +940,18 @@ class AiReplyInputMethodService : InputMethodService() {
         val job = serviceScope.launch {
             try {
                 val config = repository.getConfig()
-                val selfProfile = repository.getSelfProfile()
-                val messages = askAiSession.buildRequestMessages(selfProfile, config.replyLanguage)
-                val answer = apiClient.chatCompletionMessages(
-                    config = config,
-                    apiKey = apiKey,
-                    messages = messages,
-                    temperature = 0.45,
-                    maxTokens = 760
-                ).trim()
-
-                if (answer.isBlank()) {
-                    throw IllegalStateException("AI 返回为空，请重试。")
-                }
-
+                val messages = askAiSession.buildRequestMessages(repository.getSelfProfile(), config.replyLanguage)
+                val answer = apiClient.chatCompletionMessages(config, apiKey, messages, 0.45, 760).trim()
+                if (answer.isBlank()) throw IllegalStateException("AI 返回为空，请重试。")
                 askAiSession.addAssistantTurn(answer)
                 renderAskAiHistory()
-                val failover = apiClient.consumeLastFailoverNotice()
-                tvAskHeaderStatus.text = failover ?: "多轮对话（${askAiSession.turnCount()} 轮）· 可继续追问"
+                tvAskHeaderStatus.text = apiClient.consumeLastFailoverNotice()
+                    ?: "多轮对话（${askAiSession.turnCount()} 轮）"
             } catch (_: CancellationException) {
-                // Stopped by user
             } catch (e: Exception) {
-                showAskError(e.message ?: "请求失败，请检查网络或模型配置。")
+                showAskError(e.message ?: "请求失败，请检查网络或配置。")
             } finally {
-                if (askJob == coroutineContext[Job]) {
-                    setAskLoading(false)
-                }
+                if (askJob == coroutineContext[Job]) setAskLoading(false)
             }
         }
         askJob = job
@@ -867,16 +965,19 @@ class AiReplyInputMethodService : InputMethodService() {
             return
         }
         tvAskPlaceholder.visibility = View.GONE
-        val dp = resources.displayMetrics.density
-        val inflater = LayoutInflater.from(this)
+        val dp = themedContext.resources.displayMetrics.density
+        val inflater = LayoutInflater.from(themedContext)
+        val colorOnPrimaryContainer = ThemeAndLocaleHelper.resolveColor(
+            themedContext, com.google.android.material.R.attr.colorOnPrimaryContainer
+        )
 
         for (turn in turns) {
             if (turn.role == AskAiSession.ROLE_USER) {
                 val preview = if (turn.content.length > 140) turn.content.take(140) + "…" else turn.content
-                val bubble = TextView(this).apply {
+                val bubble = TextView(themedContext).apply {
                     text = if (turn.sourceTag.isNotBlank()) "【${turn.sourceTag}】$preview" else preview
                     textSize = 11.5f
-                    setTextColor(ContextCompat.getColor(this@AiReplyInputMethodService, R.color.accent_primary_dark))
+                    setTextColor(colorOnPrimaryContainer)
                     setBackgroundResource(R.drawable.bg_chip_recommended)
                     setPadding((10 * dp).toInt(), (6 * dp).toInt(), (10 * dp).toInt(), (6 * dp).toInt())
                     layoutParams = LinearLayout.LayoutParams(
@@ -891,39 +992,29 @@ class AiReplyInputMethodService : InputMethodService() {
                 askAiMessagesContainer.addView(bubble)
             } else {
                 val card = inflater.inflate(R.layout.item_ask_ai_turn, askAiMessagesContainer, false)
-                val tvAnswer = card.findViewById<TextView>(R.id.tvAskAnswerText)
-                val btnAppend = card.findViewById<TextView>(R.id.btnAskAppend)
-                val btnReplace = card.findViewById<TextView>(R.id.btnAskReplace)
-                val btnCopy = card.findViewById<TextView>(R.id.btnAskCopy)
-
-                tvAnswer.text = turn.content
-                btnAppend.setOnClickListener {
+                card.findViewById<TextView>(R.id.tvAskAnswerText).text = turn.content
+                card.findViewById<TextView>(R.id.btnAskAppend).setOnClickListener {
                     insertTextIntoInput(turn.content, replaceDraft = false)
-                    tvAskHeaderStatus.text = "已追加填入宿主输入框（未发送）"
+                    tvAskHeaderStatus.text = "已追加填入（未发送）"
                 }
-                btnReplace.setOnClickListener {
+                card.findViewById<TextView>(R.id.btnAskReplace).setOnClickListener {
                     insertTextIntoInput(turn.content, replaceDraft = true)
-                    tvAskHeaderStatus.text = "已替换宿主输入框内容（未发送）"
+                    tvAskHeaderStatus.text = "已替换输入框（未发送）"
                 }
-                btnCopy.setOnClickListener {
+                card.findViewById<TextView>(R.id.btnAskCopy).setOnClickListener {
                     val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                     cm?.setPrimaryClip(ClipData.newPlainText("ask_ai_answer", turn.content))
-                    tvAskHeaderStatus.text = "已复制 AI 回答到剪贴板"
+                    tvAskHeaderStatus.text = "已复制到剪贴板"
                 }
                 askAiMessagesContainer.addView(card)
             }
         }
-
-        askAiScrollView.post {
-            askAiScrollView.fullScroll(View.FOCUS_DOWN)
-        }
+        askAiScrollView.post { askAiScrollView.fullScroll(View.FOCUS_DOWN) }
     }
 
     private fun setAskLoading(loading: Boolean, statusText: String = "") {
         askLoadingContainer.visibility = if (loading) View.VISIBLE else View.GONE
-        if (statusText.isNotEmpty()) {
-            tvAskLoadingStatus.text = statusText
-        }
+        if (statusText.isNotEmpty()) tvAskLoadingStatus.text = statusText
         btnAskFromInput.isEnabled = !loading
         btnAskVoice.isEnabled = !loading
         btnAskClipboard.isEnabled = !loading
@@ -936,11 +1027,11 @@ class AiReplyInputMethodService : InputMethodService() {
             tvAskPlaceholder.visibility = View.VISIBLE
             tvAskPlaceholder.text = msg
         } else {
-            val dp = resources.displayMetrics.density
-            val errView = TextView(this).apply {
+            val dp = themedContext.resources.displayMetrics.density
+            val errView = TextView(themedContext).apply {
                 text = "⚠️ $msg"
                 textSize = 11.5f
-                setTextColor(ContextCompat.getColor(this@AiReplyInputMethodService, R.color.risk_high_text))
+                setTextColor(ContextCompat.getColor(themedContext, R.color.risk_high_text))
                 setBackgroundResource(R.drawable.bg_badge_risk_high)
                 setPadding((10 * dp).toInt(), (6 * dp).toInt(), (10 * dp).toInt(), (6 * dp).toInt())
                 layoutParams = LinearLayout.LayoutParams(
@@ -954,7 +1045,7 @@ class AiReplyInputMethodService : InputMethodService() {
     }
 
     // =========================================================================
-    // FORM A: REPLY & AI PROMPT HELPER MODE
+    // MODE A: REPLY & CROSS-LINGUAL PIPELINE
     // =========================================================================
 
     private fun performPrivacyClear() {
@@ -975,39 +1066,35 @@ class AiReplyInputMethodService : InputMethodService() {
         cancelPendingRewrite()
         setLoading(false)
         judgeCard.visibility = View.GONE
+        tvJudgeOriginalGist.visibility = View.GONE
         tvCautionBanner.visibility = View.GONE
         pendingFactSelections.clear()
         factConfirmCard.visibility = View.GONE
         candidatesContainer.removeAllViews()
-        tvPlaceholder.visibility = View.VISIBLE
-        tvPlaceholder.text = "已一键隐私清屏（上下文、研判与候选已清空）。"
-        tvContextBanner.text = "已清屏"
+        tvPlaceholder.visibility = View.GONE
+        applyReplyPanelState(ReplyPanelState.IDLE)
+        tvContextBanner.text = "已一键隐私清屏"
+        updateIdleAppendBadge()
         renderToneChips()
+        renderQuickRefineChips()
     }
 
     private fun handleReadClipboard() {
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        val clip = clipboard?.primaryClip
-        val rawText = if (clip != null && clip.itemCount > 0) {
-            clip.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
-        } else {
-            ""
-        }
+        val rawText = clipboard?.primaryClip?.takeIf { it.itemCount > 0 }
+            ?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
 
         if (rawText.isEmpty() && clipboardBuffer.count() == 0) {
             showMessage("剪贴板为空，请先复制对方消息后再点「读剪贴板」。")
             return
         }
-
-        if (rawText.isNotEmpty()) {
-            clipboardBuffer.append(rawText)
-        }
+        if (rawText.isNotEmpty()) clipboardBuffer.append(rawText)
+        updateIdleAppendBadge()
 
         val combinedContext = clipboardBuffer.formatForPrompt()
-        val count = clipboardBuffer.count()
         val preview = clipboardBuffer.latest().orEmpty().replace("\n", " ").take(20)
-        tvContextBanner.text = "剪贴板(${count}条)：$preview"
-
+        tvContextBanner.text = "剪贴板(${clipboardBuffer.count()}条)：$preview"
+        applyReplyPanelState(ReplyPanelState.RESULT)
         runPipelineTask(
             mode = AssistMode.CLIPBOARD_REPLY,
             contextText = combinedContext,
@@ -1017,35 +1104,22 @@ class AiReplyInputMethodService : InputMethodService() {
         )
     }
 
-    private fun handleCheckDraft() {
-        val draft = readCurrentInputFieldText().trim()
-        if (draft.isEmpty()) {
-            showMessage("输入框为空，请先输入草稿再点「体检草稿」。")
+    private fun handleSmartDraftOrKeyword() {
+        val text = readCurrentInputFieldText().trim()
+        if (text.isEmpty()) {
+            showMessage("输入框为空，请先输入草稿或关键词再点「体检草稿」。")
             return
         }
-        tvContextBanner.text = "体检草稿：${draft.replace("\n", " ").take(18)}"
+        val isShortKeyword = text.length <= 14 && !text.contains("。") && !text.contains("？")
+        val mode = if (isShortKeyword) AssistMode.KEYWORD_EXPAND else AssistMode.DRAFT_CHECK
+        tvContextBanner.text = "${mode.label}：${text.replace("\n", " ").take(18)}"
+        applyReplyPanelState(ReplyPanelState.RESULT)
         runPipelineTask(
-            mode = AssistMode.DRAFT_CHECK,
-            contextText = draft,
-            preferredTone = null,
-            avoidReplies = emptyList(),
-            loadingLabel = "阶段 1/2：正在体检草稿雷区与清晰度…"
-        )
-    }
-
-    private fun handleKeywordExpand() {
-        val keywords = readCurrentInputFieldText().trim()
-        if (keywords.isEmpty()) {
-            showMessage("请在输入框先打几句口语或关键词，再点「帮我写」。")
-            return
-        }
-        tvContextBanner.text = "帮我写：${keywords.replace("\n", " ").take(18)}"
-        runPipelineTask(
-            mode = AssistMode.KEYWORD_EXPAND,
-            contextText = keywords,
+            mode = mode,
+            contextText = text,
             preferredTone = selectedToneName,
             avoidReplies = emptyList(),
-            loadingLabel = "阶段 1/2：先研判分寸与缺口，再整理扩写…"
+            loadingLabel = if (isShortKeyword) "阶段 1/2：正在研判分寸并扩写…" else "阶段 1/2：正在体检草稿雷区…"
         )
     }
 
@@ -1055,6 +1129,7 @@ class AiReplyInputMethodService : InputMethodService() {
         val recentHint = clipboardBuffer.latest()?.let { "最近聊过：$it" }
             ?: "暂无最近消息，请结合「${pack.name}」场景与对象档案自然破冰。"
         tvContextBanner.text = "破冰：${pack.icon} ${persona.name}"
+        applyReplyPanelState(ReplyPanelState.RESULT)
         runPipelineTask(
             mode = AssistMode.ICEBREAKER,
             contextText = recentHint,
@@ -1064,7 +1139,7 @@ class AiReplyInputMethodService : InputMethodService() {
         )
     }
 
-    private suspend fun captureOneTapInMemoryScreenshot(): com.cuekey.keyboard.capture.CachedFrame<Bitmap> {
+    private suspend fun captureOneTapInMemoryScreenshot(): CachedFrame<Bitmap> {
         requestHideSelf(0)
         delay(340L)
         val result = try {
@@ -1084,12 +1159,12 @@ class AiReplyInputMethodService : InputMethodService() {
     ) {
         val apiKey = repository.getApiKey()
         if (apiKey.isBlank()) {
-            showMessage("请先点右下角「设置」配置硅基流动 API Key。")
+            showMessage("请先点右下角「设置 → 模型与语音」配置 API Key。")
             return
         }
 
-        val previousJob = activeJob
-        previousJob?.cancel()
+        activeJob?.cancel()
+        applyReplyPanelState(ReplyPanelState.RESULT)
         panelScrollView.scrollTo(0, 0)
         unmatchedDetectedContactName = null
         btnQuickCreatePersona.visibility = View.GONE
@@ -1105,9 +1180,9 @@ class AiReplyInputMethodService : InputMethodService() {
         setLoading(
             true,
             when {
-                cachedInMemory != null -> "正在复用内存截图调用云端 Qwen3-VL…"
+                cachedInMemory != null -> "正在复用内存截图调用云端 VL…"
                 useOneTapCapture -> "正在自动收起键盘并内存截屏…"
-                useOfflineOcr -> "端侧离线 OCR 极速识图中（不出设备）…"
+                useOfflineOcr -> "端侧离线 OCR 极速识图中…"
                 else -> "正在读取最新截图并调用云端 VL…"
             }
         )
@@ -1118,7 +1193,6 @@ class AiReplyInputMethodService : InputMethodService() {
                 val ownedLocally: Boolean
                 val displayName: String
                 val capturedAtMs: Long
-                val isSameAsPrevious: Boolean
                 val sourceIsInMemory: Boolean
 
                 when {
@@ -1127,7 +1201,6 @@ class AiReplyInputMethodService : InputMethodService() {
                         ownedLocally = false
                         displayName = "内存截屏"
                         capturedAtMs = cachedInMemory.capturedAtMs
-                        isSameAsPrevious = false
                         sourceIsInMemory = true
                     }
                     useOneTapCapture -> {
@@ -1136,12 +1209,8 @@ class AiReplyInputMethodService : InputMethodService() {
                         ownedLocally = false
                         displayName = "一键内存截屏"
                         capturedAtMs = frame.capturedAtMs
-                        isSameAsPrevious = false
                         sourceIsInMemory = true
-                        setLoading(
-                            true,
-                            if (useOfflineOcr) "内存截屏完成，端侧离线 OCR 识图中…" else "内存截屏完成，云端 VL 解析中…"
-                        )
+                        setLoading(true, if (useOfflineOcr) "内存截屏完成，端侧离线 OCR 识图中…" else "内存截屏完成，云端 VL 解析中…")
                     }
                     else -> {
                         val loaded = withContext(Dispatchers.IO) {
@@ -1156,32 +1225,17 @@ class AiReplyInputMethodService : InputMethodService() {
                         ownedLocally = true
                         displayName = loaded.displayName
                         capturedAtMs = loaded.capturedAtMs
-                        isSameAsPrevious = loaded.isSameAsPrevious
                         sourceIsInMemory = false
                     }
                 }
 
-                val ageShort = if (sourceIsInMemory) {
-                    "内存截屏"
-                } else {
-                    ScreenshotSelector.formatScreenshotAgeShort(capturedAtMs)
-                }
-                val staleWarning = if (sourceIsInMemory) {
-                    null
-                } else {
-                    ScreenshotSelector.buildStaleScreenshotWarning(capturedAtMs)
-                }
-                val prefix = when {
-                    sourceIsInMemory -> "一键截屏"
-                    isSameAsPrevious -> "重读截图"
-                    else -> "新截图"
-                }
+                val ageShort = if (sourceIsInMemory) "内存截屏" else ScreenshotSelector.formatScreenshotAgeShort(capturedAtMs)
+                val staleWarning = if (sourceIsInMemory) null else ScreenshotSelector.buildStaleScreenshotWarning(capturedAtMs)
                 candidatesContainer.removeAllViews()
 
                 val pack = repository.getActiveScenarioPack()
                 val selfProfile = repository.getSelfProfile()
                 val jevKey = repository.getJevApiKey()
-
                 val response: PipelineResponse
                 val finalBannerText: String
 
@@ -1190,72 +1244,44 @@ class AiReplyInputMethodService : InputMethodService() {
                         val ocr = OfflineScreenshotOcrEngine.recognize(bitmap)
                         val parsed = ChatScreenshotLayoutParser.parse(ocr.lines)
 
-                        // Auto-match top-bar contact name to local PersonaProfile
                         val match = ContactPersonaMatcher.match(parsed.detectedContactName, repository.getPersonas())
                         val contactStatus = when {
                             match.matchedPersona != null -> {
                                 repository.setActivePersonaId(match.matchedPersona.id)
-                                val switchReason = crossTalkGuard.onPersonaActivated(
-                                    newPersonaId = match.matchedPersona.id,
-                                    fromOcrAutoSwitch = true
-                                )
+                                val switchReason = crossTalkGuard.onPersonaActivated(match.matchedPersona.id, fromOcrAutoSwitch = true)
                                 if (switchReason != CrossTalkResetReason.NONE) {
-                                    resetContextForCrossTalk(
-                                        reason = switchReason,
-                                        cancelActiveJob = false,
-                                        clearInMemoryScreenshot = false
-                                    )
+                                    resetContextForCrossTalk(switchReason, cancelActiveJob = false, clearInMemoryScreenshot = false)
                                 }
                                 refreshHeaderAndChips()
-                                "已自动识别对象：${match.matchedPersona.name}"
+                                "已识别对象：${match.matchedPersona.name}"
                             }
                             !match.detectedName.isNullOrBlank() -> {
                                 unmatchedDetectedContactName = match.detectedName
-                                btnQuickCreatePersona.text = "+建档"
                                 btnQuickCreatePersona.visibility = View.VISIBLE
-                                "识别到对象：${match.detectedName}（未建档）"
+                                "识别到：${match.detectedName}（未建档）"
                             }
-                            else -> if (sourceIsInMemory) "一键内存截屏" else "$prefix：$displayName"
+                            else -> if (sourceIsInMemory) "一键内存截屏" else displayName
                         }
 
                         if (parsed.looksLikeImageHeavy) {
-                            btnFallbackToVl.text = "改用 VL 看画面"
+                            btnFallbackToVl.text = themedContext.getString(R.string.ime_btn_vl_fallback)
                             btnFallbackToVl.visibility = View.VISIBLE
-                            val elapsedSec = String.format("%.2fs", ocr.elapsedMs / 1000f)
-                            tvContextBanner.text = if (staleWarning != null) {
-                                "⚠️ $staleWarning"
-                            } else {
-                                "$contactStatus · 离线 OCR $elapsedSec · $ageShort"
-                            }
-                            val staleNote = if (staleWarning != null) "\n⚠️ $staleWarning" else ""
-                            showMessage(
-                                "端侧离线 OCR 仅识别到 ${parsed.totalCharCount} 字（耗时 ${ocr.elapsedMs}ms · $ageShort），疑似纯图片、表情包或摄影照。$staleNote\n" +
-                                    "请点击上方「改用 VL 看画面」（或长按「${btnReadScreenshot.text}」）调用云端视觉模型解析画面。"
-                            )
+                            tvContextBanner.text = if (staleWarning != null) "⚠️ $staleWarning" else "$contactStatus · 离线 OCR ${ocr.elapsedMs}ms"
+                            showMessage("离线 OCR 仅识别到 ${parsed.totalCharCount} 字，疑似纯图片/表情包，请点上方「改用 VL 看画面」。")
                             return@launch
                         }
 
-                        // Show subtle on-demand VL switch button in case user wants visual context too
-                        btnFallbackToVl.text = "用 VL 看图"
+                        btnFallbackToVl.text = themedContext.getString(R.string.ime_btn_use_vl)
                         btnFallbackToVl.visibility = View.VISIBLE
-                        val elapsedLabel = if (ocr.elapsedMs >= 1000L) {
-                            String.format("%.1fs", ocr.elapsedMs / 1000f)
-                        } else {
-                            "${ocr.elapsedMs}ms"
-                        }
-                        finalBannerText = if (staleWarning != null) {
-                            "⚠️ $staleWarning"
-                        } else {
-                            "$contactStatus · 离线 OCR $elapsedLabel · $ageShort"
-                        }
+                        val elapsedLabel = if (ocr.elapsedMs >= 1000L) String.format("%.1fs", ocr.elapsedMs / 1000f) else "${ocr.elapsedMs}ms"
+                        finalBannerText = if (staleWarning != null) "⚠️ $staleWarning" else "$contactStatus · 离线 OCR $elapsedLabel · $ageShort"
                         tvContextBanner.text = finalBannerText
-                        setLoading(true, "离线 OCR $elapsedLabel（$ageShort），阶段 1/2 研判中…")
+                        setLoading(true, "离线 OCR $elapsedLabel，阶段 1/2 研判中…")
 
-                        val activePersona = repository.getActivePersona()
                         response = pipeline.execute(
                             mode = AssistMode.SCREENSHOT_REPLY,
                             contextText = parsed.formattedTranscript,
-                            persona = activePersona,
+                            persona = repository.getActivePersona(),
                             tones = pack.tones,
                             config = config,
                             apiKey = apiKey,
@@ -1274,14 +1300,11 @@ class AiReplyInputMethodService : InputMethodService() {
                         btnFallbackToVl.visibility = View.GONE
                         val vlTag = if (cachedInMemory != null) "云端 VL（复用内存截屏）" else "云端 VL · $ageShort"
                         tvContextBanner.text = if (staleWarning != null) "⚠️ $staleWarning" else vlTag
-                        setLoading(true, "云端 Qwen3-VL 视觉解析中（$ageShort）…")
-                        val base64 = withContext(Dispatchers.IO) {
-                            ScreenshotReader.encodeBitmapToBase64Jpeg(bitmap)
-                        }
-                        val activePersona = repository.getActivePersona()
+                        setLoading(true, "云端 Qwen3-VL 视觉解析中…")
+                        val base64 = withContext(Dispatchers.IO) { ScreenshotReader.encodeBitmapToBase64Jpeg(bitmap) }
                         response = pipeline.executeFromScreenshot(
                             base64Jpeg = base64,
-                            persona = activePersona,
+                            persona = repository.getActivePersona(),
                             tones = pack.tones,
                             config = config,
                             apiKey = apiKey,
@@ -1292,21 +1315,13 @@ class AiReplyInputMethodService : InputMethodService() {
                             forceRefreshJudge = true,
                             onJudgeReady = { judge ->
                                 renderJudgeOnly(judge)
-                                setLoading(true, "研判已出，阶段 2/2 正在起草候选…")
+                                setLoading(true, "研判已出，阶段 2/2 起草候选中…")
                             }
                         )
-                        finalBannerText = if (staleWarning != null) {
-                            "⚠️ $staleWarning"
-                        } else if (cachedInMemory != null) {
-                            "云端 VL（复用内存截屏）"
-                        } else {
-                            "云端 VL · $ageShort · $displayName"
-                        }
+                        finalBannerText = if (staleWarning != null) "⚠️ $staleWarning" else vlTag
                     }
                 } finally {
-                    if (ownedLocally && !bitmap.isRecycled) {
-                        bitmap.recycle()
-                    }
+                    if (ownedLocally && !bitmap.isRecycled) bitmap.recycle()
                 }
 
                 lastMode = response.mode
@@ -1324,13 +1339,10 @@ class AiReplyInputMethodService : InputMethodService() {
                 }
                 panelScrollView.scrollTo(0, 0)
             } catch (_: CancellationException) {
-                // User stopped generation
             } catch (e: Exception) {
                 showMessage(e.message ?: "截图研判失败，请稍后重试。")
             } finally {
-                if (activeJob == coroutineContext[Job]) {
-                    setLoading(false)
-                }
+                if (activeJob == coroutineContext[Job]) setLoading(false)
             }
         }
         activeJob = job
@@ -1339,15 +1351,14 @@ class AiReplyInputMethodService : InputMethodService() {
     private fun handleRefreshBatch() {
         val mode = lastMode
         if (mode == null || lastContextText.isBlank()) {
-            showMessage("请先点击「读剪贴板」「读截图」「体检草稿」「帮我写」或「破冰」。")
+            showMessage("请先在待机页选择读截图、读剪贴板、体检草稿或破冰。")
             return
         }
-        val avoid = lastCandidates.map { it.text }
         runPipelineTask(
             mode = mode,
             contextText = lastContextText,
             preferredTone = selectedToneName,
-            avoidReplies = avoid,
+            avoidReplies = lastCandidates.map { it.text },
             loadingLabel = "复用研判结果，正在换一批候选…",
             visionTranscript = lastVisionTranscript
         )
@@ -1363,15 +1374,14 @@ class AiReplyInputMethodService : InputMethodService() {
                 contextText = lastContextText,
                 preferredTone = toneName,
                 avoidReplies = emptyList(),
-                loadingLabel = "按「$toneName」重跑起草层（复用研判）…",
+                loadingLabel = "按「$toneName」重跑起草层…",
                 visionTranscript = lastVisionTranscript
             )
         }
     }
 
     private fun handleQuickRefine(action: QuickRefineAction) {
-        val baseReply = lastCandidates.firstOrNull()?.text
-            ?: readCurrentInputFieldText().trim()
+        val baseReply = lastCandidates.firstOrNull()?.text ?: readCurrentInputFieldText().trim()
         if (baseReply.isBlank()) {
             showMessage("请先生成候选或在输入框写一句内容，再点「${action.label}」。")
             return
@@ -1379,7 +1389,7 @@ class AiReplyInputMethodService : InputMethodService() {
         executeRefineTask(
             baseReply = baseReply,
             instruction = action.instruction,
-            label = "按「${action.label}」微调中（复用研判）…",
+            label = "按「${action.label}」微调中…",
             splitIntoTwo = action.splitIntoTwo
         )
     }
@@ -1388,7 +1398,7 @@ class AiReplyInputMethodService : InputMethodService() {
         pendingRewriteBase = candidateText
         clearCurrentInputField()
         rewriteStepBanner.visibility = View.VISIBLE
-        tvRewriteTarget.text = "待改原句：${candidateText.take(24)}… 请切键盘打要求后点右侧"
+        tvRewriteTarget.text = "待改原句：${candidateText.take(24)}… 请打白话要求后点右侧"
         tvContextBanner.text = "已清空输入框，请打白话要求"
     }
 
@@ -1401,7 +1411,7 @@ class AiReplyInputMethodService : InputMethodService() {
         val base = pendingRewriteBase ?: return
         val requirement = readCurrentInputFieldText().trim()
         if (requirement.isEmpty()) {
-            showMessage("请先在输入框打一句白话要求，再点「按要求改写」。")
+            showMessage("请先在输入框打一句白话要求。")
             return
         }
         clearCurrentInputField()
@@ -1409,10 +1419,14 @@ class AiReplyInputMethodService : InputMethodService() {
         executeRefineTask(
             baseReply = base,
             instruction = requirement,
-            label = "按白话要求改写中（复用研判）…",
+            label = "按要求改写中…",
             splitIntoTwo = requirement.contains("两句") || requirement.contains("拆成")
         )
     }
+
+    // =========================================================================
+    // UNIFIED CLOUD ASR + PRESS-TO-TALK (Direct vs Polish)
+    // =========================================================================
 
     private fun toggleVoiceCapture(target: VoiceTarget) {
         if (isRecordingCloudVoice) {
@@ -1421,56 +1435,50 @@ class AiReplyInputMethodService : InputMethodService() {
         }
         if (isListeningVoice) {
             stopVoiceListening()
-            if (target == VoiceTarget.ASK_AI) {
-                tvAskHeaderStatus.text = "已停止语音输入"
-            } else {
-                tvContextBanner.text = "已停止语音输入"
-            }
+            setStatusBannerForActiveMode("已停止语音输入")
             return
         }
         if (!hasRecordAudioPermission()) {
-            val msg = "尚未授予麦克风权限，请点右下角「设置」→「引导」授予麦克风权限。"
+            val msg = "尚未授予麦克风权限，请点右下角「设置 → 首页」授予麦克风权限。"
             if (target == VoiceTarget.ASK_AI) showAskError(msg) else showMessage(msg)
             return
         }
-
         val baseReplyForRefine = if (target == VoiceTarget.REFINE_REPLY) {
             lastCandidates.firstOrNull()?.text ?: readCurrentInputFieldText().trim()
         } else {
             ""
         }
-
-        val apiKey = repository.getApiKey()
-        if (apiKey.isNotBlank()) {
-            // Primary path: cross-ROM SiliconFlow / OpenAI-compatible Cloud ASR (no Google Voice Services needed)
+        if (repository.getApiKey().isNotBlank()) {
             startCloudVoiceRecording(target, baseReplyForRefine)
-            return
+        } else {
+            startNativeSpeechRecognizer(target, baseReplyForRefine)
         }
-
-        // Offline / no-API-key fallback: Android native SpeechRecognizer
-        startNativeSpeechRecognizer(target, baseReplyForRefine)
     }
 
     private fun setupHoldToTalkListener() {
-        val cancelThresholdPx = 64f * resources.displayMetrics.density
+        val cancelThresholdPx = 64f * themedContext.resources.displayMetrics.density
         btnHoldToTalk.setOnTouchListener { view, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     view.isPressed = true
                     if (!hasRecordAudioPermission()) {
-                        val msg = "尚未授予麦克风权限，请点右下角「设置」→「引导」授予麦克风权限。"
+                        val msg = "尚未授予麦克风权限，请点「设置」授予麦克风权限。"
                         if (currentMode == KeyboardMode.ASK_AI) showAskError(msg) else showMessage(msg)
                         return@setOnTouchListener true
                     }
                     holdToTalkDownY = event.y
                     holdToTalkCancelling = false
-                    val apiKey = repository.getApiKey()
-                    if (apiKey.isNotBlank()) {
+                    val target = if (voiceInputMode == VoiceInputMode.POLISH) {
+                        VoiceTarget.POLISH_VOICE
+                    } else {
+                        VoiceTarget.DIRECT_DICTATION
+                    }
+                    if (repository.getApiKey().isNotBlank()) {
                         holdToTalkActive = true
-                        startCloudVoiceRecording(VoiceTarget.DIRECT_DICTATION, "")
+                        startCloudVoiceRecording(target, "")
                     } else {
                         holdToTalkActive = false
-                        startNativeSpeechRecognizer(VoiceTarget.DIRECT_DICTATION, "")
+                        startNativeSpeechRecognizer(target, "")
                     }
                     true
                 }
@@ -1514,14 +1522,12 @@ class AiReplyInputMethodService : InputMethodService() {
                 if (!isRecordingCloudVoice) return@post
                 val secStr = String.format("%.1fs", elapsedMs / 1000f)
                 when (voiceTarget) {
-                    VoiceTarget.DIRECT_DICTATION -> updateHoldToTalkVisual(elapsedMs)
+                    VoiceTarget.DIRECT_DICTATION, VoiceTarget.POLISH_VOICE -> updateHoldToTalkVisual(elapsedMs)
                     VoiceTarget.ASK_AI -> {
-                        btnAskVoice.text = "● 完成 $secStr"
-                        tvAskHeaderStatus.text = "🎤 正在听 · $secStr（再点停止并提问）"
+                        btnAskVoice.text = "● $secStr"
+                        tvAskHeaderStatus.text = "正在听 · $secStr（再点发问）"
                     }
-                    VoiceTarget.REFINE_REPLY -> {
-                        tvContextBanner.text = "🎤 正在听 · $secStr（再点「语音改」完成）"
-                    }
+                    VoiceTarget.REFINE_REPLY -> tvContextBanner.text = "正在听 · $secStr（再点完成）"
                 }
             }
         }
@@ -1537,16 +1543,16 @@ class AiReplyInputMethodService : InputMethodService() {
 
         isRecordingCloudVoice = true
         when (target) {
-            VoiceTarget.DIRECT_DICTATION -> {
-                updateHoldToTalkVisual(elapsedMs = 0L)
-                setStatusBannerForActiveMode("🎤 正在听 · 0.0s（上滑取消）")
+            VoiceTarget.DIRECT_DICTATION, VoiceTarget.POLISH_VOICE -> {
+                updateHoldToTalkVisual(0L)
+                setStatusBannerForActiveMode("正在听 · 0.0s（上滑取消）")
             }
             VoiceTarget.ASK_AI -> {
                 btnAskVoice.text = "● 完成"
-                tvAskHeaderStatus.text = "🎤 正在听…说完再点「语音问」自动发问"
+                tvAskHeaderStatus.text = "正在听…再点自动发问"
             }
             VoiceTarget.REFINE_REPLY -> {
-                tvContextBanner.text = "🎤 正在听…说完再点「语音改」自动整理"
+                tvContextBanner.text = "正在听…再点「语音改」完成"
                 renderQuickRefineChips()
             }
         }
@@ -1556,7 +1562,7 @@ class AiReplyInputMethodService : InputMethodService() {
         isRecordingCloudVoice = false
         val target = voiceTarget
         val refineBase = pendingVoiceRefineBase
-        btnAskVoice.text = "🎤 语音问"
+        btnAskVoice.text = themedContext.getString(R.string.ime_ask_voice)
         renderQuickRefineChips()
 
         if (cancelled) {
@@ -1566,38 +1572,36 @@ class AiReplyInputMethodService : InputMethodService() {
             return
         }
 
-        val recorded = voiceRecorder.stopAndEncodeWav()
-        when (recorded) {
+        when (val recorded = voiceRecorder.stopAndEncodeWav()) {
             is VoiceRecordingResult.TooShort -> {
                 resetHoldToTalkVisual()
                 setStatusBannerForActiveMode("说话时间太短，请按住说话（至少 0.4 秒）")
-                return
             }
             is VoiceRecordingResult.Error -> {
                 resetHoldToTalkVisual()
                 setStatusBannerForActiveMode(recorded.message)
-                return
             }
             is VoiceRecordingResult.Success -> {
-                if (target == VoiceTarget.DIRECT_DICTATION) {
+                if (target == VoiceTarget.DIRECT_DICTATION || target == VoiceTarget.POLISH_VOICE) {
                     btnHoldToTalk.setBackgroundResource(R.drawable.bg_pill_action)
-                    btnHoldToTalk.setTextColor(ContextCompat.getColor(this, R.color.accent_primary))
+                    btnHoldToTalk.setTextColor(
+                        ThemeAndLocaleHelper.resolveColor(themedContext, com.google.android.material.R.attr.colorPrimary)
+                    )
                     btnHoldToTalk.text = "正在转写语音…"
                 }
-                setStatusBannerForActiveMode("正在云端语音转写…")
+                setStatusBannerForActiveMode("正在云端转写语音…")
 
                 voiceTranscribeJob?.cancel()
                 voiceTranscribeJob = serviceScope.launch {
                     try {
                         val config = repository.getConfig()
                         val apiKey = repository.getApiKey()
-                        val result = apiClient.transcribeAudio(recorded.wavBytes, config, apiKey)
-                        result.onSuccess { text ->
-                            onVoiceTranscribed(text, target, refineBase)
-                        }.onFailure { err ->
-                            val msg = err.message ?: "语音转写失败，请重试。"
-                            if (target == VoiceTarget.ASK_AI) showAskError(msg) else setStatusBannerForActiveMode(msg)
-                        }
+                        apiClient.transcribeAudio(recorded.wavBytes, config, apiKey)
+                            .onSuccess { text -> onVoiceTranscribed(text, target, refineBase) }
+                            .onFailure { err ->
+                                val msg = err.message ?: "语音转写失败，请重试。"
+                                if (target == VoiceTarget.ASK_AI) showAskError(msg) else setStatusBannerForActiveMode(msg)
+                            }
                     } finally {
                         resetHoldToTalkVisual()
                     }
@@ -1606,11 +1610,7 @@ class AiReplyInputMethodService : InputMethodService() {
         }
     }
 
-    private fun onVoiceTranscribed(
-        spoken: String,
-        target: VoiceTarget,
-        baseReplyForRefine: String
-    ) {
+    private fun onVoiceTranscribed(spoken: String, target: VoiceTarget, baseReplyForRefine: String) {
         val clean = spoken.trim()
         if (clean.isEmpty()) return
         when (target) {
@@ -1618,41 +1618,63 @@ class AiReplyInputMethodService : InputMethodService() {
                 insertTextIntoInput(clean, replaceDraft = false)
                 setStatusBannerForActiveMode("语音已上屏（可点撤销）：${clean.take(18)}")
             }
-            VoiceTarget.ASK_AI -> {
-                sendAskAiQuestion(question = clean, sourceTag = "语音问")
+            VoiceTarget.POLISH_VOICE -> {
+                applyKeyboardMode(KeyboardMode.REPLY)
+                applyReplyPanelState(ReplyPanelState.RESULT)
+                handleVoicePolishIntoTargetLanguage(clean)
             }
+            VoiceTarget.ASK_AI -> sendAskAiQuestion(question = clean, sourceTag = "语音问")
             VoiceTarget.REFINE_REPLY -> {
                 if (baseReplyForRefine.isNotBlank()) {
                     tvContextBanner.text = "语音要求：$clean"
                     executeRefineTask(
                         baseReply = baseReplyForRefine,
                         instruction = clean,
-                        label = "按语音要求「${clean.take(12)}」改写中…",
+                        label = "按语音要求改写中…",
                         splitIntoTwo = clean.contains("两句") || clean.contains("拆")
                     )
                 } else {
-                    tvContextBanner.text = "语音口语：$clean"
+                    applyReplyPanelState(ReplyPanelState.RESULT)
                     runPipelineTask(
                         mode = AssistMode.KEYWORD_EXPAND,
                         contextText = clean,
                         preferredTone = selectedToneName,
                         avoidReplies = emptyList(),
-                        loadingLabel = "阶段 1/2：正在把语音口语整理为结构化候选…"
+                        loadingLabel = "正在把语音整理为候选…"
                     )
                 }
             }
         }
     }
 
+    private fun handleVoicePolishIntoTargetLanguage(spokenNativeThought: String) {
+        val combined = if (lastContextText.isNotBlank()) {
+            "【原对话上下文】\n$lastContextText\n\n【用户想表达的真实想法（母语语音）】\n$spokenNativeThought"
+        } else {
+            spokenNativeThought
+        }
+        tvContextBanner.text = "语音润色：${spokenNativeThought.take(20)}"
+        runPipelineTask(
+            mode = AssistMode.KEYWORD_EXPAND,
+            contextText = combined,
+            preferredTone = selectedToneName,
+            avoidReplies = emptyList(),
+            loadingLabel = "正在将母语想法润色成目标语言…",
+            visionTranscript = lastVisionTranscript
+        )
+    }
+
     private fun updateHoldToTalkVisual(elapsedMs: Long?) {
         if (holdToTalkCancelling) {
             btnHoldToTalk.setBackgroundResource(R.drawable.bg_badge_risk_high)
-            btnHoldToTalk.setTextColor(ContextCompat.getColor(this, R.color.risk_high_text))
-            btnHoldToTalk.text = "松手取消录音"
+            btnHoldToTalk.setTextColor(ContextCompat.getColor(themedContext, R.color.risk_high_text))
+            btnHoldToTalk.text = themedContext.getString(R.string.ime_hold_release_cancel)
             setStatusBannerForActiveMode("松手即可取消本次录音")
         } else {
             btnHoldToTalk.setBackgroundResource(R.drawable.bg_pill_primary)
-            btnHoldToTalk.setTextColor(ContextCompat.getColor(this, R.color.text_on_dark))
+            btnHoldToTalk.setTextColor(
+                ThemeAndLocaleHelper.resolveColor(themedContext, com.google.android.material.R.attr.colorOnPrimary)
+            )
             val secLabel = if (elapsedMs != null) String.format("%.1fs", elapsedMs / 1000f) else "…"
             btnHoldToTalk.text = "正在听 · $secLabel（上滑取消）"
         }
@@ -1660,8 +1682,14 @@ class AiReplyInputMethodService : InputMethodService() {
 
     private fun resetHoldToTalkVisual() {
         btnHoldToTalk.setBackgroundResource(R.drawable.bg_chip_recommended)
-        btnHoldToTalk.setTextColor(ContextCompat.getColor(this, R.color.accent_primary_dark))
-        btnHoldToTalk.text = "🎤 按住说话（纯语音直出）"
+        btnHoldToTalk.setTextColor(
+            ThemeAndLocaleHelper.resolveColor(themedContext, com.google.android.material.R.attr.colorOnPrimaryContainer)
+        )
+        btnHoldToTalk.text = if (voiceInputMode == VoiceInputMode.POLISH) {
+            themedContext.getString(R.string.ime_hold_to_talk_polish)
+        } else {
+            themedContext.getString(R.string.ime_hold_to_talk_direct)
+        }
     }
 
     private fun setStatusBannerForActiveMode(msg: String) {
@@ -1674,69 +1702,42 @@ class AiReplyInputMethodService : InputMethodService() {
 
     private fun startNativeSpeechRecognizer(target: VoiceTarget, baseReplyForRefine: String) {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            val msg = "未配置云端 API Key 且当前设备无系统语音服务，请先到「设置」→「模型」配置密钥。"
+            val msg = "未配置云端 API Key 且无系统语音服务，请先在「设置 → 模型与语音」配置密钥。"
             if (target == VoiceTarget.ASK_AI) showAskError(msg) else showMessage(msg)
             return
         }
-
         voiceTarget = target
         try {
-            if (speechRecognizer == null) {
-                speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
-            }
+            if (speechRecognizer == null) speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
             speechRecognizer?.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
                     isListeningVoice = true
-                    when (voiceTarget) {
-                        VoiceTarget.DIRECT_DICTATION -> {
-                            btnHoldToTalk.setBackgroundResource(R.drawable.bg_pill_primary)
-                            btnHoldToTalk.setTextColor(ContextCompat.getColor(this@AiReplyInputMethodService, R.color.text_on_dark))
-                            btnHoldToTalk.text = "离线语音聆听中…"
-                        }
-                        VoiceTarget.ASK_AI -> {
-                            tvAskHeaderStatus.text = "🎤 正在聆听你的问题…说完自动发问"
-                            btnAskVoice.text = "● 聆听中"
-                        }
-                        VoiceTarget.REFINE_REPLY -> {
-                            tvContextBanner.text = "🎤 正在聆听要求…说完自动整理"
-                            renderQuickRefineChips()
-                        }
-                    }
+                    btnHoldToTalk.text = "离线语音聆听中…"
                 }
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() {
                     isListeningVoice = false
-                    btnAskVoice.text = "🎤 语音问"
                     resetHoldToTalkVisual()
                     renderQuickRefineChips()
                 }
                 override fun onError(error: Int) {
                     isListeningVoice = false
-                    btnAskVoice.text = "🎤 语音问"
                     resetHoldToTalkVisual()
                     renderQuickRefineChips()
                     setStatusBannerForActiveMode("未识别到清晰语音，请重试")
                 }
                 override fun onResults(results: Bundle?) {
                     isListeningVoice = false
-                    btnAskVoice.text = "🎤 语音问"
                     resetHoldToTalkVisual()
                     renderQuickRefineChips()
-                    val spoken = results
-                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        ?.firstOrNull()
-                        ?.trim()
-                        .orEmpty()
-                    if (spoken.isNotEmpty()) {
-                        onVoiceTranscribed(spoken, voiceTarget, baseReplyForRefine)
-                    }
+                    val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
+                    if (spoken.isNotEmpty()) onVoiceTranscribed(spoken, voiceTarget, baseReplyForRefine)
                 }
                 override fun onPartialResults(partialResults: Bundle?) {}
                 override fun onEvent(eventType: Int, params: Bundle?) {}
             })
-
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
@@ -1745,11 +1746,8 @@ class AiReplyInputMethodService : InputMethodService() {
             speechRecognizer?.startListening(intent)
         } catch (_: Exception) {
             isListeningVoice = false
-            btnAskVoice.text = "🎤 语音问"
             resetHoldToTalkVisual()
-            renderQuickRefineChips()
-            val msg = "离线语音识别启动失败，请配置云端密钥或改用文字输入。"
-            if (target == VoiceTarget.ASK_AI) showAskError(msg) else showMessage(msg)
+            showMessage("语音识别启动失败，请配置云端密钥或改用文字输入。")
         }
     }
 
@@ -1765,29 +1763,26 @@ class AiReplyInputMethodService : InputMethodService() {
             speechRecognizer?.stopListening()
         } catch (_: Exception) {
         }
-        if (rootView != null) {
-            resetHoldToTalkVisual()
-        }
+        if (rootView != null) resetHoldToTalkVisual()
     }
 
-    private fun executeRefineTask(
-        baseReply: String,
-        instruction: String,
-        label: String,
-        splitIntoTwo: Boolean
-    ) {
+    // =========================================================================
+    // PIPELINE EXECUTION & RENDERING
+    // =========================================================================
+
+    private fun executeRefineTask(baseReply: String, instruction: String, label: String, splitIntoTwo: Boolean) {
         val apiKey = repository.getApiKey()
         if (apiKey.isBlank()) {
-            showMessage("请先在「设置」→「模型」配置 API Key。")
+            showMessage("请先在「设置 → 模型与语音」配置 API Key。")
             return
         }
         val pack = repository.getActiveScenarioPack()
         val judge = lastJudge ?: JudgeResult(
             intent = pack.judgeSchema.intents.firstOrNull() ?: "自然沟通",
             confidence = 0.75f,
-            subtext = "基于当前基准内容执行定向微调",
+            subtext = "基于当前基准内容定向微调",
             risk = 2,
-            riskReason = "保持原意与边界、不编造未写明事实",
+            riskReason = "保持原意与边界",
             pacing = pack.judgeSchema.pacingOptions.firstOrNull() ?: "平缓接话",
             recommendedTones = pack.tones.take(1).map { it.name },
             riskLabel = pack.judgeSchema.riskLabel,
@@ -1795,37 +1790,31 @@ class AiReplyInputMethodService : InputMethodService() {
         )
 
         activeJob?.cancel()
+        applyReplyPanelState(ReplyPanelState.RESULT)
         setLoading(true, label)
 
         activeJob = serviceScope.launch {
             try {
-                val config = repository.getConfig()
-                val persona = repository.getActivePersona()
-                val selfProfile = repository.getSelfProfile()
-
                 val response = pipeline.executeRefine(
                     baseReply = baseReply,
                     refineInstruction = instruction,
                     contextText = lastContextText,
                     existingJudge = judge,
-                    persona = persona,
+                    persona = repository.getActivePersona(),
                     tones = pack.tones,
                     activeToneName = selectedToneName,
-                    config = config,
+                    config = repository.getConfig(),
                     apiKey = apiKey,
-                    selfProfile = selfProfile,
+                    selfProfile = repository.getSelfProfile(),
                     scenarioPack = pack,
                     splitIntoTwo = splitIntoTwo
                 )
                 renderResponse(response)
             } catch (_: CancellationException) {
-                // User cancelled
             } catch (e: Exception) {
                 showMessage(e.message ?: "微调失败，请重试。")
             } finally {
-                if (activeJob == coroutineContext[Job]) {
-                    setLoading(false)
-                }
+                if (activeJob == coroutineContext[Job]) setLoading(false)
             }
         }
     }
@@ -1840,54 +1829,47 @@ class AiReplyInputMethodService : InputMethodService() {
     ) {
         val apiKey = repository.getApiKey()
         if (apiKey.isBlank()) {
-            showMessage("尚未配置 API Key，请点击右下角「设置」→「模型」完成配置。")
+            showMessage("尚未配置 API Key，请点右下角「设置 → 模型与语音」完成配置。")
             return
         }
-
         activeJob?.cancel()
+        applyReplyPanelState(ReplyPanelState.RESULT)
         setLoading(true, loadingLabel)
 
         activeJob = serviceScope.launch {
             try {
                 val config = repository.getConfig()
                 val pack = repository.getActiveScenarioPack()
-                val persona = repository.getActivePersona()
-                val selfProfile = repository.getSelfProfile()
-                val tones = pack.tones
-                val jevKey = repository.getJevApiKey()
-
                 val response = pipeline.execute(
                     mode = mode,
                     contextText = contextText,
-                    persona = persona,
-                    tones = tones,
+                    persona = repository.getActivePersona(),
+                    tones = pack.tones,
                     config = config,
                     apiKey = apiKey,
-                    jevApiKey = jevKey,
+                    jevApiKey = repository.getJevApiKey(),
                     preferredToneName = preferredTone,
                     avoidReplies = avoidReplies,
                     visionTranscript = visionTranscript,
-                    selfProfile = selfProfile,
+                    selfProfile = repository.getSelfProfile(),
                     scenarioPack = pack,
                     onJudgeReady = { judge ->
                         renderJudgeOnly(judge)
                         setLoading(true, "阶段 2/2：研判已就绪，正在起草候选…")
                     }
                 )
-
                 lastMode = mode
-                lastContextText = contextText
+                if (mode != AssistMode.KEYWORD_EXPAND || lastContextText.isBlank()) {
+                    lastContextText = contextText
+                }
                 lastVisionTranscript = visionTranscript
                 renderResponse(response)
                 panelScrollView.scrollTo(0, 0)
             } catch (_: CancellationException) {
-                // User stopped
             } catch (e: Exception) {
-                showMessage(e.message ?: "生成失败，请检查网络或模型配置。")
+                showMessage(e.message ?: "生成失败，请检查网络或配置。")
             } finally {
-                if (activeJob == coroutineContext[Job]) {
-                    setLoading(false)
-                }
+                if (activeJob == coroutineContext[Job]) setLoading(false)
             }
         }
     }
@@ -1902,23 +1884,31 @@ class AiReplyInputMethodService : InputMethodService() {
         when {
             judge.risk >= 7 -> {
                 tvJudgeRisk.setBackgroundResource(R.drawable.bg_badge_risk_high)
-                tvJudgeRisk.setTextColor(ContextCompat.getColor(this, R.color.risk_high_text))
+                tvJudgeRisk.setTextColor(ContextCompat.getColor(themedContext, R.color.risk_high_text))
             }
             judge.risk >= 4 -> {
                 tvJudgeRisk.setBackgroundResource(R.drawable.bg_badge_risk_mid)
-                tvJudgeRisk.setTextColor(ContextCompat.getColor(this, R.color.risk_mid_text))
+                tvJudgeRisk.setTextColor(ContextCompat.getColor(themedContext, R.color.risk_mid_text))
             }
             else -> {
                 tvJudgeRisk.setBackgroundResource(R.drawable.bg_badge_risk_low)
-                tvJudgeRisk.setTextColor(ContextCompat.getColor(this, R.color.risk_low_text))
+                tvJudgeRisk.setTextColor(ContextCompat.getColor(themedContext, R.color.risk_low_text))
             }
         }
 
         tvJudgePacing.text = judge.pacing
         val trackShort = if (judge.track.contains("Jev")) "Jev" else "LLM"
-        tvJudgeMeta.text = if (judge.fromCache) "$trackShort · 复用研判" else trackShort
-        tvJudgeSubtext.text = "潜台词：${judge.subtext}"
-        tvJudgeRiskReason.text = "雷区：${judge.riskReason}"
+        tvJudgeMeta.text = if (judge.fromCache) "$trackShort · 缓存" else trackShort
+
+        if (judge.originalGistInUiLang.isNotBlank()) {
+            tvJudgeOriginalGist.visibility = View.VISIBLE
+            tvJudgeOriginalGist.text = themedContext.getString(R.string.ime_gist_prefix) + judge.originalGistInUiLang
+        } else {
+            tvJudgeOriginalGist.visibility = View.GONE
+        }
+
+        tvJudgeSubtext.text = themedContext.getString(R.string.ime_subtext_prefix) + judge.subtext
+        tvJudgeRiskReason.text = themedContext.getString(R.string.ime_risk_reason_prefix) + judge.riskReason
 
         if (!judge.cautionBanner.isNullOrBlank()) {
             tvCautionBanner.visibility = View.VISIBLE
@@ -1943,28 +1933,27 @@ class AiReplyInputMethodService : InputMethodService() {
             factConfirmCard.visibility = View.GONE
             return
         }
-        for (f in filtered) {
-            pendingFactSelections[f] = true
-        }
+        for (f in filtered) pendingFactSelections[f] = true
         factConfirmCard.visibility = View.VISIBLE
         renderFactChips()
     }
 
     private fun renderFactChips() {
         factChipsContainer.removeAllViews()
-        val dp = resources.displayMetrics.density
+        val dp = themedContext.resources.displayMetrics.density
+        val colorOnPrimaryContainer = ThemeAndLocaleHelper.resolveColor(
+            themedContext, com.google.android.material.R.attr.colorOnPrimaryContainer
+        )
+        val colorVariant = ThemeAndLocaleHelper.resolveColor(
+            themedContext, com.google.android.material.R.attr.colorOnSurfaceVariant
+        )
         for ((fact, checked) in pendingFactSelections) {
-            val chip = TextView(this).apply {
+            val chip = TextView(themedContext).apply {
                 text = if (checked) "☑ $fact" else "☐ $fact"
                 textSize = 11f
                 setPadding((8 * dp).toInt(), (4 * dp).toInt(), (8 * dp).toInt(), (4 * dp).toInt())
-                if (checked) {
-                    setBackgroundResource(R.drawable.bg_chip_recommended)
-                    setTextColor(ContextCompat.getColor(this@AiReplyInputMethodService, R.color.accent_primary_dark))
-                } else {
-                    setBackgroundResource(R.drawable.bg_chip_default)
-                    setTextColor(ContextCompat.getColor(this@AiReplyInputMethodService, R.color.text_secondary))
-                }
+                setBackgroundResource(if (checked) R.drawable.bg_chip_recommended else R.drawable.bg_chip_default)
+                setTextColor(if (checked) colorOnPrimaryContainer else colorVariant)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
@@ -1986,7 +1975,7 @@ class AiReplyInputMethodService : InputMethodService() {
         }
         val activePersona = repository.getActivePersona()
         if (activePersona.isGeneric) {
-            tvContextBanner.text = "当前为通用对象，请先切换具体档案再写入"
+            tvContextBanner.text = "当前为通用对象，请先切换具体档案"
             return
         }
         val merged = FactMemoryMerger.mergeConfirmedFacts(activePersona, confirmed)
@@ -1998,22 +1987,17 @@ class AiReplyInputMethodService : InputMethodService() {
 
     private fun handleAppendClipboardOnly() {
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        val clip = clipboard?.primaryClip
-        val rawText = if (clip != null && clip.itemCount > 0) {
-            clip.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
-        } else {
-            ""
-        }
+        val rawText = clipboard?.primaryClip?.takeIf { it.itemCount > 0 }
+            ?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
         if (rawText.isEmpty()) {
             tvContextBanner.text = "剪贴板为空，无法追加"
             return
         }
         val added = clipboardBuffer.append(rawText)
-        val count = clipboardBuffer.count()
         tvContextBanner.text = if (added) {
-            "已拼接第 ${count} 条剪贴板，点「读剪贴板」统一研判"
+            "已拼接第 ${clipboardBuffer.count()} 条消息，点「读剪贴板」统一研判"
         } else {
-            "该条已在缓存中（共 ${count} 条）"
+            "该条已在缓存中（共 ${clipboardBuffer.count()} 条）"
         }
     }
 
@@ -2030,45 +2014,71 @@ class AiReplyInputMethodService : InputMethodService() {
     private fun refreshHeaderAndChips() {
         val pack = repository.getActiveScenarioPack()
         val persona = repository.getActivePersona()
-        btnScenarioPack.text = "${pack.icon} ${pack.name.take(4)} ▾"
-        btnPersona.text = "${persona.name} ▾"
+        val config = repository.getConfig()
+
+        // Merged [场景 · 对象 ▾] single pill — zero crowding!
+        btnContextPicker.text = "${pack.icon} ${pack.name.take(4)} · ${persona.name} ▾"
+        btnTargetLang.text = when (config.replyLanguage) {
+            ReplyLanguage.AUTO -> themedContext.getString(R.string.ime_target_lang_auto)
+            ReplyLanguage.ZH -> themedContext.getString(R.string.ime_target_lang_zh)
+            ReplyLanguage.ZH_HK -> themedContext.getString(R.string.ime_target_lang_hk)
+            ReplyLanguage.EN -> themedContext.getString(R.string.ime_target_lang_en)
+        }
+
         val oneTapReady = ScreenshotRouteResolver.resolve(
             accessibilityServiceRunning = ScreenCaptureAccessibilityService.isEnabled(),
             sdkInt = Build.VERSION.SDK_INT
         ) == ScreenshotCaptureRoute.ONE_TAP_ACCESSIBILITY
-        btnReadScreenshot.text = if (oneTapReady) "一键截屏" else "读截图"
-        btnAskScreenshot.text = if (oneTapReady) "一键截屏问" else "读截图问"
+        tvIdleScreenshotTitle.text = if (oneTapReady) {
+            themedContext.getString(R.string.ime_idle_onetap_title)
+        } else {
+            themedContext.getString(R.string.ime_idle_screenshot_title)
+        }
+        btnAskScreenshot.text = if (oneTapReady) {
+            themedContext.getString(R.string.ime_ask_onetap_screenshot)
+        } else {
+            themedContext.getString(R.string.ime_ask_screenshot)
+        }
+
+        updateIdleAppendBadge()
         renderToneChips()
         renderQuickRefineChips()
         renderQuickFollowUps()
+    }
+
+    private fun updateIdleAppendBadge() {
+        val count = clipboardBuffer.count()
+        btnIdleAppendClip.text = if (count > 0) "+追加($count)" else "+追加"
     }
 
     private fun renderToneChips() {
         toneChipsContainer.removeAllViews()
         val tones = repository.getActiveScenarioPack().tones
         val recommended = lastJudge?.recommendedTones.orEmpty().toSet()
-        val dp = resources.displayMetrics.density
+        val dp = themedContext.resources.displayMetrics.density
+        val colorOnPrimary = ThemeAndLocaleHelper.resolveColor(themedContext, com.google.android.material.R.attr.colorOnPrimary)
+        val colorOnPrimaryContainer = ThemeAndLocaleHelper.resolveColor(themedContext, com.google.android.material.R.attr.colorOnPrimaryContainer)
+        val colorOnSurface = ThemeAndLocaleHelper.resolveColor(themedContext, com.google.android.material.R.attr.colorOnSurface)
 
         for (tone in tones) {
             val isSelected = tone.name == selectedToneName
             val isRecommended = tone.name in recommended
-
-            val chip = TextView(this).apply {
+            val chip = TextView(themedContext).apply {
                 text = if (isRecommended) "★ ${tone.name}" else tone.name
                 textSize = 11.5f
                 setPadding((10 * dp).toInt(), (4 * dp).toInt(), (10 * dp).toInt(), (4 * dp).toInt())
                 when {
                     isSelected -> {
                         setBackgroundResource(R.drawable.bg_chip_selected)
-                        setTextColor(ContextCompat.getColor(this@AiReplyInputMethodService, R.color.text_on_dark))
+                        setTextColor(colorOnPrimary)
                     }
                     isRecommended -> {
                         setBackgroundResource(R.drawable.bg_chip_recommended)
-                        setTextColor(ContextCompat.getColor(this@AiReplyInputMethodService, R.color.accent_primary_dark))
+                        setTextColor(colorOnPrimaryContainer)
                     }
                     else -> {
                         setBackgroundResource(R.drawable.bg_chip_default)
-                        setTextColor(ContextCompat.getColor(this@AiReplyInputMethodService, R.color.text_primary))
+                        setTextColor(colorOnSurface)
                     }
                 }
                 layoutParams = LinearLayout.LayoutParams(
@@ -2084,37 +2094,38 @@ class AiReplyInputMethodService : InputMethodService() {
     private fun renderQuickRefineChips() {
         quickRefineContainer.removeAllViews()
         val pack = repository.getActiveScenarioPack()
-        val dp = resources.displayMetrics.density
+        val dp = themedContext.resources.displayMetrics.density
+        val colorPrimary = ThemeAndLocaleHelper.resolveColor(themedContext, com.google.android.material.R.attr.colorPrimary)
+        val colorOnSurface = ThemeAndLocaleHelper.resolveColor(themedContext, com.google.android.material.R.attr.colorOnSurface)
+        val colorVariant = ThemeAndLocaleHelper.resolveColor(themedContext, com.google.android.material.R.attr.colorOnSurfaceVariant)
 
-        val appendBtn = TextView(this).apply {
-            val count = clipboardBuffer.count()
-            text = if (count > 0) "+追加($count)" else "+追加剪贴板"
+        // Refresh batch inside co-edit drawer (cleanly hidden in Idle state!)
+        val refreshPill = TextView(themedContext).apply {
+            text = themedContext.getString(R.string.ime_btn_refresh)
             textSize = 11f
             setPadding((9 * dp).toInt(), (3 * dp).toInt(), (9 * dp).toInt(), (3 * dp).toInt())
             setBackgroundResource(R.drawable.bg_pill_action)
-            setTextColor(ContextCompat.getColor(this@AiReplyInputMethodService, R.color.text_primary))
+            setTextColor(colorPrimary)
+            setTypeface(null, android.graphics.Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { marginEnd = (5 * dp).toInt() }
-            setOnClickListener {
-                handleAppendClipboardOnly()
-                renderQuickRefineChips()
-            }
+            setOnClickListener { handleRefreshBatch() }
         }
-        quickRefineContainer.addView(appendBtn)
+        quickRefineContainer.addView(refreshPill)
 
-        val voiceBtn = TextView(this).apply {
+        val voiceBtn = TextView(themedContext).apply {
             val listeningRefine = (isListeningVoice || isRecordingCloudVoice) && voiceTarget == VoiceTarget.REFINE_REPLY
             text = if (listeningRefine) "● 完成语音" else "🎤 语音改"
             textSize = 11f
             setPadding((9 * dp).toInt(), (3 * dp).toInt(), (9 * dp).toInt(), (3 * dp).toInt())
             if (listeningRefine) {
                 setBackgroundResource(R.drawable.bg_badge_risk_high)
-                setTextColor(ContextCompat.getColor(this@AiReplyInputMethodService, R.color.risk_high_text))
+                setTextColor(ContextCompat.getColor(themedContext, R.color.risk_high_text))
             } else {
                 setBackgroundResource(R.drawable.bg_pill_action)
-                setTextColor(ContextCompat.getColor(this@AiReplyInputMethodService, R.color.accent_primary_dark))
+                setTextColor(colorPrimary)
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -2124,13 +2135,32 @@ class AiReplyInputMethodService : InputMethodService() {
         }
         quickRefineContainer.addView(voiceBtn)
 
+        val appendBtn = TextView(themedContext).apply {
+            val count = clipboardBuffer.count()
+            text = if (count > 0) "+追加($count)" else "+追加剪贴板"
+            textSize = 11f
+            setPadding((9 * dp).toInt(), (3 * dp).toInt(), (9 * dp).toInt(), (3 * dp).toInt())
+            setBackgroundResource(R.drawable.bg_pill_action)
+            setTextColor(colorOnSurface)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = (5 * dp).toInt() }
+            setOnClickListener {
+                handleAppendClipboardOnly()
+                updateIdleAppendBadge()
+                renderQuickRefineChips()
+            }
+        }
+        quickRefineContainer.addView(appendBtn)
+
         for (action in pack.quickRefines) {
-            val pill = TextView(this).apply {
+            val pill = TextView(themedContext).apply {
                 text = action.label
                 textSize = 11f
                 setPadding((9 * dp).toInt(), (3 * dp).toInt(), (9 * dp).toInt(), (3 * dp).toInt())
                 setBackgroundResource(R.drawable.bg_pill_action)
-                setTextColor(ContextCompat.getColor(this@AiReplyInputMethodService, R.color.text_secondary))
+                setTextColor(colorVariant)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
@@ -2143,81 +2173,85 @@ class AiReplyInputMethodService : InputMethodService() {
 
     private fun renderQuickFollowUps() {
         val followUps = repository.getActiveScenarioPack().quickFollowUps
-        quickFollowUpsContainer.removeAllViews()
-        if (followUps.isEmpty()) {
-            quickFollowUpsScroll.visibility = View.GONE
-            return
-        }
-        quickFollowUpsScroll.visibility = View.VISIBLE
-        val dp = resources.displayMetrics.density
-
-        val label = TextView(this).apply {
-            text = "快捷追问:"
-            textSize = 10.5f
-            setTextColor(ContextCompat.getColor(this@AiReplyInputMethodService, R.color.text_muted))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = (5 * dp).toInt() }
-        }
-        quickFollowUpsContainer.addView(label)
-
-        for (followUp in followUps) {
-            val chip = TextView(this).apply {
-                text = followUp
-                textSize = 11f
-                setPadding((9 * dp).toInt(), (3 * dp).toInt(), (9 * dp).toInt(), (3 * dp).toInt())
-                setBackgroundResource(R.drawable.bg_chip_recommended)
-                setTextColor(ContextCompat.getColor(this@AiReplyInputMethodService, R.color.accent_primary_dark))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { marginEnd = (5 * dp).toInt() }
-                setOnClickListener {
-                    insertTextIntoInput(followUp, replaceDraft = false)
-                    tvContextBanner.text = "已一键上屏追问（未发送）"
+        val populate: (HorizontalScrollView, LinearLayout) -> Unit = { scroll, container ->
+            container.removeAllViews()
+            if (followUps.isEmpty()) {
+                scroll.visibility = View.GONE
+            } else {
+                scroll.visibility = View.VISIBLE
+                val dp = themedContext.resources.displayMetrics.density
+                val colorOnPrimaryContainer = ThemeAndLocaleHelper.resolveColor(
+                    themedContext, com.google.android.material.R.attr.colorOnPrimaryContainer
+                )
+                for (followUp in followUps) {
+                    val chip = TextView(themedContext).apply {
+                        text = followUp
+                        textSize = 11f
+                        setPadding((9 * dp).toInt(), (3 * dp).toInt(), (9 * dp).toInt(), (3 * dp).toInt())
+                        setBackgroundResource(R.drawable.bg_chip_recommended)
+                        setTextColor(colorOnPrimaryContainer)
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { marginEnd = (5 * dp).toInt() }
+                        setOnClickListener {
+                            insertTextIntoInput(followUp, replaceDraft = false)
+                            tvContextBanner.text = "已一键上屏追问（未发送）"
+                        }
+                    }
+                    container.addView(chip)
                 }
             }
-            quickFollowUpsContainer.addView(chip)
         }
+        populate(idleFollowUpsScroll, idleFollowUpsContainer)
+        populate(quickFollowUpsScroll, quickFollowUpsContainer)
     }
 
     private fun renderCandidates(candidates: List<ReplyCandidate>, activeTone: String) {
         candidatesContainer.removeAllViews()
-        val inflater = LayoutInflater.from(this)
+        val inflater = LayoutInflater.from(themedContext)
         for (candidate in candidates) {
             val itemView = inflater.inflate(R.layout.item_candidate_reply, candidatesContainer, false)
             val tvMeta = itemView.findViewById<TextView>(R.id.tvCandidateMeta)
             val tvText = itemView.findViewById<TextView>(R.id.tvCandidateText)
+            val tvBackTrans = itemView.findViewById<TextView>(R.id.tvCandidateBackTranslation)
+            val btnTune = itemView.findViewById<TextView>(R.id.btnTuneCard)
             val btnRewrite = itemView.findViewById<TextView>(R.id.btnRewriteThis)
             val segmentsRow = itemView.findViewById<LinearLayout>(R.id.segmentsRow)
             val btnSeg1 = itemView.findViewById<TextView>(R.id.btnSegment1)
             val btnSeg2 = itemView.findViewById<TextView>(R.id.btnSegment2)
 
             val angleText = candidate.angle.ifBlank { activeTone }
-            tvMeta.text = "$angleText · 适配 ${candidate.fitScore}%"
+            tvMeta.text = "$angleText · ${candidate.fitScore}%"
             tvText.text = if (candidate.segments.size >= 2) {
                 "① ${candidate.segments[0]}\n② ${candidate.segments[1]}"
             } else {
                 candidate.text
             }
 
-            btnRewrite.setOnClickListener {
-                startPlainTextRewrite(candidate.text)
+            if (candidate.backTranslation.isNotBlank()) {
+                tvBackTrans.visibility = View.VISIBLE
+                tvBackTrans.text = candidate.backTranslation
+            } else {
+                tvBackTrans.visibility = View.GONE
             }
+
+            btnTune.setOnClickListener { setCoEditExpanded(!coEditExpanded) }
+            btnRewrite.setOnClickListener { startPlainTextRewrite(candidate.text) }
 
             if (candidate.segments.size >= 2) {
                 segmentsRow.visibility = View.VISIBLE
-                btnSeg1.text = "第1句：${candidate.segments[0].take(10)}"
-                btnSeg2.text = "第2句：${candidate.segments[1].take(10)}"
+                btnSeg1.text = "① ${candidate.segments[0].take(10)}"
+                btnSeg2.text = "② ${candidate.segments[1].take(10)}"
                 btnSeg1.setOnClickListener { insertTextIntoInput(candidate.segments[0], replaceDraft = false) }
                 btnSeg2.setOnClickListener { insertTextIntoInput(candidate.segments[1], replaceDraft = false) }
             } else {
                 segmentsRow.visibility = View.GONE
             }
 
+            // CRITICAL INVARIANT: Clicking card commits ONLY target-language `candidate.text`, NEVER `backTranslation`!
             itemView.setOnClickListener {
-                val replace = lastMode == AssistMode.DRAFT_CHECK || lastMode == AssistMode.KEYWORD_EXPAND
+                val replace = lastMode == AssistMode.DRAFT_CHECK
                 insertTextIntoInput(candidate.text, replaceDraft = replace)
             }
             candidatesContainer.addView(itemView)
@@ -2226,31 +2260,27 @@ class AiReplyInputMethodService : InputMethodService() {
 
     private fun insertTextIntoInput(text: String, replaceDraft: Boolean) {
         val ic = currentInputConnection ?: return
-        if (replaceDraft) {
-            clearCurrentInputField()
-        }
+        if (replaceDraft) clearCurrentInputField()
         // Strictly commitText only; NEVER auto-send
         ic.commitText(text, 1)
         lastCommittedText = text
-        tvContextBanner.text = "已上屏（未发送，可点撤销）"
+        setStatusBannerForActiveMode("已上屏（未发送，可点撤销）")
     }
 
     private fun undoLastCommit() {
         val ic = currentInputConnection ?: return
         if (lastCommittedText.isEmpty()) {
-            tvContextBanner.text = "暂无可撤销的上屏内容"
+            setStatusBannerForActiveMode("暂无可撤销的上屏内容")
             return
         }
         val before = ic.getTextBeforeCursor(lastCommittedText.length, 0)?.toString().orEmpty()
         if (before == lastCommittedText) {
             ic.deleteSurroundingText(lastCommittedText.length, 0)
-            lastCommittedText = ""
-            tvContextBanner.text = "已撤销上次上屏"
         } else {
             ic.deleteSurroundingText(minOf(before.length, lastCommittedText.length), 0)
-            lastCommittedText = ""
-            tvContextBanner.text = "已尝试撤销上次上屏"
         }
+        lastCommittedText = ""
+        setStatusBannerForActiveMode("已撤销上次上屏")
     }
 
     private fun readCurrentInputFieldText(): String {
@@ -2287,20 +2317,17 @@ class AiReplyInputMethodService : InputMethodService() {
 
     private fun setLoading(loading: Boolean, statusText: String = "") {
         loadingContainer.visibility = if (loading) View.VISIBLE else View.GONE
-        if (statusText.isNotEmpty()) {
-            tvLoadingStatus.text = statusText
-        }
-        btnReadClipboard.isEnabled = !loading
-        btnReadScreenshot.isEnabled = !loading
-        btnCheckDraft.isEnabled = !loading
-        btnKeywordExpand.isEnabled = !loading
-        btnIcebreaker.isEnabled = !loading
-        btnRefreshBatch.isEnabled = !loading
+        if (statusText.isNotEmpty()) tvLoadingStatus.text = statusText
+        cardIdleScreenshot.isEnabled = !loading
+        cardIdleClipboard.isEnabled = !loading
+        cardIdleDraft.isEnabled = !loading
+        cardIdleIcebreaker.isEnabled = !loading
     }
 
     private fun showMessage(msg: String) {
+        applyReplyPanelState(ReplyPanelState.RESULT)
         tvPlaceholder.visibility = View.VISIBLE
         tvPlaceholder.text = msg
-        tvContextBanner.text = msg.take(24)
+        tvContextBanner.text = msg.take(28)
     }
 }

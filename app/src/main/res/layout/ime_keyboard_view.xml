@@ -3,23 +3,25 @@
     android:id="@+id/imeRoot"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@color/bg_ime"
+    android:background="?attr/colorSurfaceContainerLow"
     android:orientation="vertical"
-    android:paddingHorizontal="9dp"
-    android:paddingTop="6dp"
-    android:paddingBottom="44dp">
+    android:paddingHorizontal="10dp"
+    android:paddingTop="7dp"
+    android:paddingBottom="42dp">
 
-    <!-- Row 1: Dual-mode toggle (回消息 | 问 AI) + Mode-specific header controls -->
+    <!-- ===================================================================== -->
+    <!-- LAYER 1: SINGLE CLEAN TOP BAR (Zero button clutter)                   -->
+    <!-- ===================================================================== -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="32dp"
+        android:layout_height="34dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <!-- Dual-mode segmented switch -->
+        <!-- Compact Dual-mode segmented switch -->
         <LinearLayout
             android:layout_width="wrap_content"
-            android:layout_height="28dp"
+            android:layout_height="30dp"
             android:background="@drawable/bg_pill_action"
             android:gravity="center_vertical"
             android:orientation="horizontal"
@@ -32,8 +34,8 @@
                 android:background="@drawable/bg_chip_selected"
                 android:gravity="center"
                 android:paddingHorizontal="8dp"
-                android:text="回消息"
-                android:textColor="@color/text_on_dark"
+                android:text="@string/ime_mode_reply"
+                android:textColor="?attr/colorOnPrimary"
                 android:textSize="11sp"
                 android:textStyle="bold" />
 
@@ -43,63 +45,61 @@
                 android:layout_height="match_parent"
                 android:gravity="center"
                 android:paddingHorizontal="8dp"
-                android:text="问 AI"
-                android:textColor="@color/text_secondary"
+                android:text="@string/ime_mode_ask"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Reply mode header controls -->
+        <!-- Reply mode merged context pill + target language badge -->
         <LinearLayout
             android:id="@+id/replyHeaderControls"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_marginStart="5dp"
+            android:layout_marginStart="6dp"
             android:layout_weight="1"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
             <TextView
-                android:id="@+id/btnScenarioPack"
-                android:layout_width="wrap_content"
-                android:layout_height="28dp"
-                android:background="@drawable/bg_chip_recommended"
-                android:ellipsize="end"
-                android:gravity="center_vertical"
-                android:maxLines="1"
-                android:maxWidth="104dp"
-                android:paddingHorizontal="7dp"
-                android:text="💘 恋爱 ▾"
-                android:textColor="@color/accent_primary_dark"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/btnPersona"
+                android:id="@+id/btnContextPicker"
                 android:layout_width="0dp"
-                android:layout_height="28dp"
-                android:layout_marginStart="4dp"
+                android:layout_height="30dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_pill_action"
                 android:ellipsize="end"
                 android:gravity="center_vertical"
                 android:maxLines="1"
+                android:paddingHorizontal="9dp"
+                android:text="💘 恋爱 · 林晚 ▾"
+                android:textColor="?attr/colorOnSurface"
+                android:textSize="11.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnTargetLang"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginStart="5dp"
+                android:background="@drawable/bg_chip_recommended"
+                android:gravity="center"
+                android:minWidth="36dp"
                 android:paddingHorizontal="7dp"
-                android:text="林晚 ▾"
-                android:textColor="@color/text_primary"
+                android:text="@string/ime_target_lang_auto"
+                android:textColor="?attr/colorOnPrimaryContainer"
                 android:textSize="11sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/btnPrivacyClear"
                 android:layout_width="wrap_content"
-                android:layout_height="28dp"
-                android:layout_marginStart="4dp"
+                android:layout_height="30dp"
+                android:layout_marginStart="5dp"
                 android:background="@drawable/bg_pill_action"
                 android:gravity="center"
                 android:paddingHorizontal="7dp"
-                android:text="清屏"
-                android:textColor="@color/text_secondary"
+                android:text="@string/ime_btn_clear"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="11sp" />
         </LinearLayout>
 
@@ -121,499 +121,913 @@
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="自由多轮问答 · 回答不发给对方"
-                android:textColor="@color/text_secondary"
+                android:text="CueKey AI"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="11sp" />
 
             <TextView
                 android:id="@+id/btnAskNewChat"
                 android:layout_width="wrap_content"
-                android:layout_height="28dp"
+                android:layout_height="30dp"
                 android:layout_marginStart="4dp"
                 android:background="@drawable/bg_pill_action"
                 android:gravity="center"
                 android:paddingHorizontal="8dp"
-                android:text="新对话"
-                android:textColor="@color/accent_primary"
+                android:text="@string/ime_btn_new_chat"
+                android:textColor="?attr/colorPrimary"
                 android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- One-tap dismiss keyboard before taking a full-screen chat screenshot -->
+        <!-- One-tap hide keyboard -->
         <TextView
             android:id="@+id/btnHideForScreenshot"
             android:layout_width="wrap_content"
-            android:layout_height="28dp"
-            android:layout_marginStart="4dp"
+            android:layout_height="30dp"
+            android:layout_marginStart="5dp"
             android:background="@drawable/bg_pill_action"
-            android:contentDescription="收起截屏"
             android:gravity="center"
             android:paddingHorizontal="7dp"
-            android:text="收起"
-            android:textColor="@color/accent_primary_dark"
+            android:text="@string/ime_btn_hide"
+            android:textColor="?attr/colorPrimary"
             android:textSize="11sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- ========================================================= -->
-    <!-- MODE A: REPLY / SCENARIO PACK PANEL                       -->
-    <!-- ========================================================= -->
-    <LinearLayout
-        android:id="@+id/replyModeContainer"
+    <!-- ===================================================================== -->
+    <!-- LAYER 2: STATE-MACHINE MIDDLE CANVAS (Idle / Result / AskAI / Picker) -->
+    <!-- ===================================================================== -->
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
-        android:orientation="vertical">
+        android:layout_marginTop="6dp"
+        android:layout_weight="1">
 
-        <!-- Compact context status bar + V1.5 quick persona/VL fallback pills -->
+        <!-- MODE A: REPLY STATE MACHINE (IDLE <-> RESULT) -->
         <LinearLayout
+            android:id="@+id/replyModeContainer"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="3dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:layout_height="match_parent"
+            android:orientation="vertical">
 
-            <TextView
-                android:id="@+id/tvContextBanner"
-                android:layout_width="0dp"
+            <!-- Compact context status line + optional quick actions -->
+            <LinearLayout
+                android:id="@+id/contextStatusRow"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:paddingHorizontal="2dp"
-                android:text="先研判局势，再生成建议"
-                android:textColor="@color/text_secondary"
-                android:textSize="10.5sp" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="2dp">
 
-            <TextView
-                android:id="@+id/btnQuickCreatePersona"
-                android:layout_width="wrap_content"
-                android:layout_height="22dp"
-                android:layout_marginStart="4dp"
-                android:background="@drawable/bg_chip_recommended"
-                android:gravity="center"
-                android:paddingHorizontal="7dp"
-                android:text="+建档"
-                android:textColor="@color/accent_primary_dark"
-                android:textSize="10sp"
-                android:textStyle="bold"
-                android:visibility="gone" />
+                <TextView
+                    android:id="@+id/btnBackToIdle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="22dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_pill_action"
+                    android:gravity="center"
+                    android:paddingHorizontal="7dp"
+                    android:text="@string/ime_btn_back_idle"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textSize="10.5sp"
+                    android:visibility="gone" />
 
-            <TextView
-                android:id="@+id/btnFallbackToVl"
-                android:layout_width="wrap_content"
-                android:layout_height="22dp"
-                android:layout_marginStart="4dp"
+                <TextView
+                    android:id="@+id/tvContextBanner"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="@string/app_subtitle"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textSize="11sp" />
+
+                <TextView
+                    android:id="@+id/btnQuickCreatePersona"
+                    android:layout_width="wrap_content"
+                    android:layout_height="22dp"
+                    android:layout_marginStart="4dp"
+                    android:background="@drawable/bg_chip_recommended"
+                    android:gravity="center"
+                    android:paddingHorizontal="7dp"
+                    android:text="@string/ime_btn_quick_add_persona"
+                    android:textColor="?attr/colorOnPrimaryContainer"
+                    android:textSize="10sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/btnFallbackToVl"
+                    android:layout_width="wrap_content"
+                    android:layout_height="22dp"
+                    android:layout_marginStart="4dp"
+                    android:background="@drawable/bg_badge_risk_mid"
+                    android:gravity="center"
+                    android:paddingHorizontal="7dp"
+                    android:text="@string/ime_btn_use_vl"
+                    android:textColor="@color/risk_mid_text"
+                    android:textSize="10sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/btnToggleCoEdit"
+                    android:layout_width="wrap_content"
+                    android:layout_height="22dp"
+                    android:layout_marginStart="4dp"
+                    android:background="@drawable/bg_pill_action"
+                    android:gravity="center"
+                    android:paddingHorizontal="8dp"
+                    android:text="@string/ime_btn_tune"
+                    android:textColor="?attr/colorPrimary"
+                    android:textSize="10.5sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <!-- Staged Loading Banner with Stop -->
+            <LinearLayout
+                android:id="@+id/loadingContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
+                android:background="@drawable/bg_card"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="6dp"
+                android:visibility="gone">
+
+                <ProgressBar
+                    android:layout_width="15dp"
+                    android:layout_height="15dp"
+                    android:indeterminate="true" />
+
+                <TextView
+                    android:id="@+id/tvLoadingStatus"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="…"
+                    android:textColor="?attr/colorPrimary"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnStopRequest"
+                    android:layout_width="wrap_content"
+                    android:layout_height="24dp"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/bg_badge_risk_high"
+                    android:gravity="center"
+                    android:paddingHorizontal="9dp"
+                    android:text="@string/ime_btn_stop"
+                    android:textColor="@color/risk_high_text"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- Plain-text step-by-step rewrite banner -->
+            <LinearLayout
+                android:id="@+id/rewriteStepBanner"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
                 android:background="@drawable/bg_badge_risk_mid"
-                android:gravity="center"
-                android:paddingHorizontal="7dp"
-                android:text="用 VL 看图"
-                android:textColor="@color/risk_mid_text"
-                android:textSize="10sp"
-                android:textStyle="bold"
-                android:visibility="gone" />
-        </LinearLayout>
-
-        <!-- Row 2: 5 Primary context & co-editing triggers -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="32dp"
-            android:layout_marginTop="4dp"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/btnReadClipboard"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_marginEnd="4dp"
-                android:layout_weight="1.15"
-                android:background="@drawable/bg_pill_primary"
-                android:gravity="center"
-                android:maxLines="1"
-                android:text="读剪贴板"
-                android:textColor="@color/text_on_dark"
-                android:textSize="11.5sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/btnReadScreenshot"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_marginEnd="4dp"
-                android:layout_weight="1"
-                android:background="@drawable/bg_pill_action"
-                android:gravity="center"
-                android:maxLines="1"
-                android:text="读截图"
-                android:textColor="@color/text_primary"
-                android:textSize="11.5sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/btnCheckDraft"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_marginEnd="4dp"
-                android:layout_weight="1.05"
-                android:background="@drawable/bg_pill_action"
-                android:gravity="center"
-                android:maxLines="1"
-                android:text="体检草稿"
-                android:textColor="@color/text_primary"
-                android:textSize="11.5sp" />
-
-            <TextView
-                android:id="@+id/btnKeywordExpand"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_marginEnd="4dp"
-                android:layout_weight="1"
-                android:background="@drawable/bg_pill_action"
-                android:gravity="center"
-                android:maxLines="1"
-                android:text="帮我写"
-                android:textColor="@color/accent_primary_dark"
-                android:textSize="11.5sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/btnIcebreaker"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="0.85"
-                android:background="@drawable/bg_pill_action"
-                android:gravity="center"
-                android:maxLines="1"
-                android:text="破冰"
-                android:textColor="@color/text_primary"
-                android:textSize="11.5sp" />
-        </LinearLayout>
-
-        <!-- Row 3: Dynamic strategy tones from active ScenarioPack -->
-        <HorizontalScrollView
-            android:layout_width="match_parent"
-            android:layout_height="30dp"
-            android:layout_marginTop="4dp"
-            android:overScrollMode="never"
-            android:scrollbars="none">
-
-            <LinearLayout
-                android:id="@+id/toneChipsContainer"
-                android:layout_width="wrap_content"
-                android:layout_height="match_parent"
                 android:gravity="center_vertical"
-                android:orientation="horizontal" />
-        </HorizontalScrollView>
-
-        <!-- Row 4: Dynamic one-tap QuickRefine pills + Voice refine -->
-        <HorizontalScrollView
-            android:id="@+id/quickRefineScroll"
-            android:layout_width="match_parent"
-            android:layout_height="28dp"
-            android:layout_marginTop="4dp"
-            android:overScrollMode="never"
-            android:scrollbars="none">
-
-            <LinearLayout
-                android:id="@+id/quickRefineContainer"
-                android:layout_width="wrap_content"
-                android:layout_height="match_parent"
-                android:gravity="center_vertical"
-                android:orientation="horizontal" />
-        </HorizontalScrollView>
-
-        <!-- Row 4b: Quick Follow-Ups Strip (only shown for ai_prompt or packs with quickFollowUps) -->
-        <HorizontalScrollView
-            android:id="@+id/quickFollowUpsScroll"
-            android:layout_width="match_parent"
-            android:layout_height="28dp"
-            android:layout_marginTop="4dp"
-            android:overScrollMode="never"
-            android:scrollbars="none"
-            android:visibility="gone">
-
-            <LinearLayout
-                android:id="@+id/quickFollowUpsContainer"
-                android:layout_width="wrap_content"
-                android:layout_height="match_parent"
-                android:gravity="center_vertical"
-                android:orientation="horizontal" />
-        </HorizontalScrollView>
-
-        <!-- Plain-text step-by-step rewrite banner -->
-        <LinearLayout
-            android:id="@+id/rewriteStepBanner"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:background="@drawable/bg_badge_risk_mid"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="9dp"
-            android:paddingVertical="5dp"
-            android:visibility="gone">
-
-            <TextView
-                android:id="@+id/tvRewriteTarget"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:maxLines="2"
-                android:text="待改原句：请切系统键盘输入白话要求后点右侧"
-                android:textColor="@color/risk_mid_text"
-                android:textSize="11sp" />
-
-            <TextView
-                android:id="@+id/btnApplyRewrite"
-                android:layout_width="wrap_content"
-                android:layout_height="26dp"
-                android:layout_marginStart="6dp"
-                android:background="@drawable/bg_pill_primary"
-                android:gravity="center"
+                android:orientation="horizontal"
                 android:paddingHorizontal="9dp"
-                android:text="按要求改写"
-                android:textColor="@color/text_on_dark"
-                android:textSize="11sp"
-                android:textStyle="bold" />
+                android:paddingVertical="5dp"
+                android:visibility="gone">
 
-            <TextView
-                android:id="@+id/btnCancelRewrite"
-                android:layout_width="wrap_content"
-                android:layout_height="26dp"
-                android:layout_marginStart="4dp"
-                android:background="@drawable/bg_pill_action"
+                <TextView
+                    android:id="@+id/tvRewriteTarget"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:textColor="@color/risk_mid_text"
+                    android:textSize="11sp" />
+
+                <TextView
+                    android:id="@+id/btnApplyRewrite"
+                    android:layout_width="wrap_content"
+                    android:layout_height="26dp"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/bg_pill_primary"
+                    android:gravity="center"
+                    android:paddingHorizontal="9dp"
+                    android:text="按要求改写"
+                    android:textColor="?attr/colorOnPrimary"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnCancelRewrite"
+                    android:layout_width="wrap_content"
+                    android:layout_height="26dp"
+                    android:layout_marginStart="4dp"
+                    android:background="@drawable/bg_pill_action"
+                    android:gravity="center"
+                    android:paddingHorizontal="7dp"
+                    android:text="×"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <!-- STATE 1: IDLE — Clean 2x2 Rounded Action Cards (Breathing room!) -->
+            <LinearLayout
+                android:id="@+id/idleActionGrid"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_marginTop="6dp"
+                android:layout_weight="1"
                 android:gravity="center"
-                android:paddingHorizontal="7dp"
-                android:text="取消"
-                android:textColor="@color/text_secondary"
-                android:textSize="11sp" />
+                android:orientation="vertical">
+
+                <!-- Quick Follow-Ups Strip in Idle ONLY for ai_prompt pack -->
+                <HorizontalScrollView
+                    android:id="@+id/idleFollowUpsScroll"
+                    android:layout_width="match_parent"
+                    android:layout_height="28dp"
+                    android:layout_marginBottom="6dp"
+                    android:overScrollMode="never"
+                    android:scrollbars="none"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:id="@+id/idleFollowUpsContainer"
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal" />
+                </HorizontalScrollView>
+
+                <!-- Row 1 of 2x2 Grid -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:orientation="horizontal">
+
+                    <!-- Card 1: Screenshot / One-Tap Capture (Primary accent card) -->
+                    <LinearLayout
+                        android:id="@+id/cardIdleScreenshot"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_idle_card"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="vertical"
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="10dp">
+
+                        <TextView
+                            android:id="@+id/tvIdleScreenshotTitle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/ime_idle_screenshot_title"
+                            android:textColor="?attr/colorPrimary"
+                            android:textSize="14.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:text="@string/ime_idle_screenshot_sub"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <!-- Card 2: Read Clipboard (+ inline Append pill) -->
+                    <LinearLayout
+                        android:id="@+id/cardIdleClipboard"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_idle_card"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="vertical"
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="10dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:text="@string/ime_idle_clipboard_title"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textSize="14.5sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/btnIdleAppendClip"
+                                android:layout_width="wrap_content"
+                                android:layout_height="22dp"
+                                android:background="@drawable/bg_badge_neutral"
+                                android:gravity="center"
+                                android:paddingHorizontal="6dp"
+                                android:text="+追加"
+                                android:textColor="?attr/colorPrimary"
+                                android:textSize="10sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:text="@string/ime_idle_clipboard_sub"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Row 2 of 2x2 Grid -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_marginTop="8dp"
+                    android:layout_weight="1"
+                    android:orientation="horizontal">
+
+                    <!-- Card 3: Check Draft / Keyword Expand -->
+                    <LinearLayout
+                        android:id="@+id/cardIdleDraft"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_idle_card"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="vertical"
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="10dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/ime_idle_draft_title"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="14.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:text="@string/ime_idle_draft_sub"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <!-- Card 4: Icebreaker -->
+                    <LinearLayout
+                        android:id="@+id/cardIdleIcebreaker"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_idle_card"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="vertical"
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="10dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/ime_idle_icebreaker_title"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="14.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:text="@string/ime_idle_icebreaker_sub"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- STATE 2: RESULT — Judge Card + On-Demand Co-Edit Drawer + Candidates -->
+            <LinearLayout
+                android:id="@+id/resultPanelContainer"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_marginTop="4dp"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <!-- On-Demand Co-Edit Drawer (collapsed by default, opens when user taps "微调") -->
+                <LinearLayout
+                    android:id="@+id/coEditDrawer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="4dp"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <HorizontalScrollView
+                        android:layout_width="match_parent"
+                        android:layout_height="30dp"
+                        android:overScrollMode="never"
+                        android:scrollbars="none">
+
+                        <LinearLayout
+                            android:id="@+id/toneChipsContainer"
+                            android:layout_width="wrap_content"
+                            android:layout_height="match_parent"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal" />
+                    </HorizontalScrollView>
+
+                    <HorizontalScrollView
+                        android:id="@+id/quickRefineScroll"
+                        android:layout_width="match_parent"
+                        android:layout_height="28dp"
+                        android:layout_marginTop="4dp"
+                        android:overScrollMode="never"
+                        android:scrollbars="none">
+
+                        <LinearLayout
+                            android:id="@+id/quickRefineContainer"
+                            android:layout_width="wrap_content"
+                            android:layout_height="match_parent"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal" />
+                    </HorizontalScrollView>
+
+                    <HorizontalScrollView
+                        android:id="@+id/quickFollowUpsScroll"
+                        android:layout_width="match_parent"
+                        android:layout_height="28dp"
+                        android:layout_marginTop="4dp"
+                        android:overScrollMode="never"
+                        android:scrollbars="none"
+                        android:visibility="gone">
+
+                        <LinearLayout
+                            android:id="@+id/quickFollowUpsContainer"
+                            android:layout_width="wrap_content"
+                            android:layout_height="match_parent"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal" />
+                    </HorizontalScrollView>
+                </LinearLayout>
+
+                <!-- Scrollable Result Content -->
+                <ScrollView
+                    android:id="@+id/panelScrollView"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:fillViewport="false"
+                    android:overScrollMode="never"
+                    android:scrollbars="vertical">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/tvPlaceholder"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_card"
+                            android:lineSpacingExtra="3dp"
+                            android:padding="11dp"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:textSize="11.5sp"
+                            android:visibility="gone" />
+
+                        <!-- Compact Native-Language Judge Summary Card -->
+                        <LinearLayout
+                            android:id="@+id/judgeCard"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_card"
+                            android:orientation="vertical"
+                            android:paddingHorizontal="11dp"
+                            android:paddingVertical="8dp"
+                            android:visibility="gone">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:id="@+id/tvJudgeIntent"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:background="@drawable/bg_badge_neutral"
+                                    android:paddingHorizontal="7dp"
+                                    android:paddingVertical="2dp"
+                                    android:textColor="?attr/colorOnSurface"
+                                    android:textSize="11sp"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:id="@+id/tvJudgeRisk"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="4dp"
+                                    android:background="@drawable/bg_badge_risk_low"
+                                    android:paddingHorizontal="7dp"
+                                    android:paddingVertical="2dp"
+                                    android:textColor="@color/risk_low_text"
+                                    android:textSize="11sp"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:id="@+id/tvJudgePacing"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="4dp"
+                                    android:background="@drawable/bg_badge_neutral"
+                                    android:paddingHorizontal="7dp"
+                                    android:paddingVertical="2dp"
+                                    android:textColor="?attr/colorPrimary"
+                                    android:textSize="11sp" />
+
+                                <View
+                                    android:layout_width="0dp"
+                                    android:layout_height="1dp"
+                                    android:layout_weight="1" />
+
+                                <TextView
+                                    android:id="@+id/tvJudgeMeta"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:textColor="?attr/colorOnSurfaceVariant"
+                                    android:textSize="10sp" />
+                            </LinearLayout>
+
+                            <!-- Cross-lingual native gist (shown when other party's language != user UI language) -->
+                            <TextView
+                                android:id="@+id/tvJudgeOriginalGist"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="5dp"
+                                android:background="@drawable/bg_badge_neutral"
+                                android:paddingHorizontal="8dp"
+                                android:paddingVertical="4dp"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textSize="11.5sp"
+                                android:textStyle="bold"
+                                android:visibility="gone" />
+
+                            <TextView
+                                android:id="@+id/tvCautionBanner"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="5dp"
+                                android:background="@drawable/bg_badge_risk_high"
+                                android:paddingHorizontal="8dp"
+                                android:paddingVertical="4dp"
+                                android:textColor="@color/risk_high_text"
+                                android:textSize="11sp"
+                                android:textStyle="bold"
+                                android:visibility="gone" />
+
+                            <TextView
+                                android:id="@+id/tvJudgeSubtext"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="5dp"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textSize="11.5sp" />
+
+                            <TextView
+                                android:id="@+id/tvJudgeRiskReason"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:textColor="?attr/colorOnSurfaceVariant"
+                                android:textSize="11sp" />
+                        </LinearLayout>
+
+                        <!-- User-confirmed light memory fact extraction panel -->
+                        <LinearLayout
+                            android:id="@+id/factConfirmCard"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:background="@drawable/bg_card"
+                            android:orientation="vertical"
+                            android:paddingHorizontal="10dp"
+                            android:paddingVertical="7dp"
+                            android:visibility="gone">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:text="@string/ime_fact_title"
+                                    android:textColor="?attr/colorPrimary"
+                                    android:textSize="11sp"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:id="@+id/btnConfirmFacts"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="24dp"
+                                    android:background="@drawable/bg_pill_primary"
+                                    android:gravity="center"
+                                    android:paddingHorizontal="8dp"
+                                    android:text="@string/ime_btn_confirm_facts"
+                                    android:textColor="?attr/colorOnPrimary"
+                                    android:textSize="10.5sp"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:id="@+id/btnDismissFacts"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="24dp"
+                                    android:layout_marginStart="4dp"
+                                    android:background="@drawable/bg_pill_action"
+                                    android:gravity="center"
+                                    android:paddingHorizontal="7dp"
+                                    android:text="@string/ime_btn_ignore"
+                                    android:textColor="?attr/colorOnSurfaceVariant"
+                                    android:textSize="10.5sp" />
+                            </LinearLayout>
+
+                            <HorizontalScrollView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="5dp"
+                                android:scrollbars="none">
+
+                                <LinearLayout
+                                    android:id="@+id/factChipsContainer"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:orientation="horizontal" />
+                            </HorizontalScrollView>
+                        </LinearLayout>
+
+                        <!-- Stage 2 Candidates list -->
+                        <LinearLayout
+                            android:id="@+id/candidatesContainer"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:orientation="vertical" />
+                    </LinearLayout>
+                </ScrollView>
+            </LinearLayout>
         </LinearLayout>
 
-        <!-- Staged Loading Banner with Stop button -->
+        <!-- MODE B: ASK AI MULTI-TURN PANEL -->
         <LinearLayout
-            android:id="@+id/loadingContainer"
+            android:id="@+id/askAiModeContainer"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="33dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/btnAskFromInput"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1.15"
+                    android:background="@drawable/bg_pill_primary"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:text="@string/ime_ask_from_input"
+                    android:textColor="?attr/colorOnPrimary"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnAskVoice"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="0.95"
+                    android:background="@drawable/bg_pill_action"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:text="@string/ime_ask_voice"
+                    android:textColor="?attr/colorPrimary"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnAskClipboard"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_pill_action"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:text="@string/ime_ask_clipboard"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textSize="11.5sp" />
+
+                <TextView
+                    android:id="@+id/btnAskScreenshot"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1.05"
+                    android:background="@drawable/bg_pill_action"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:text="@string/ime_ask_screenshot"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/askLoadingContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
+                android:background="@drawable/bg_card"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="6dp"
+                android:visibility="gone">
+
+                <ProgressBar
+                    android:layout_width="15dp"
+                    android:layout_height="15dp"
+                    android:indeterminate="true" />
+
+                <TextView
+                    android:id="@+id/tvAskLoadingStatus"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="…"
+                    android:textColor="?attr/colorPrimary"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnAskStop"
+                    android:layout_width="wrap_content"
+                    android:layout_height="24dp"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/bg_badge_risk_high"
+                    android:gravity="center"
+                    android:paddingHorizontal="9dp"
+                    android:text="@string/ime_btn_stop"
+                    android:textColor="@color/risk_high_text"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <ScrollView
+                android:id="@+id/askAiScrollView"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_marginTop="5dp"
+                android:layout_weight="1"
+                android:fillViewport="false"
+                android:overScrollMode="never"
+                android:scrollbars="vertical">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/tvAskPlaceholder"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_card"
+                        android:lineSpacingExtra="3dp"
+                        android:padding="12dp"
+                        android:text="随时向 AI 提问、解释报错或翻译截图——回答只展示在面板内，绝不发给聊天对象。"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:textSize="11.5sp" />
+
+                    <LinearLayout
+                        android:id="@+id/askAiMessagesContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+                </LinearLayout>
+            </ScrollView>
+        </LinearLayout>
+
+        <!-- INLINE CONTEXT PICKER OVERLAY (ScenarioPack + Persona in one clean sheet) -->
+        <LinearLayout
+            android:id="@+id/contextPickerOverlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
             android:background="@drawable/bg_card"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="10dp"
-            android:paddingVertical="6dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:orientation="vertical"
+            android:padding="10dp"
             android:visibility="gone">
-
-            <ProgressBar
-                android:layout_width="15dp"
-                android:layout_height="15dp"
-                android:indeterminate="true" />
-
-            <TextView
-                android:id="@+id/tvLoadingStatus"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:text="阶段 1/2：正在研判局势与风险…"
-                android:textColor="@color/accent_primary"
-                android:textSize="11.5sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/btnStopRequest"
-                android:layout_width="wrap_content"
-                android:layout_height="24dp"
-                android:layout_marginStart="6dp"
-                android:background="@drawable/bg_badge_risk_high"
-                android:gravity="center"
-                android:paddingHorizontal="9dp"
-                android:text="停止"
-                android:textColor="@color/risk_high_text"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <!-- Main scrollable panel: Judge card + Caution + Fact confirm + Candidates -->
-        <ScrollView
-            android:id="@+id/panelScrollView"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_marginTop="4dp"
-            android:layout_weight="1"
-            android:fillViewport="false"
-            android:overScrollMode="never"
-            android:scrollbars="vertical">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical">
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
                 <TextView
-                    android:id="@+id/tvPlaceholder"
-                    android:layout_width="match_parent"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:background="@drawable/bg_card"
-                    android:lineSpacingExtra="3dp"
-                    android:padding="11dp"
-                    android:text="• 复制消息点「读剪贴板」或「读截图」；打关键词点「帮我写」；切到「🤖 AI提问」可一键整理 Prompt 与快捷追问。\n• 点击顶部「问 AI」可在键盘内直接与 AI 多轮对话，回答绝不发给对方。"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="11.5sp" />
+                    android:layout_weight="1"
+                    android:text="@string/ime_picker_title"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textSize="12.5sp"
+                    android:textStyle="bold" />
 
-                <!-- Stage 1 Judge Card -->
-                <LinearLayout
-                    android:id="@+id/judgeCard"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:background="@drawable/bg_card"
-                    android:orientation="vertical"
+                <TextView
+                    android:id="@+id/btnCloseContextPicker"
+                    android:layout_width="wrap_content"
+                    android:layout_height="26dp"
+                    android:background="@drawable/bg_pill_primary"
+                    android:gravity="center"
                     android:paddingHorizontal="10dp"
-                    android:paddingVertical="7dp"
-                    android:visibility="gone">
+                    android:text="@string/ime_picker_done"
+                    android:textColor="?attr/colorOnPrimary"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
 
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
+            <ScrollView
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_marginTop="8dp"
+                android:layout_weight="1"
+                android:scrollbars="none">
 
-                        <TextView
-                            android:id="@+id/tvJudgeIntent"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:background="@drawable/bg_badge_neutral"
-                            android:paddingHorizontal="6dp"
-                            android:paddingVertical="2dp"
-                            android:text="认真分享 · 86%"
-                            android:textColor="@color/text_primary"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/tvJudgeRisk"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="4dp"
-                            android:background="@drawable/bg_badge_risk_low"
-                            android:paddingHorizontal="6dp"
-                            android:paddingVertical="2dp"
-                            android:text="风险 2/9"
-                            android:textColor="@color/risk_low_text"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/tvJudgePacing"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="4dp"
-                            android:background="@drawable/bg_badge_neutral"
-                            android:paddingHorizontal="6dp"
-                            android:paddingVertical="2dp"
-                            android:text="平缓接话"
-                            android:textColor="@color/accent_primary"
-                            android:textSize="11sp" />
-
-                        <View
-                            android:layout_width="0dp"
-                            android:layout_height="1dp"
-                            android:layout_weight="1" />
-
-                        <TextView
-                            android:id="@+id/tvJudgeMeta"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="LLM"
-                            android:textColor="@color/text_muted"
-                            android:textSize="10sp" />
-                    </LinearLayout>
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
 
                     <TextView
-                        android:id="@+id/tvCautionBanner"
-                        android:layout_width="match_parent"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:background="@drawable/bg_badge_risk_high"
-                        android:paddingHorizontal="7dp"
-                        android:paddingVertical="4dp"
-                        android:text="⚠️ 高风险提示"
-                        android:textColor="@color/risk_high_text"
+                        android:text="@string/subtab_scenario_packs"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="11sp"
-                        android:textStyle="bold"
-                        android:visibility="gone" />
-
-                    <TextView
-                        android:id="@+id/tvJudgeSubtext"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="潜台词："
-                        android:textColor="@color/text_primary"
-                        android:textSize="11.5sp" />
-
-                    <TextView
-                        android:id="@+id/tvJudgeRiskReason"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="雷区："
-                        android:textColor="@color/text_secondary"
-                        android:textSize="11sp" />
-                </LinearLayout>
-
-                <!-- User-confirmed light memory fact extraction panel -->
-                <LinearLayout
-                    android:id="@+id/factConfirmCard"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="5dp"
-                    android:background="@drawable/bg_card"
-                    android:orientation="vertical"
-                    android:paddingHorizontal="10dp"
-                    android:paddingVertical="7dp"
-                    android:visibility="gone">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="发现对象新信息（勾选确认后写入档案）"
-                            android:textColor="@color/accent_primary_dark"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/btnConfirmFacts"
-                            android:layout_width="wrap_content"
-                            android:layout_height="24dp"
-                            android:background="@drawable/bg_pill_primary"
-                            android:gravity="center"
-                            android:paddingHorizontal="8dp"
-                            android:text="确认写入"
-                            android:textColor="@color/text_on_dark"
-                            android:textSize="10.5sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/btnDismissFacts"
-                            android:layout_width="wrap_content"
-                            android:layout_height="24dp"
-                            android:layout_marginStart="4dp"
-                            android:background="@drawable/bg_pill_action"
-                            android:gravity="center"
-                            android:paddingHorizontal="7dp"
-                            android:text="忽略"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="10.5sp" />
-                    </LinearLayout>
+                        android:textStyle="bold" />
 
                     <HorizontalScrollView
                         android:layout_width="match_parent"
@@ -622,221 +1036,104 @@
                         android:scrollbars="none">
 
                         <LinearLayout
-                            android:id="@+id/factChipsContainer"
+                            android:id="@+id/pickerScenarioList"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal" />
+                    </HorizontalScrollView>
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="@string/subtab_target_personas"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <HorizontalScrollView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="5dp"
+                        android:scrollbars="none">
+
+                        <LinearLayout
+                            android:id="@+id/pickerPersonaList"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:orientation="horizontal" />
                     </HorizontalScrollView>
                 </LinearLayout>
-
-                <!-- Stage 2 Candidates list -->
-                <LinearLayout
-                    android:id="@+id/candidatesContainer"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="5dp"
-                    android:orientation="vertical" />
-            </LinearLayout>
-        </ScrollView>
-    </LinearLayout>
-
-    <!-- ========================================================= -->
-    <!-- MODE B: ANYWHERE ASK AI MULTI-TURN CHAT PANEL             -->
-    <!-- ========================================================= -->
-    <LinearLayout
-        android:id="@+id/askAiModeContainer"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:orientation="vertical"
-        android:visibility="gone">
-
-        <!-- 4 zero-conflict Ask AI input triggers -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="33dp"
-            android:layout_marginTop="5dp"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/btnAskFromInput"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_marginEnd="4dp"
-                android:layout_weight="1.2"
-                android:background="@drawable/bg_pill_primary"
-                android:gravity="center"
-                android:maxLines="1"
-                android:text="读输入框问"
-                android:textColor="@color/text_on_dark"
-                android:textSize="11.5sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/btnAskVoice"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_marginEnd="4dp"
-                android:layout_weight="0.95"
-                android:background="@drawable/bg_pill_action"
-                android:gravity="center"
-                android:maxLines="1"
-                android:text="🎤 语音问"
-                android:textColor="@color/accent_primary_dark"
-                android:textSize="11.5sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/btnAskClipboard"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_marginEnd="4dp"
-                android:layout_weight="1.05"
-                android:background="@drawable/bg_pill_action"
-                android:gravity="center"
-                android:maxLines="1"
-                android:text="读剪贴板问"
-                android:textColor="@color/text_primary"
-                android:textSize="11.5sp" />
-
-            <TextView
-                android:id="@+id/btnAskScreenshot"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:background="@drawable/bg_pill_action"
-                android:gravity="center"
-                android:maxLines="1"
-                android:text="读截图问"
-                android:textColor="@color/text_primary"
-                android:textSize="11.5sp"
-                android:textStyle="bold" />
+            </ScrollView>
         </LinearLayout>
+    </FrameLayout>
 
-        <!-- Ask AI Loading Banner with Stop -->
+    <!-- ===================================================================== -->
+    <!-- LAYER 3: ALWAYS-REACHABLE THUMB VOICE BAR + MICRO-EDIT BAR            -->
+    <!-- ===================================================================== -->
+    <LinearLayout
+        android:id="@+id/voiceThumbBar"
+        android:layout_width="match_parent"
+        android:layout_height="36dp"
+        android:layout_marginTop="6dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <!-- Direct vs Polish mini toggle -->
         <LinearLayout
-            android:id="@+id/askLoadingContainer"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="5dp"
-            android:background="@drawable/bg_card"
+            android:id="@+id/voiceModeToggleGroup"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_pill_action"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="10dp"
-            android:paddingVertical="6dp"
-            android:visibility="gone">
-
-            <ProgressBar
-                android:layout_width="15dp"
-                android:layout_height="15dp"
-                android:indeterminate="true" />
+            android:padding="2dp">
 
             <TextView
-                android:id="@+id/tvAskLoadingStatus"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:text="AI 正在思考回答…"
-                android:textColor="@color/accent_primary"
-                android:textSize="11.5sp"
+                android:id="@+id/btnVoiceModeDirect"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_chip_selected"
+                android:gravity="center"
+                android:paddingHorizontal="9dp"
+                android:text="@string/ime_voice_direct"
+                android:textColor="?attr/colorOnPrimary"
+                android:textSize="11sp"
                 android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/btnAskStop"
+                android:id="@+id/btnVoiceModePolish"
                 android:layout_width="wrap_content"
-                android:layout_height="24dp"
-                android:layout_marginStart="6dp"
-                android:background="@drawable/bg_badge_risk_high"
+                android:layout_height="match_parent"
                 android:gravity="center"
                 android:paddingHorizontal="9dp"
-                android:text="停止"
-                android:textColor="@color/risk_high_text"
+                android:text="@string/ime_voice_polish"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Scrollable Multi-turn Ask AI conversation -->
-        <ScrollView
-            android:id="@+id/askAiScrollView"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_marginTop="5dp"
-            android:layout_weight="1"
-            android:fillViewport="false"
-            android:overScrollMode="never"
-            android:scrollbars="vertical">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical">
-
-                <TextView
-                    android:id="@+id/tvAskPlaceholder"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:background="@drawable/bg_card"
-                    android:lineSpacingExtra="3dp"
-                    android:padding="12dp"
-                    android:text="随时向 AI 提问、解释代码报错、翻译英文或总结截图——回答只展示在这里，绝不发给聊天对象。\n• 在原输入框打完问题点「读输入框问」，或直接用「语音问」「读剪贴板问」「读截图问」。\n• 满意后点回答卡片的「追加填入」「替换输入框」或「复制」。"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="11.5sp" />
-
-                <LinearLayout
-                    android:id="@+id/askAiMessagesContainer"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical" />
-            </LinearLayout>
-        </ScrollView>
-    </LinearLayout>
-
-    <!-- Pinned thumb action bar: Refresh + Hold-to-Talk pure voice dictation -->
-    <LinearLayout
-        android:id="@+id/voiceThumbBar"
-        android:layout_width="match_parent"
-        android:layout_height="33dp"
-        android:layout_marginTop="4dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <TextView
-            android:id="@+id/btnRefreshBatch"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_marginEnd="5dp"
-            android:layout_weight="0.85"
-            android:background="@drawable/bg_pill_action"
-            android:gravity="center"
-            android:maxLines="1"
-            android:text="换一批"
-            android:textColor="@color/accent_primary"
-            android:textSize="11.5sp"
-            android:textStyle="bold" />
-
+        <!-- Large Hold-to-Talk primary voice capsule -->
         <TextView
             android:id="@+id/btnHoldToTalk"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_weight="2.25"
+            android:layout_weight="1"
             android:background="@drawable/bg_chip_recommended"
             android:gravity="center"
             android:maxLines="1"
-            android:text="🎤 按住说话（纯语音直出）"
-            android:textColor="@color/accent_primary_dark"
-            android:textSize="12sp"
+            android:text="@string/ime_hold_to_talk_direct"
+            android:textColor="?attr/colorOnPrimaryContainer"
+            android:textSize="12.5sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Bottom micro-edit bar (shared across both modes, always pinned visible) -->
     <LinearLayout
         android:id="@+id/bottomEditBar"
         android:layout_width="match_parent"
-        android:layout_height="31dp"
-        android:layout_marginTop="4dp"
+        android:layout_height="30dp"
+        android:layout_marginTop="5dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
@@ -848,9 +1145,9 @@
             android:layout_weight="1"
             android:background="@drawable/bg_pill_action"
             android:gravity="center"
-            android:text="撤销"
-            android:textColor="@color/text_primary"
-            android:textSize="11.5sp" />
+            android:text="@string/ime_btn_undo"
+            android:textColor="?attr/colorOnSurface"
+            android:textSize="11sp" />
 
         <TextView
             android:id="@+id/btnBackspace"
@@ -860,8 +1157,8 @@
             android:background="@drawable/bg_pill_action"
             android:gravity="center"
             android:text="⌫"
-            android:textColor="@color/text_primary"
-            android:textSize="13.5sp" />
+            android:textColor="?attr/colorOnSurface"
+            android:textSize="13sp" />
 
         <TextView
             android:id="@+id/btnClearInput"
@@ -871,9 +1168,9 @@
             android:layout_weight="0.95"
             android:background="@drawable/bg_pill_action"
             android:gravity="center"
-            android:text="清空"
-            android:textColor="@color/text_primary"
-            android:textSize="11.5sp" />
+            android:text="@string/ime_btn_clear_input"
+            android:textColor="?attr/colorOnSurface"
+            android:textSize="11sp" />
 
         <TextView
             android:id="@+id/btnSwitchKeyboard"
@@ -883,18 +1180,18 @@
             android:layout_weight="1.05"
             android:background="@drawable/bg_pill_action"
             android:gravity="center"
-            android:text="切键盘"
-            android:textColor="@color/text_primary"
-            android:textSize="11.5sp" />
+            android:text="@string/ime_btn_switch_kb"
+            android:textColor="?attr/colorOnSurface"
+            android:textSize="11sp" />
 
         <TextView
             android:id="@+id/btnOpenSettings"
-            android:layout_width="48dp"
+            android:layout_width="50dp"
             android:layout_height="match_parent"
             android:background="@drawable/bg_pill_action"
             android:gravity="center"
-            android:text="设置"
-            android:textColor="@color/text_secondary"
+            android:text="@string/ime_btn_settings"
+            android:textColor="?attr/colorOnSurfaceVariant"
             android:textSize="11sp" />
     </LinearLayout>
 </LinearLayout>

@@ -3,15 +3,15 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg_app"
+    android:background="?attr/colorSurface"
     android:orientation="vertical">
 
-    <!-- App Header -->
+    <!-- Material 3 App Header -->
     <LinearLayout
         android:id="@+id/appHeader"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/surface_card"
+        android:background="?attr/colorSurfaceContainerLowest"
         android:elevation="1dp"
         android:orientation="vertical"
         android:paddingHorizontal="18dp"
@@ -19,10 +19,11 @@
         android:paddingBottom="12dp">
 
         <TextView
+            android:id="@+id/tvAppTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="CueKey · 分寸键盘"
-            android:textColor="@color/text_primary"
+            android:text="@string/app_title"
+            android:textColor="?attr/colorOnSurface"
             android:textSize="20sp"
             android:textStyle="bold" />
 
@@ -31,20 +32,22 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:text="先研判局势，后生成建议 · 端侧离线 OCR · BYOK 隐私可控"
-            android:textColor="@color/text_secondary"
+            android:text="@string/app_subtitle"
+            android:textColor="?attr/colorOnSurfaceVariant"
             android:textSize="12sp" />
     </LinearLayout>
 
-    <!-- Tab Pages Container -->
+    <!-- 4-Tab Pages Container -->
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1">
 
-        <!-- TAB 1: Guide / Onboarding -->
+        <!-- ============================================================= -->
+        <!-- TAB 1: HOME (Status Overview + Quick Setup + Live Sandbox)    -->
+        <!-- ============================================================= -->
         <ScrollView
-            android:id="@+id/pageGuide"
+            android:id="@+id/pageHome"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:padding="16dp">
@@ -54,9 +57,125 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical">
 
+                <!-- Live Sandbox Card (right at top/easy reach for instant testing) -->
+                <LinearLayout
+                    android:id="@+id/sandboxCardContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_card"
+                    android:orientation="vertical"
+                    android:padding="14dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/home_sandbox_title"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="21:42"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <!-- Mock chat preview -->
+                    <LinearLayout
+                        android:id="@+id/mockChatCard"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="模拟对话 · 林晚"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:textSize="11.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="5dp"
+                            android:background="@drawable/bg_badge_neutral"
+                            android:paddingHorizontal="10dp"
+                            android:paddingVertical="6dp"
+                            android:text="林晚：刚刚忙完加班回到家，今天方案又被临时推翻了，好累啊"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="12.5sp" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_gravity="end"
+                            android:layout_marginTop="5dp"
+                            android:background="@drawable/bg_chip_recommended"
+                            android:paddingHorizontal="10dp"
+                            android:paddingVertical="6dp"
+                            android:text="我：辛苦了，先吃点东西早点休息"
+                            android:textColor="?attr/colorOnPrimaryContainer"
+                            android:textSize="12.5sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnCopySample1"
+                            style="@style/Widget.Material3.Button.TonalButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:text="@string/home_btn_copy_sample"
+                            android:textSize="12sp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnFillBadDraft"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/home_btn_fill_draft"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <EditText
+                        android:id="@+id/etSandboxInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_badge_neutral"
+                        android:gravity="top|start"
+                        android:hint="@string/home_sandbox_hint"
+                        android:inputType="textMultiLine"
+                        android:minLines="2"
+                        android:padding="10dp"
+                        android:textColor="?attr/colorOnSurface"
+                        android:textColorHint="?attr/colorOnSurfaceVariant"
+                        android:textSize="13.5sp" />
+                </LinearLayout>
+
+                <!-- Readiness Check Card -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
                     android:background="@drawable/bg_card"
                     android:orientation="vertical"
                     android:padding="16dp">
@@ -64,8 +183,8 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="就绪状态检查"
-                        android:textColor="@color/text_primary"
+                        android:text="@string/home_status_title"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="15sp"
                         android:textStyle="bold" />
 
@@ -74,65 +193,52 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:text="• 系统输入法：检测中…"
-                        android:textColor="@color/text_secondary"
                         android:textSize="13sp" />
 
                     <TextView
                         android:id="@+id/tvStatusImeSelected"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:text="• 当前默认键盘：检测中…"
-                        android:textColor="@color/text_secondary"
+                        android:layout_marginTop="5dp"
                         android:textSize="13sp" />
 
                     <TextView
                         android:id="@+id/tvStatusApiKey"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:text="• API Key：检测中…"
-                        android:textColor="@color/text_secondary"
+                        android:layout_marginTop="5dp"
                         android:textSize="13sp" />
 
                     <TextView
                         android:id="@+id/tvStatusMediaPerm"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:text="• 相册读取权限（读最新截图）：检测中…"
-                        android:textColor="@color/text_secondary"
+                        android:layout_marginTop="5dp"
                         android:textSize="13sp" />
 
                     <TextView
                         android:id="@+id/tvStatusSelfProfile"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:text="• 我的档案：检测中…"
-                        android:textColor="@color/text_secondary"
+                        android:layout_marginTop="5dp"
                         android:textSize="13sp" />
 
                     <TextView
                         android:id="@+id/tvStatusMicPerm"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:text="• 麦克风权限（语音提要求）：检测中…"
-                        android:textColor="@color/text_secondary"
+                        android:layout_marginTop="5dp"
                         android:textSize="13sp" />
 
                     <TextView
                         android:id="@+id/tvStatusAccessibility"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:text="• 一键截屏无障碍服务：检测中…"
-                        android:textColor="@color/text_secondary"
+                        android:layout_marginTop="5dp"
                         android:textSize="13sp" />
                 </LinearLayout>
 
+                <!-- Quick Setup Card -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -144,8 +250,8 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="三步快速上手"
-                        android:textColor="@color/text_primary"
+                        android:text="@string/home_quick_setup_title"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="15sp"
                         android:textStyle="bold" />
 
@@ -154,7 +260,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
-                        android:text="1. 去系统设置启用「CueKey 分寸键盘」" />
+                        android:text="@string/home_btn_enable_ime" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnSwitchIme"
@@ -162,7 +268,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="2. 切换当前输入法" />
+                        android:text="@string/home_btn_switch_ime" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnRequestMediaPerm"
@@ -170,7 +276,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="3. 授予相册权限（用于「读最新截图」）" />
+                        android:text="@string/home_btn_media_perm" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnRequestMicPerm"
@@ -178,7 +284,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="4. 授予麦克风权限（用于「语音提要求」）" />
+                        android:text="@string/home_btn_mic_perm" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnOpenAccessibilitySettings"
@@ -186,233 +292,375 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="5. 开启「一键截屏」无障碍服务（可选）" />
+                        android:text="@string/home_btn_accessibility" />
 
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="隐私说明：该无障碍服务仅用于点击「一键截屏」瞬间内存截屏，不读取界面控件树、不写入相册、绝不自动点击或发送。"
-                        android:textColor="@color/text_muted"
+                        android:text="@string/home_accessibility_note"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="11.5sp" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnGoSandbox"
-                        style="@style/Widget.Material3.Button.TonalButton"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="前往「试一试」沙盒直接体验" />
-                </LinearLayout>
-
-                <!-- Keyboard Height Setting Card (V1.5.1, real-time effect) -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/bg_card"
-                    android:orientation="vertical"
-                    android:padding="16dp">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="键盘高度设置（实时生效）"
-                            android:textColor="@color/text_primary"
-                            android:textSize="14.5sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/tvKeyboardHeightValue"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:background="@drawable/bg_chip_recommended"
-                            android:paddingHorizontal="8dp"
-                            android:paddingVertical="3dp"
-                            android:text="46% · 标准"
-                            android:textColor="@color/accent_primary_dark"
-                            android:textSize="12sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="按屏幕高度比例动态调节面板高度（32%–62%），底部微编辑栏始终固定可见。"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="12sp" />
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:id="@+id/btnHeightCompact"
-                            android:layout_width="0dp"
-                            android:layout_height="34dp"
-                            android:layout_marginEnd="6dp"
-                            android:layout_weight="1"
-                            android:background="@drawable/bg_chip_default"
-                            android:gravity="center"
-                            android:text="紧凑 38%"
-                            android:textColor="@color/text_primary"
-                            android:textSize="12.5sp" />
-
-                        <TextView
-                            android:id="@+id/btnHeightStandard"
-                            android:layout_width="0dp"
-                            android:layout_height="34dp"
-                            android:layout_marginEnd="6dp"
-                            android:layout_weight="1"
-                            android:background="@drawable/bg_chip_selected"
-                            android:gravity="center"
-                            android:text="标准 46%"
-                            android:textColor="@color/text_on_dark"
-                            android:textSize="12.5sp" />
-
-                        <TextView
-                            android:id="@+id/btnHeightSpacious"
-                            android:layout_width="0dp"
-                            android:layout_height="34dp"
-                            android:layout_weight="1"
-                            android:background="@drawable/bg_chip_default"
-                            android:gravity="center"
-                            android:text="舒展 56%"
-                            android:textColor="@color/text_primary"
-                            android:textSize="12.5sp" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="32%"
-                            android:textColor="@color/text_muted"
-                            android:textSize="11sp" />
-
-                        <SeekBar
-                            android:id="@+id/seekBarKeyboardHeight"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginHorizontal="6dp"
-                            android:layout_weight="1"
-                            android:max="30"
-                            android:progress="14" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="62%"
-                            android:textColor="@color/text_muted"
-                            android:textSize="11sp" />
-                    </LinearLayout>
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/bg_card"
-                    android:orientation="vertical"
-                    android:padding="16dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="本地数据备份与恢复（默认剥离全部 API Key）"
-                        android:textColor="@color/text_primary"
-                        android:textSize="14.5sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="一键迁移「我的档案」、对象档案、自定义场景包、风格与 App 防串台绑定；绝不导出任何 API 密钥。"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="12sp" />
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:orientation="horizontal">
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnExportFullBackup"
-                            style="@style/Widget.Material3.Button.TonalButton"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="6dp"
-                            android:layout_weight="1"
-                            android:text="导出本地备份"
-                            android:textSize="12.5sp" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnRestoreFullBackup"
-                            style="@style/Widget.Material3.Button.OutlinedButton"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="恢复本地备份"
-                            android:textSize="12.5sp" />
-                    </LinearLayout>
-
-                    <TextView
-                        android:id="@+id/tvBackupStatus"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:text="安全提示：导出 JSON 仅含配置与记忆，不包含任何 API Key。"
-                        android:textColor="@color/text_muted"
-                        android:textSize="11.5sp" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/bg_card"
-                    android:orientation="vertical"
-                    android:padding="16dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="隐私与安全说明"
-                        android:textColor="@color/text_primary"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:lineSpacingExtra="3dp"
-                        android:text="• 零无障碍权限、零录屏权限、零 App 注入，仅在你主动点击按钮时读取剪贴板/草稿/最新截图。\n• API Key 使用 Android Keystore + EncryptedSharedPreferences 本地加密保存，直连你配置的模型端点。\n• 点击候选回复仅填入输入框，永不自动发送。"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="12.5sp" />
                 </LinearLayout>
             </LinearLayout>
         </ScrollView>
 
-        <!-- TAB 2: Model Configuration -->
+        <!-- ============================================================= -->
+        <!-- TAB 2: PROFILES & SCENARIO PACKS (3-way segmented card view)  -->
+        <!-- ============================================================= -->
+        <ScrollView
+            android:id="@+id/pageProfiles"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:padding="16dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <!-- 3-way segmented switcher -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="12dp"
+                    android:background="@drawable/bg_card"
+                    android:orientation="horizontal"
+                    android:padding="4dp">
+
+                    <TextView
+                        android:id="@+id/btnSubTabSelfProfile"
+                        android:layout_width="0dp"
+                        android:layout_height="36dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_chip_selected"
+                        android:gravity="center"
+                        android:text="@string/subtab_self_profile"
+                        android:textColor="?attr/colorOnPrimary"
+                        android:textSize="12.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnSubTabPersonas"
+                        android:layout_width="0dp"
+                        android:layout_height="36dp"
+                        android:layout_marginStart="4dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_chip_default"
+                        android:gravity="center"
+                        android:text="@string/subtab_target_personas"
+                        android:textColor="?attr/colorOnSurface"
+                        android:textSize="12.5sp" />
+
+                    <TextView
+                        android:id="@+id/btnSubTabPacks"
+                        android:layout_width="0dp"
+                        android:layout_height="36dp"
+                        android:layout_marginStart="4dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_chip_default"
+                        android:gravity="center"
+                        android:text="@string/subtab_scenario_packs"
+                        android:textColor="?attr/colorOnSurface"
+                        android:textSize="12.5sp" />
+                </LinearLayout>
+
+                <!-- Sub-section 1: Self Profile -->
+                <LinearLayout
+                    android:id="@+id/selfProfileSection"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_card"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="我的档案（全局个人事实记忆与防捏造）"
+                        android:textColor="?attr/colorOnSurface"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="仅本地加密保存，不填写也能正常使用；填写后可让回复更贴合你的真实生活。"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:text="我的真实情况（选填）"
+                        android:textColor="?attr/colorOnSurface"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <EditText
+                        android:id="@+id/etSelfFacts"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:background="@drawable/bg_badge_neutral"
+                        android:gravity="top|start"
+                        android:hint="例如：常驻杭州，喜欢摄影和手冲咖啡（未写明的内容 AI 绝不编造）"
+                        android:inputType="textMultiLine"
+                        android:minLines="3"
+                        android:padding="10dp"
+                        android:textColor="?attr/colorOnSurface"
+                        android:textColorHint="?attr/colorOnSurfaceVariant"
+                        android:textSize="13.5sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:text="表达习惯与禁用词（选填）"
+                        android:textColor="?attr/colorOnSurface"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <EditText
+                        android:id="@+id/etSelfStyleTaboos"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:background="@drawable/bg_badge_neutral"
+                        android:gravity="top|start"
+                        android:hint="例如：不用「咱俩」「亲」「宝子」；不油腻不说教；偏好自然短句"
+                        android:inputType="textMultiLine"
+                        android:minLines="2"
+                        android:padding="10dp"
+                        android:textColor="?attr/colorOnSurface"
+                        android:textColorHint="?attr/colorOnSurfaceVariant"
+                        android:textSize="13.5sp" />
+
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/switchStrictNoFabrication"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:checked="true"
+                        android:text="严禁编造未写明事实（防捏造硬约束）"
+                        android:textColor="?attr/colorOnSurface"
+                        android:textSize="13.5sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnSaveSelfProfile"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1.3"
+                            android:text="保存我的档案" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnClearSelfProfile"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="清空内容" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tvSelfProfileStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <!-- Sub-section 2: Target Personas -->
+                <LinearLayout
+                    android:id="@+id/targetPersonasSection"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="对象档案（影响研判与起草分寸）"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnAddPersona"
+                            style="@style/Widget.Material3.Button.TonalButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="+ 新增档案"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/personasListContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:orientation="vertical" />
+                </LinearLayout>
+
+                <!-- Sub-section 3: ScenarioPacks & Tones -->
+                <LinearLayout
+                    android:id="@+id/scenarioPacksSection"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <HorizontalScrollView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:scrollbars="none">
+
+                        <LinearLayout
+                            android:id="@+id/scenarioPackSelectorContainer"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal" />
+                    </HorizontalScrollView>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/bg_card"
+                        android:orientation="vertical"
+                        android:padding="14dp">
+
+                        <TextView
+                            android:id="@+id/tvPackSummaryTitle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvPackSummaryMeta"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:lineSpacingExtra="2dp"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:textSize="12sp" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/btnClonePack"
+                                android:layout_width="0dp"
+                                android:layout_height="32dp"
+                                android:layout_marginEnd="5dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_pill_action"
+                                android:gravity="center"
+                                android:text="复制自定义"
+                                android:textColor="?attr/colorPrimary"
+                                android:textSize="11.5sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/btnEditPackFaq"
+                                android:layout_width="0dp"
+                                android:layout_height="32dp"
+                                android:layout_marginEnd="5dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_pill_action"
+                                android:gravity="center"
+                                android:text="编辑 FAQ"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textSize="11.5sp" />
+
+                            <TextView
+                                android:id="@+id/btnExportPackJson"
+                                android:layout_width="0dp"
+                                android:layout_height="32dp"
+                                android:layout_marginEnd="5dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_pill_action"
+                                android:gravity="center"
+                                android:text="导出 JSON"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textSize="11.5sp" />
+
+                            <TextView
+                                android:id="@+id/btnImportPackJson"
+                                android:layout_width="0dp"
+                                android:layout_height="32dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_pill_action"
+                                android:gravity="center"
+                                android:text="导入 JSON"
+                                android:textColor="?attr/colorPrimary"
+                                android:textSize="11.5sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="当前场景策略胶囊（点击编辑）"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnResetTones"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="恢复默认"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/tonesListContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="vertical" />
+                </LinearLayout>
+            </LinearLayout>
+        </ScrollView>
+
+        <!-- ============================================================= -->
+        <!-- TAB 3: MODELS & VOICE (BYOK LLM + Vision + Cloud ASR)         -->
+        <!-- ============================================================= -->
         <ScrollView
             android:id="@+id/pageModels"
             android:layout_width="match_parent"
@@ -435,8 +683,8 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="轨道 A · 主模型端点（默认启用）"
-                        android:textColor="@color/text_primary"
+                        android:text="轨道 A · 主模型与语音端点（BYOK 直连）"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="15sp"
                         android:textStyle="bold" />
 
@@ -469,9 +717,9 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
+                        android:layout_marginTop="10dp"
                         android:text="Base URL"
-                        android:textColor="@color/text_secondary"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="12sp" />
 
                     <EditText
@@ -480,14 +728,15 @@
                         android:layout_height="wrap_content"
                         android:hint="https://api.siliconflow.cn/v1"
                         android:inputType="textUri"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="14sp" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
+                        android:layout_marginTop="8dp"
                         android:text="API Key（Android Keystore 加密存储）"
-                        android:textColor="@color/text_secondary"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="12sp" />
 
                     <EditText
@@ -496,22 +745,22 @@
                         android:layout_height="wrap_content"
                         android:hint="sk-..."
                         android:inputType="textPassword"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="14sp" />
 
                     <TextView
                         android:id="@+id/tvKeyStatusHint"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="未配置密钥"
-                        android:textColor="@color/text_muted"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="11sp" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:text="文本模型（研判 + 起草）"
-                        android:textColor="@color/text_secondary"
+                        android:text="主文本模型（研判 + 起草）"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="12sp" />
 
                     <EditText
@@ -520,30 +769,32 @@
                         android:layout_height="wrap_content"
                         android:hint="deepseek-ai/DeepSeek-V4.1-Flash"
                         android:inputType="text"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="14sp" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:text="备用文本模型（选填，遇 429/5xx/超时自动降级）"
-                        android:textColor="@color/text_secondary"
+                        android:layout_marginTop="8dp"
+                        android:text="备用文本模型（429/5xx/超时自动降级）"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="12sp" />
 
                     <EditText
                         android:id="@+id/etFallbackTextModel"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:hint="如 Qwen/Qwen3-30B-A3B-Instruct-2507 或 zai-org/GLM-5.3-Flash"
+                        android:hint="Qwen/Qwen3-30B-A3B-Instruct-2507"
                         android:inputType="text"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="14sp" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:text="多模态视觉模型（读最新截图）"
-                        android:textColor="@color/text_secondary"
+                        android:layout_marginTop="8dp"
+                        android:text="多模态视觉模型（按需 VL 兜底）"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="12sp" />
 
                     <EditText
@@ -552,24 +803,25 @@
                         android:layout_height="wrap_content"
                         android:hint="Qwen/Qwen3-VL-30B-A3B-Instruct"
                         android:inputType="text"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="14sp" />
 
                     <com.google.android.material.switchmaterial.SwitchMaterial
                         android:id="@+id/switchDisableThinking"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="6dp"
                         android:checked="true"
-                        android:text="附带 enable_thinking: false（避免思考模型耗尽 token）"
-                        android:textColor="@color/text_primary"
+                        android:text="附带 enable_thinking: false"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="13sp" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:text="回复语言偏好"
-                        android:textColor="@color/text_secondary"
+                        android:text="默认目标回复语言"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="12sp" />
 
                     <LinearLayout
@@ -582,25 +834,37 @@
                             android:id="@+id/btnLangAuto"
                             android:layout_width="0dp"
                             android:layout_height="34dp"
-                            android:layout_marginEnd="6dp"
+                            android:layout_marginEnd="5dp"
                             android:layout_weight="1"
                             android:background="@drawable/bg_chip_selected"
                             android:gravity="center"
-                            android:text="自动跟随"
-                            android:textColor="@color/text_on_dark"
-                            android:textSize="12.5sp" />
+                            android:text="自动"
+                            android:textColor="?attr/colorOnPrimary"
+                            android:textSize="12sp" />
 
                         <TextView
                             android:id="@+id/btnLangZh"
                             android:layout_width="0dp"
                             android:layout_height="34dp"
-                            android:layout_marginEnd="6dp"
+                            android:layout_marginEnd="5dp"
                             android:layout_weight="1"
                             android:background="@drawable/bg_chip_default"
                             android:gravity="center"
                             android:text="中文"
-                            android:textColor="@color/text_primary"
-                            android:textSize="12.5sp" />
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/btnLangHk"
+                            android:layout_width="0dp"
+                            android:layout_height="34dp"
+                            android:layout_marginEnd="5dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_chip_default"
+                            android:gravity="center"
+                            android:text="粵語"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="12sp" />
 
                         <TextView
                             android:id="@+id/btnLangEn"
@@ -609,17 +873,17 @@
                             android:layout_weight="1"
                             android:background="@drawable/bg_chip_default"
                             android:gravity="center"
-                            android:text="英文"
-                            android:textColor="@color/text_primary"
-                            android:textSize="12.5sp" />
+                            android:text="EN"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="12sp" />
                     </LinearLayout>
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
-                        android:text="截图识别引擎（默认端侧离线 OCR，零视觉 Token 且不出设备）"
-                        android:textColor="@color/text_secondary"
+                        android:text="截图识别引擎"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="12sp" />
 
                     <LinearLayout
@@ -637,7 +901,7 @@
                             android:background="@drawable/bg_chip_selected"
                             android:gravity="center"
                             android:text="离线 OCR 优先（快且免费）"
-                            android:textColor="@color/text_on_dark"
+                            android:textColor="?attr/colorOnPrimary"
                             android:textSize="12sp" />
 
                         <TextView
@@ -648,7 +912,7 @@
                             android:background="@drawable/bg_chip_default"
                             android:gravity="center"
                             android:text="始终使用云端 VL"
-                            android:textColor="@color/text_primary"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="12sp" />
                     </LinearLayout>
 
@@ -657,7 +921,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
                         android:text="语音识别模型（云端 ASR · 免切系统键盘）"
-                        android:textColor="@color/text_secondary"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="12sp" />
 
                     <LinearLayout
@@ -675,7 +939,7 @@
                             android:background="@drawable/bg_chip_selected"
                             android:gravity="center"
                             android:text="SenseVoiceSmall"
-                            android:textColor="@color/text_on_dark"
+                            android:textColor="?attr/colorOnPrimary"
                             android:textSize="12sp" />
 
                         <TextView
@@ -686,7 +950,7 @@
                             android:background="@drawable/bg_chip_default"
                             android:gravity="center"
                             android:text="Qwen3-ASR-1.7B"
-                            android:textColor="@color/text_primary"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="12sp" />
                     </LinearLayout>
 
@@ -697,6 +961,7 @@
                         android:layout_marginTop="4dp"
                         android:hint="FunAudioLLM/SenseVoiceSmall"
                         android:inputType="text"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="14sp" />
 
                     <com.google.android.material.switchmaterial.SwitchMaterial
@@ -706,7 +971,7 @@
                         android:layout_marginTop="4dp"
                         android:checked="true"
                         android:text="语音轻度去口癖（去掉「嗯、呃、那个、就是说」等口水词）"
-                        android:textColor="@color/text_primary"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="13sp" />
 
                     <LinearLayout
@@ -737,8 +1002,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text=""
-                        android:textColor="@color/text_secondary"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="12.5sp" />
                 </LinearLayout>
 
@@ -755,17 +1019,9 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="轨道 B · 原生 Jev systemone 研判（可选）"
-                        android:textColor="@color/text_primary"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="15sp"
                         android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="启用且配置完整时阶段 1 走 /v1/systemone 概率判断；若未启用或异常则自动走轨道 A，绝不退化成盲起草。"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="12sp" />
 
                     <com.google.android.material.switchmaterial.SwitchMaterial
                         android:id="@+id/switchEnableJev"
@@ -773,41 +1029,44 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
                         android:text="启用 Jev systemone 判断层"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="13sp" />
 
                     <EditText
                         android:id="@+id/etJevBaseUrl"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:hint="Jev 端点（如 https://api.example.com）"
+                        android:hint="Jev 端点"
                         android:inputType="textUri"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="14sp" />
 
                     <EditText
                         android:id="@+id/etJevApiKey"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:hint="Jev API Key（留空保持不变）"
+                        android:hint="Jev API Key（可选）"
                         android:inputType="textPassword"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="14sp" />
 
                     <EditText
                         android:id="@+id/etJevModel"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
                         android:hint="systemone"
                         android:inputType="text"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="14sp" />
                 </LinearLayout>
             </LinearLayout>
         </ScrollView>
 
-        <!-- TAB 3: Profiles (Self Profile + Target Personas) -->
+        <!-- ============================================================= -->
+        <!-- TAB 4: APPEARANCE & SYSTEM (Theme, DynamicColors, Lang, Backup) -->
+        <!-- ============================================================= -->
         <ScrollView
-            android:id="@+id/pagePersonas"
+            android:id="@+id/pageAppearance"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:padding="16dp"
@@ -818,43 +1077,8 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical">
 
-                <!-- Segmented switcher: 我的档案 | 对象档案 -->
+                <!-- Theme & Palette & Language Card -->
                 <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="12dp"
-                    android:background="@drawable/bg_card"
-                    android:orientation="horizontal"
-                    android:padding="4dp">
-
-                    <TextView
-                        android:id="@+id/btnSubTabSelfProfile"
-                        android:layout_width="0dp"
-                        android:layout_height="36dp"
-                        android:layout_weight="1"
-                        android:background="@drawable/bg_chip_selected"
-                        android:gravity="center"
-                        android:text="我的档案（防捏造）"
-                        android:textColor="@color/text_on_dark"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/btnSubTabPersonas"
-                        android:layout_width="0dp"
-                        android:layout_height="36dp"
-                        android:layout_marginStart="4dp"
-                        android:layout_weight="1"
-                        android:background="@drawable/bg_chip_default"
-                        android:gravity="center"
-                        android:text="对象档案（按人切换）"
-                        android:textColor="@color/text_primary"
-                        android:textSize="13sp" />
-                </LinearLayout>
-
-                <!-- Sub-page A: Global Self Profile -->
-                <LinearLayout
-                    android:id="@+id/selfProfileSection"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:background="@drawable/bg_card"
@@ -864,333 +1088,167 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="我的档案（全局个人事实记忆）"
-                        android:textColor="@color/text_primary"
-                        android:textSize="15sp"
+                        android:text="@string/appearance_theme_title"
+                        android:textColor="?attr/colorOnSurface"
+                        android:textSize="14.5sp"
                         android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="仅本地加密保存，不填写也能正常使用；填写后可让回复更贴合你的真实生活。"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="12sp" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="14dp"
-                        android:text="我的真实情况（选填）"
-                        android:textColor="@color/text_primary"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-
-                    <EditText
-                        android:id="@+id/etSelfFacts"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:background="@drawable/bg_badge_neutral"
-                        android:gravity="top|start"
-                        android:hint="例如：常驻杭州，互联网研发/产品，平时不熬夜，喜欢摄影和手冲咖啡，目前没养宠物（未写明的内容 AI 不会替你编造）"
-                        android:inputType="textMultiLine"
-                        android:minLines="4"
-                        android:padding="10dp"
-                        android:textColor="@color/text_primary"
-                        android:textSize="13.5sp" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="14dp"
-                        android:text="表达习惯与禁用词（选填）"
-                        android:textColor="@color/text_primary"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-
-                    <EditText
-                        android:id="@+id/etSelfStyleTaboos"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:background="@drawable/bg_badge_neutral"
-                        android:gravity="top|start"
-                        android:hint="例如：不用「咱俩」「亲」「哈喽」「宝子」等词；不油腻不说教；偏好克制自然的短句"
-                        android:inputType="textMultiLine"
-                        android:minLines="3"
-                        android:padding="10dp"
-                        android:textColor="@color/text_primary"
-                        android:textSize="13.5sp" />
-
-                    <com.google.android.material.switchmaterial.SwitchMaterial
-                        android:id="@+id/switchStrictNoFabrication"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="14dp"
-                        android:checked="true"
-                        android:text="严禁编造未写明事实（防捏造硬约束）"
-                        android:textColor="@color/text_primary"
-                        android:textSize="13.5sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:lineSpacingExtra="2dp"
-                        android:text="开启后，AI 只能引用「我的档案」和当前对话中明确出现的个人事实；遇到未写明的经历、日程、位置、宠物或饮食，宁可自然留白或反问对方，绝不虚构。"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="12sp" />
 
                     <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="14dp"
-                        android:orientation="horizontal">
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnSaveSelfProfile"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="8dp"
-                            android:layout_weight="1.3"
-                            android:text="保存我的档案" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnClearSelfProfile"
-                            style="@style/Widget.Material3.Button.OutlinedButton"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="清空内容" />
-                    </LinearLayout>
-
-                    <TextView
-                        android:id="@+id/tvSelfProfileStatus"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="状态：防捏造硬约束默认已开启（实时生效）"
-                        android:textColor="@color/status_ok"
-                        android:textSize="12sp" />
-                </LinearLayout>
-
-                <!-- Sub-page B: Target Personas -->
-                <LinearLayout
-                    android:id="@+id/targetPersonasSection"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:visibility="gone">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
                         android:orientation="horizontal">
 
                         <TextView
+                            android:id="@+id/btnThemeSystem"
                             android:layout_width="0dp"
-                            android:layout_height="wrap_content"
+                            android:layout_height="34dp"
+                            android:layout_marginEnd="6dp"
                             android:layout_weight="1"
-                            android:text="对象档案（影响研判与起草分寸）"
-                            android:textColor="@color/text_primary"
-                            android:textSize="15sp"
-                            android:textStyle="bold" />
+                            android:background="@drawable/bg_chip_selected"
+                            android:gravity="center"
+                            android:text="@string/theme_system"
+                            android:textColor="?attr/colorOnPrimary"
+                            android:textSize="12sp" />
 
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnAddPersona"
-                            style="@style/Widget.Material3.Button.TonalButton"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="+ 新增档案"
+                        <TextView
+                            android:id="@+id/btnThemeLight"
+                            android:layout_width="0dp"
+                            android:layout_height="34dp"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_chip_default"
+                            android:gravity="center"
+                            android:text="@string/theme_light"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/btnThemeDark"
+                            android:layout_width="0dp"
+                            android:layout_height="34dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_chip_default"
+                            android:gravity="center"
+                            android:text="@string/theme_dark"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="12sp" />
                     </LinearLayout>
 
-                    <LinearLayout
-                        android:id="@+id/personasListContainer"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:orientation="vertical" />
-                </LinearLayout>
-            </LinearLayout>
-        </ScrollView>
-
-        <!-- TAB 4: ScenarioPacks & Tones -->
-        <ScrollView
-            android:id="@+id/pageTones"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:padding="16dp"
-            android:visibility="gone">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="场景能力包（ScenarioPack）"
-                    android:textColor="@color/text_primary"
-                    android:textSize="15sp"
-                    android:textStyle="bold" />
-
-                <HorizontalScrollView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:scrollbars="none">
-
-                    <LinearLayout
-                        android:id="@+id/scenarioPackSelectorContainer"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal" />
-                </HorizontalScrollView>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:background="@drawable/bg_card"
-                    android:orientation="vertical"
-                    android:padding="14dp">
-
                     <TextView
-                        android:id="@+id/tvPackSummaryTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="💘 恋爱社交"
-                        android:textColor="@color/text_primary"
-                        android:textSize="15sp"
+                        android:layout_marginTop="14dp"
+                        android:text="@string/appearance_palette_title"
+                        android:textColor="?attr/colorOnSurface"
+                        android:textSize="14.5sp"
                         android:textStyle="bold" />
 
-                    <TextView
-                        android:id="@+id/tvPackSummaryMeta"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:lineSpacingExtra="2dp"
-                        android:text=""
-                        android:textColor="@color/text_secondary"
-                        android:textSize="12sp" />
-
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
+                        android:layout_marginTop="8dp"
                         android:orientation="horizontal">
 
                         <TextView
-                            android:id="@+id/btnClonePack"
+                            android:id="@+id/btnPaletteDynamic"
                             android:layout_width="0dp"
-                            android:layout_height="32dp"
+                            android:layout_height="34dp"
                             android:layout_marginEnd="5dp"
-                            android:layout_weight="1"
-                            android:background="@drawable/bg_pill_action"
+                            android:layout_weight="1.35"
+                            android:background="@drawable/bg_chip_selected"
+                            android:ellipsize="end"
                             android:gravity="center"
-                            android:text="复制自定义"
-                            android:textColor="@color/accent_primary"
-                            android:textSize="11.5sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/btnEditPackFaq"
-                            android:layout_width="0dp"
-                            android:layout_height="32dp"
-                            android:layout_marginEnd="5dp"
-                            android:layout_weight="1"
-                            android:background="@drawable/bg_pill_action"
-                            android:gravity="center"
-                            android:text="编辑 FAQ"
-                            android:textColor="@color/text_primary"
+                            android:maxLines="1"
+                            android:paddingHorizontal="6dp"
+                            android:text="@string/palette_dynamic"
+                            android:textColor="?attr/colorOnPrimary"
                             android:textSize="11.5sp" />
 
                         <TextView
-                            android:id="@+id/btnExportPackJson"
+                            android:id="@+id/btnPaletteSlate"
                             android:layout_width="0dp"
-                            android:layout_height="32dp"
+                            android:layout_height="34dp"
                             android:layout_marginEnd="5dp"
                             android:layout_weight="1"
-                            android:background="@drawable/bg_pill_action"
+                            android:background="@drawable/bg_chip_default"
                             android:gravity="center"
-                            android:text="导出 JSON"
-                            android:textColor="@color/text_primary"
+                            android:text="@string/palette_slate"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="11.5sp" />
 
                         <TextView
-                            android:id="@+id/btnImportPackJson"
+                            android:id="@+id/btnPaletteWarm"
                             android:layout_width="0dp"
-                            android:layout_height="32dp"
+                            android:layout_height="34dp"
                             android:layout_weight="1"
-                            android:background="@drawable/bg_pill_action"
+                            android:background="@drawable/bg_chip_default"
                             android:gravity="center"
-                            android:text="导入 JSON"
-                            android:textColor="@color/accent_primary"
-                            android:textSize="11.5sp"
-                            android:textStyle="bold" />
+                            android:text="@string/palette_warm"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="11.5sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:text="@string/appearance_language_title"
+                        android:textColor="?attr/colorOnSurface"
+                        android:textSize="14.5sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/btnAppLangZhCn"
+                            android:layout_width="0dp"
+                            android:layout_height="34dp"
+                            android:layout_marginEnd="5dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_chip_selected"
+                            android:gravity="center"
+                            android:text="@string/lang_zh_cn"
+                            android:textColor="?attr/colorOnPrimary"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/btnAppLangZhHk"
+                            android:layout_width="0dp"
+                            android:layout_height="34dp"
+                            android:layout_marginEnd="5dp"
+                            android:layout_weight="1.15"
+                            android:background="@drawable/bg_chip_default"
+                            android:gravity="center"
+                            android:text="@string/lang_zh_hk"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/btnAppLangEn"
+                            android:layout_width="0dp"
+                            android:layout_height="34dp"
+                            android:layout_weight="0.85"
+                            android:background="@drawable/bg_chip_default"
+                            android:gravity="center"
+                            android:text="@string/lang_en"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="12sp" />
                     </LinearLayout>
                 </LinearLayout>
 
+                <!-- Keyboard Height Card -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="当前场景策略胶囊（点击编辑）"
-                        android:textColor="@color/text_primary"
-                        android:textSize="14.5sp"
-                        android:textStyle="bold" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnResetTones"
-                        style="@style/Widget.Material3.Button.OutlinedButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="恢复默认"
-                        android:textSize="12sp" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/tonesListContainer"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:orientation="vertical" />
-            </LinearLayout>
-        </ScrollView>
-
-        <!-- TAB 5: Sandbox -->
-        <ScrollView
-            android:id="@+id/pageSandbox"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:padding="12dp"
-            android:visibility="gone">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical">
-
-                <!-- Mock chat thread card (also great for screenshot vision tests) -->
-                <LinearLayout
-                    android:id="@+id/mockChatCard"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
                     android:background="@drawable/bg_card"
                     android:orientation="vertical"
-                    android:padding="12dp">
+                    android:padding="16dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -1202,118 +1260,156 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="模拟对话 · 林晚"
-                            android:textColor="@color/text_primary"
-                            android:textSize="14sp"
+                            android:text="@string/appearance_height_title"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="14.5sp"
                             android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvKeyboardHeightValue"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_chip_recommended"
+                            android:paddingHorizontal="8dp"
+                            android:paddingVertical="3dp"
+                            android:text="46% · 标准"
+                            android:textColor="?attr/colorOnPrimaryContainer"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="@string/appearance_height_desc"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:textSize="12sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/btnHeightCompact"
+                            android:layout_width="0dp"
+                            android:layout_height="34dp"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_chip_default"
+                            android:gravity="center"
+                            android:text="@string/height_compact"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/btnHeightStandard"
+                            android:layout_width="0dp"
+                            android:layout_height="34dp"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_chip_selected"
+                            android:gravity="center"
+                            android:text="@string/height_standard"
+                            android:textColor="?attr/colorOnPrimary"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/btnHeightSpacious"
+                            android:layout_width="0dp"
+                            android:layout_height="34dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_chip_default"
+                            android:gravity="center"
+                            android:text="@string/height_spacious"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="21:42"
-                            android:textColor="@color/text_muted"
+                            android:text="32%"
+                            android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="11sp" />
+
+                        <SeekBar
+                            android:id="@+id/seekBarKeyboardHeight"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginHorizontal="6dp"
+                            android:layout_weight="1"
+                            android:max="30"
+                            android:progress="14" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="62%"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Local Backup & Restore Card -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/bg_card"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/backup_section_title"
+                        android:textColor="?attr/colorOnSurface"
+                        android:textSize="14.5sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnExportFullBackup"
+                            style="@style/Widget.Material3.Button.TonalButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:text="@string/backup_btn_export"
+                            android:textSize="12.5sp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnRestoreFullBackup"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/backup_btn_restore"
+                            android:textSize="12.5sp" />
                     </LinearLayout>
 
                     <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:background="@drawable/bg_badge_neutral"
-                        android:paddingHorizontal="10dp"
-                        android:paddingVertical="7dp"
-                        android:text="林晚：刚刚忙完加班回到家，今天方案又被临时推翻了，好累啊"
-                        android:textColor="@color/text_primary"
-                        android:textSize="13sp" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_gravity="end"
-                        android:layout_marginTop="6dp"
-                        android:background="@drawable/bg_chip_recommended"
-                        android:paddingHorizontal="10dp"
-                        android:paddingVertical="7dp"
-                        android:text="我：辛苦了，先吃点东西早点休息"
-                        android:textColor="@color/text_primary"
-                        android:textSize="13sp" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:background="@drawable/bg_badge_neutral"
-                        android:paddingHorizontal="10dp"
-                        android:paddingVertical="7dp"
-                        android:text="林晚：算了，你最近好像也挺忙的，这周本来还想问你要不要去看那家新开的展"
-                        android:textColor="@color/text_primary"
-                        android:textSize="13sp" />
-                </LinearLayout>
-
-                <!-- Quick test triggers -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:orientation="horizontal">
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnCopySample1"
-                        style="@style/Widget.Material3.Button.TonalButton"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1"
-                        android:text="复制示例消息"
-                        android:textSize="12sp" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnFillBadDraft"
-                        style="@style/Widget.Material3.Button.OutlinedButton"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="填入直白草稿"
-                        android:textSize="12sp" />
-                </LinearLayout>
-
-                <!-- Real input box for testing IME commitText & Draft Check -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:background="@drawable/bg_card"
-                    android:orientation="vertical"
-                    android:padding="12dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="沙盒输入框（点击下方唤起 CueKey 分寸键盘）"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="12sp" />
-
-                    <EditText
-                        android:id="@+id/etSandboxInput"
+                        android:id="@+id/tvBackupStatus"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
-                        android:background="@drawable/bg_badge_neutral"
-                        android:gravity="top|start"
-                        android:hint="在这里测试「读剪贴板」「体检草稿」「读最新截图」「破冰续聊」…"
-                        android:inputType="textMultiLine"
-                        android:minLines="3"
-                        android:padding="10dp"
-                        android:textColor="@color/text_primary"
-                        android:textSize="14sp" />
-
-                    <TextView
-                        android:id="@+id/tvSandboxHint"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:text="提示：点击键盘里的候选回复会直接填入此处，绝不自动发送。"
-                        android:textColor="@color/text_muted"
+                        android:text="安全提示：导出 JSON 仅含配置与记忆，绝不包含任何 API Key。"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="11.5sp" />
                 </LinearLayout>
             </LinearLayout>
@@ -1324,7 +1420,7 @@
         android:id="@+id/bottomNav"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/surface_card"
+        android:background="?attr/colorSurfaceContainerLowest"
         app:labelVisibilityMode="labeled"
         app:menu="@menu/bottom_nav_menu" />
 </LinearLayout>

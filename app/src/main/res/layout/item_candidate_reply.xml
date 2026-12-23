@@ -2,13 +2,13 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="5dp"
+    android:layout_marginBottom="6dp"
     android:background="@drawable/bg_candidate_card"
     android:clickable="true"
     android:focusable="true"
     android:orientation="vertical"
-    android:paddingHorizontal="10dp"
-    android:paddingVertical="7dp">
+    android:paddingHorizontal="12dp"
+    android:paddingVertical="8dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -23,9 +23,22 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="自然接话 · 适配 95%"
-            android:textColor="@color/accent_primary"
+            android:text="自然接话 · 95%"
+            android:textColor="?attr/colorPrimary"
             android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnTuneCard"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="5dp"
+            android:background="@drawable/bg_badge_neutral"
+            android:paddingHorizontal="7dp"
+            android:paddingVertical="2dp"
+            android:text="@string/ime_btn_tune"
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textSize="10sp"
             android:textStyle="bold" />
 
         <TextView
@@ -34,35 +47,47 @@
             android:layout_height="wrap_content"
             android:layout_marginEnd="6dp"
             android:background="@drawable/bg_badge_neutral"
-            android:paddingHorizontal="6dp"
-            android:paddingVertical="1dp"
-            android:text="提要求改"
-            android:textColor="@color/text_secondary"
+            android:paddingHorizontal="7dp"
+            android:paddingVertical="2dp"
+            android:text="@string/ime_btn_rewrite"
+            android:textColor="?attr/colorOnSurfaceVariant"
             android:textSize="10sp" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="点此上屏"
-            android:textColor="@color/text_muted"
+            android:text="@string/ime_tap_to_commit"
+            android:textColor="?attr/colorOnSurfaceVariant"
             android:textSize="10sp" />
     </LinearLayout>
 
+    <!-- Target-language main reply text (only this is ever committed to host input!) -->
     <TextView
         android:id="@+id/tvCandidateText"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="3dp"
+        android:layout_marginTop="4dp"
         android:lineSpacingExtra="2dp"
-        android:textColor="@color/text_primary"
-        android:textSize="13sp" />
+        android:textColor="?attr/colorOnSurface"
+        android:textSize="13.5sp" />
+
+    <!-- Optional native-language back-translation shown ONLY when target language != user UI language -->
+    <TextView
+        android:id="@+id/tvCandidateBackTranslation"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="3dp"
+        android:lineSpacingExtra="1dp"
+        android:textColor="?attr/colorOnSurfaceVariant"
+        android:textSize="11.5sp"
+        android:visibility="gone" />
 
     <!-- Optional 2-segment split controls when candidate contains 2 short messages -->
     <LinearLayout
         android:id="@+id/segmentsRow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="5dp"
+        android:layout_marginTop="6dp"
         android:orientation="horizontal"
         android:visibility="gone">
 
@@ -77,8 +102,8 @@
             android:gravity="center"
             android:maxLines="1"
             android:paddingHorizontal="6dp"
-            android:text="上屏第 1 句"
-            android:textColor="@color/accent_primary_dark"
+            android:text="1"
+            android:textColor="?attr/colorOnPrimaryContainer"
             android:textSize="11sp"
             android:textStyle="bold" />
 
@@ -92,8 +117,8 @@
             android:gravity="center"
             android:maxLines="1"
             android:paddingHorizontal="6dp"
-            android:text="上屏第 2 句"
-            android:textColor="@color/accent_primary_dark"
+            android:text="2"
+            android:textColor="?attr/colorOnPrimaryContainer"
             android:textSize="11sp"
             android:textStyle="bold" />
     </LinearLayout>
