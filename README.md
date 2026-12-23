@@ -1,56 +1,69 @@
 # AI 研判键盘（Android）
 
-独立构建的 Android Kotlin AI 聊天辅助输入法（`InputMethodService`），坚持 **「先研判局势、后生成建议」** 的双阶段管线，支持剪贴板多轮上下文、草稿风险体检、最新截图视觉解析、破冰续聊与对象档案管理。
+独立构建的 Android Kotlin AI 聊天辅助输入法（`InputMethodService`），采用 **「场景能力包（ScenarioPack）+ 全局事实防捏造 + 先研判后起草」** 的可扩展架构，现已完整实现 **V1.0 → V1.1 → V1.2 → V1.3** 全路线图并在 Google Pixel 8 完成端到端真机实测。
 
-- **零无障碍权限、零录屏权限、零 App 适配**：基于标准 `InputMethodService` + 剪贴板 / `MediaStore` + `InputConnection.commitText`，通吃微信、Telegram、飞书、小红书等任意聊天软件。
-- **永不自动发送**：点击任意候选回复仅调用 `commitText` 填入输入框，发送权始终由用户掌控。
-- **全局「我的档案」与防捏造硬约束**：支持本地加密记录个人真实情况与禁用词，默认开启「严禁编造未写明事实」，杜绝 AI 替用户虚构经历、日程、城市或宠物。
-- **自有 API Key 加密存储**：默认内置硅基流动（SiliconFlow）预设并兼容任意 OpenAI 接口，密钥通过 Android Keystore + `EncryptedSharedPreferences` 本地加密保存。
+- **零无障碍权限、零录屏权限、零 App 适配**：基于标准 `InputMethodService` + 剪贴板 / `MediaStore` + `InputConnection.commitText`，通吃微信、飞书、钉钉、Telegram、小红书等任意聊天软件。
+- **永不自动发送**：点击候选（或两段式短消息分段上屏）仅调用 `commitText` 填入输入框，支持「撤销上屏」与「一键隐私清屏」，发送权始终由用户掌控。
+- **可插拔场景能力包（AI 版细胞词库）**：内置 5 个场景包（`💘 恋爱社交`、`💼 职场沟通`、`☕ 日常朋友`、`🥗 营养师咨询`、`⚖️ 律师合规`），研判维度、风险红线、策略胶囊、微调按钮与本地 FAQ 全部数据驱动；支持复制自定义与单个 JSON 导入/导出。
+- **全局「我的档案」与防捏造硬约束**：本地加密记录个人事实记忆与禁用词，默认开启「严禁编造未写明事实」，既不虚构肯定事实也不擅自替用户下否定结论。
+- **生产级稳健性与数据迁移**：支持主/备文本模型自动降级（429/5xx/超时无缝切换）、友好中文报错、前台 App 自动防串台、用户确认式聊天新事实沉淀，以及严格剥离全部 API Key 的本地全量备份与恢复。
 
 ---
 
-## 核心架构
+## 核心架构（V1.1 – V1.3）
 
 ```text
-[多源上下文输入]
-  ├── 读剪贴板（保留最近 3–5 条多轮历史，可手动清空）
-  ├── 读最新截图（MediaStore 最新截图 -> 压缩 Base64 -> Qwen3-VL 多模态还原对话）
+[前台 App 感知防串台] onStartInputView(info.packageName) -> 自动匹配/记忆该 App 场景包
+          │
+[多源上下文 & 人机共编入口]
+  ├── 读剪贴板 / +追加剪贴板（拼接 2–5 条连发短消息）
+  ├── 读截图（MediaStore 最新截图 -> Qwen3-VL 按「右侧=我，左侧=对方」识别聊天/资料页/朋友圈）
   ├── 体检草稿（getTextBeforeCursor / getTextAfterCursor 读取当前输入框）
-  └── 破冰续聊（结合对象档案生成低压力开场白）
+  ├── 帮我写（关键词扩写为自然口语） / 破冰续聊
+  └── 共编微调：场景专属微调胶囊（含「拆成两句」）/ 🎤 语音提要求 / 零符号「提要求改」
           │
           ▼
-[阶段 1 · 研判层 Judge]  (进程内 5 分钟 TTL 缓存，换一批/切档位直接复用)
-  ├── 轨道 A（默认）：OpenAI 兼容 LLM 严格 JSON 研判（默认 deepseek-ai/DeepSeek-V4.1-Flash）
-  │     输出：intent（6选1）、confidence、subtext、risk（0–9）、riskReason、pacing、recommendedTones
-  └── 轨道 B（可选）：原生 Jev /v1/systemone 概率判断（启用且配置完整时生效，异常自动回退轨道 A）
+[阶段 1 · 研判层 Judge]  (分阶段先出卡 + 5 分钟 TTL 缓存 + 支持「停止」中断)
+  ├── 轨道 A（默认）：OpenAI 兼容 LLM 严格 JSON 研判（主备模型 429/5xx/超时自动降级）
+  │     数据驱动输出：场景意图、置信度、潜台词、风险分/高危暂缓提示、节奏、推荐档位、待确认新事实
+  └── 轨道 B（可选）：原生 Jev /v1/systemone 概率判断（失败自动回退轨道 A）
           │
+          ├──▶ [轻记忆闭环] 发现对象新信息 -> 仅在用户勾选「确认写入」后追加至当前对象档案
           ▼
 [阶段 2 · 起草层 Draft]
-  注入：全局我的档案（事实记忆 + 禁用词 + 防捏造硬约束）+ 研判结论 + 当前对象档案 + 6 档克制策略风格 + 反 AI 味约束 + 换一批避重列表
-  输出：2–3 条短平快真人微信口语候选（清洗格式、按适配度降序展示）
+  分层注入：ScenarioPack（红线 + 本地 FAQ 匹配）+ 全局 SelfProfile（事实记忆 + 禁用词 + 防捏造硬约束）
+          + 当前对象档案 + 研判结论 + 选定策略档位 + 回复语言（自动/中/英）
+  输出：2–3 条反 AI 味短平快候选（支持两段式短消息分段点击上屏）
           │
           ▼
-[安全写入] -> InputConnection.commitText(...)（绝不自动发送）
+[安全写入与微编辑] -> commitText / 撤销上屏 / 退格 / 清空 / 一键隐私清屏
 ```
-
-### 6 档克制策略风格（键盘内单手横滑，自动高亮研判推荐档位）
-`自然接话` · `轻松幽默` · `情绪承接` · `温和推进` · `留白拉扯` · `礼貌收尾`（可在主 App「风格」页自定义编辑或恢复默认）。
 
 ---
 
 ## 真机实测截图（Google Pixel 8）
 
+### V1.0 核心链路：引导、剪贴板研判、草稿体检、截图识图与防捏造
 | 引导与权限就绪 | 对象档案管理 | 场景 1：剪贴板研判与推荐档位 |
 | :---: | :---: | :---: |
 | ![引导页](docs/screenshots/01_guide.png) | ![对象档案](docs/screenshots/06_personas.png) | ![剪贴板研判](docs/screenshots/02_scene1_clipboard_judge.png) |
 
-| 场景 1：`commitText` 填入 + 缓存复用换一批 | 场景 2：草稿体检（高风险预警 + 润色） | 场景 3：读最新截图（Qwen3-VL 视觉研判） |
+| 场景 1：`commitText` + 缓存复用换一批 | 场景 2：草稿体检（高风险预警 + 润色） | 场景 3：读最新截图（Qwen3-VL 视觉研判） |
 | :---: | :---: | :---: |
 | ![填入与换一批](docs/screenshots/03_scene1_commit_and_refresh.png) | ![草稿体检](docs/screenshots/04_scene2_draft_check.png) | ![截图识图研判](docs/screenshots/05_scene3_screenshot_vision.png) |
 
-| 我的档案（个人事实记忆 + 防捏造开关） | 防捏造真机实测（未写明宠物自然留白反问） |
+| 我的档案（事实记忆 + 防捏造开关） | 防捏造真机实测（未写明宠物留白反问） |
 | :---: | :---: |
 | ![我的档案](docs/screenshots/07_self_profile.png) | ![防捏造实测](docs/screenshots/08_no_fabrication_verify.png) |
+
+### V1.1 – V1.3 升级验收：场景能力包生态、人机共编、轻记忆与无密钥备份
+| 场景能力包管理（5 大内置包 + FAQ + JSON 导入导出） | 本地全量备份与恢复（默认剥离全部 API Key） |
+| :---: | :---: |
+| ![场景能力包](docs/screenshots/10_scenario_packs_json.png) | ![本地备份与恢复](docs/screenshots/09_guide_local_backup.png) |
+
+| 营养师垂直包（健康红旗预警 + 新事实勾选沉淀） | 共编「拆成两句」两段式分段上屏 + 本地 FAQ 命中 | 一键隐私清屏 + 切换律师合规包（动态红线/微调） |
+| :---: | :---: | :---: |
+| ![营养师研判与轻记忆](docs/screenshots/11_nutritionist_pack_judge.png) | ![两段式分段上屏](docs/screenshots/12_coedit_split_two.png) | ![清屏与律师合规包](docs/screenshots/13_lawyer_pack_and_clear.png) |
 
 ---
 
@@ -74,6 +87,7 @@
 ```sh
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell pm grant com.aireply.keyboard android.permission.READ_MEDIA_IMAGES
+adb shell pm grant com.aireply.keyboard android.permission.RECORD_AUDIO
 adb shell ime enable com.aireply.keyboard/.ime.AiReplyInputMethodService
 adb shell ime set com.aireply.keyboard/.ime.AiReplyInputMethodService
 ```
@@ -82,22 +96,22 @@ adb shell ime set com.aireply.keyboard/.ime.AiReplyInputMethodService
 
 ## 硅基流动（SiliconFlow）配置指南
 
-1. 打开 App 进入底部 **「模型」** 页，点击 **「硅基流动预设」**，自动填入：
+1. 打开 App 进入 **「模型」** 页，点击 **「硅基流动预设」**，自动填入：
    - **Base URL**：`https://api.siliconflow.cn/v1`
-   - **文本模型（研判 + 起草）**：`deepseek-ai/DeepSeek-V4.1-Flash`
-   - **多模态视觉模型（读最新截图）**：`Qwen/Qwen3-VL-30B-A3B-Instruct`
-   - **扩展参数**：开启 `enable_thinking: false`（防止思考模型耗尽 token，若其他兼容端点不支持该参数会自动回退重试）
-2. 粘贴你自己的硅基流动 API Key，点击 **「保存配置」** 与 **「测试连接」**。
-3. 如需启用 **轨道 B（Jev `systemone` 判断层）**，可在「模型」页下方开启开关并填写端点、模型与密钥。
-4. 进入 **「引导」** 页完成启用输入法、切换键盘与授予相册权限，随后在 **「沙盒」** 页直接试测全流程。
+   - **主文本模型**：`deepseek-ai/DeepSeek-V4.1-Flash`
+   - **备用文本模型（429/5xx/超时自动降级）**：`Qwen/Qwen3-30B-A3B-Instruct-2507`（可按需改为 `zai-org/GLM-5.3-Flash`）
+   - **多模态视觉模型**：`Qwen/Qwen3-VL-30B-A3B-Instruct`
+   - **回复语言**：支持 `自动跟随 / 中文 / 英文`；附带 `enable_thinking: false` 防止思考模型耗尽 token。
+2. 粘贴自有 API Key，点击 **「保存配置」** 与 **「测试连接」**；如需启用 **轨道 B（Jev `systemone`）** 可在同页下方开启。
+3. 在 **「档案」** 页配置「我的档案（全局事实与防捏造）」及对象档案；在 **「风格」** 页切换/自定义场景包、编辑本地 FAQ 或导入导出 JSON。
 
 ---
 
 ## 隐私与安全声明
 
-- **最小权限原则**：应用仅申请 `INTERNET`（请求用户配置的模型接口）与 `READ_MEDIA_IMAGES` / `READ_EXTERNAL_STORAGE`（仅在用户主动点击「读最新截图」时读取最新一张截图）；**不申请**无障碍服务、悬浮窗或屏幕录制权限。
-- **主动触发，不做后台监听**：输入法不会在后台记录用户的按键历史或剪贴板内容，仅在点击功能按钮时读取当次上下文。
-- **本地加密直连**：API Key 与「我的档案（个人事实记忆 / 表达习惯）」均使用 Android Keystore AES256-GCM 驱动的 `EncryptedSharedPreferences` 加密保存，不落盘日志、不进 Git；请求直接发往用户配置的模型端点，不经过任何第三方中转服务器；且源码、日志与截图均不包含任何明文密钥。
+- **最小权限原则**：仅申请 `INTERNET`（直连用户配置端点）、`READ_MEDIA_IMAGES`（仅点「读截图」时读取最新截图）与 `RECORD_AUDIO`（仅点「语音改」时调用系统语音识别）；**绝不申请**无障碍服务、悬浮窗或屏幕录制权限。
+- **主动触发，一键清屏**：不做后台按键记录或剪贴板监听，键盘顶栏提供「清屏」一键抹除当次上下文、研判与候选。
+- **本地加密与无密钥迁移**：API Key 与「我的档案」均通过 Android Keystore AES256-GCM 驱动的 `EncryptedSharedPreferences` 加密存储；全量本地备份 JSON 默认严格剥离全部 API Key，源码、日志与截图均零明文密钥泄露。
 
 ---
 
