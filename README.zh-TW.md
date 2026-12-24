@@ -2,68 +2,66 @@
 
 # CueKey · 分寸鍵盤
 
-**先睇局勢，再畀有分寸嘅建議 —— 可插拔場景包、端側離線 OCR、跨語言語音潤色、BYOK 私隱可控嘅 Android AI 輸入法**
+**先讀懂語境，再畀克制、唔帶模板味回覆嘅標準 Android 輸入法 —— 端側離線 OCR、跨語言語音潤色、自備密鑰私隱可控**
 
-[![Release](https://img.shields.io/github/v/release/shaojiaqi/CueKey?style=flat-square&color=4f6f44)](https://github.com/shaojiaqi/CueKey/releases/tag/v2.2.3)
+[![Release](https://img.shields.io/github/v/release/shaojiaqi/CueKey?style=flat-square&color=4f6f44)](https://github.com/shaojiaqi/CueKey/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B%20(11%2B%20支援一鍵截圖)-3ddc84?style=flat-square&logo=android&logoColor=white)](#快速上手)
-[![Tests](https://img.shields.io/badge/單元測試-91%20全數通過-brightgreen?style=flat-square)](#原始碼建置指南)
+[![Tests](https://img.shields.io/badge/單元測試-99%20全數通過-brightgreen?style=flat-square)](#原始碼建置指南)
 
 [English](README.md) | [简体中文](README.zh-CN.md) | **繁體中文**
 
-[下載安裝包 (v2.2.3)](https://github.com/shaojiaqi/CueKey/releases/tag/v2.2.3) · [核心能力](#核心能力) · [實機截圖展示](#實機截圖展示) · [快速上手](#快速上手) · [私隱與安全承諾](#私隱與安全承諾)
+[下載安裝包 (v2.2.3)](https://github.com/shaojiaqi/CueKey/releases/latest) · [產品介紹頁](https://jiaqi.chat/cuekey/) · [中文技術手冊](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) · [適用場景](#典型適用場景) · [能力分級](#能力按輕重緩急分級) · [實機截圖展示](#實機截圖展示) · [快速上手](#快速上手) · [私隱與安全承諾](#私隱與安全承諾)
 
 </div>
 
 ---
 
-## 點解要做 CueKey？
+## 佢係乜嘢，同埋佢唔係乜嘢
 
-市面上大多數「AI 回覆鍵盤」普遍存在四個痛點：
-- **只睇單句、缺乏分寸**：盲目根據單一訊息生成油膩話術或說教長文，忽略潛台詞、跨日時間差同關係界線。
-- **強制綁定雲端月費**：無得自選模型、亦睇唔清資料實際送去邊度。
-- **過度索取權限、私隱風險高**：動輒讀取第三方 App 無障礙元件樹，或者預設將整張聊天截圖直接上傳中轉伺服器。
-- **語音同跨語言體驗割裂**：語音按鈕細到難撳、誤觸靜音白白消耗額度；想用外語或廣東話回覆時，又擔心 AI 寫出語氣失準嘅句子而無從覆核。
+**佢係乜嘢**：CueKey（分寸鍵盤）係一個「**先讀懂語境，再畀克制、唔帶模板味回覆**」嘅標準 Android `InputMethodService` 輸入法。喺微信、飛書、WhatsApp、Telegram、釘釘或者任何 Android 輸入框都零侵入運作，嚴格透過標準 `commitText()` 上屏，絕唔會自動發送。
 
-**CueKey（分寸鍵盤）** 以第一性原理從零建構獨立 Android `InputMethodService`：
-- **先研判、後起草**：先產出結構化局勢分析（意圖、0–9 風險評分、地雷提示、節奏建議、跨日時間換算），再生成 2–3 條簡潔自然、無 AI 味嘅真人回覆候選。
-- **零侵入、絕唔自動發送**：適用於 WhatsApp、WeChat、Telegram、LINE、Feishu/Lark、Tinder、ChatGPT、Claude 或任何 Android 輸入框；嚴格只透過標準 `commitText()` 填入文字，發唔發送永遠由你決定。
-- **BYOK（自帶 API Key 直連）**：無任何自建中轉伺服器，手機端直接連線至你指定嘅 OpenAI 相容端點（如 SiliconFlow、DeepSeek、OpenAI、自架 vLLM）。
+**佢唔係乜嘢**：CueKey **唔係**用來取代 Gboard / 搜狗手打幾百字長文嘅 26 鍵常規打字鍵盤，而係傾偈軟件入面專門處理**語境研判、跨語種潤色、離線語音速記同隨時問 AI** 嘅隨身輸入助理。需要大段手打文字時，撳底欄一鍵 **「切鍵盤」** 就可以即刻切返常規輸入法。
 
 ---
 
-## 核心能力
+## 典型適用場景
 
-### 1. 先研判後起草 + 跨日時間推理 + 防捏造硬約束
-- **Stage 1 研判層**：統一以你嘅介面母語輸出結構化判斷（意圖與信心指數、0–9 風險分數與高風險警示、一句話潛台詞、分寸地雷與節奏建議）；從對話抽取嘅對象新資訊**絕唔會靜默寫入**，只會喺你手動剔選「確認寫入」後先更新至檔案。
-- **Stage 2 起草層**：結合本機加密儲存嘅 **「個人檔案（我的檔案）」**（真實背景、表達習慣、禁用詞，預設開啟「嚴禁編造未寫明事實」防捏造硬約束）產出 2–3 條自然短句；支援 5 分鐘 TTL 研判快取（「換一批」重用研判節省時間與額度）及主/備模型 `429/5xx/逾時` 自動容錯切換。
-- **真實時間錨點與跨日換算**：OCR 完整保留對話時間戳（如 `昨天 23:40`、`00:14`），全鏈路注入裝置即時日期、星期與時段，昨晚提到嘅「聽朝」喺今朝回覆時自動換算為「今朝」，避免時空錯位。
+1. **工作同專業回覆**：切換至 `💼 職場溝通`、`🥗 營養師諮詢` 或 `⚖️ 律師合規` 場景包，結合行業紅線與本機常見問答（FAQ）直給結論、界線同排期，去掉客服腔同多餘客套。
+2. **跨語種溝通**：喺鍵盤頂欄將目標語言鎖定為 **`EN`** 或 **`粵`**，按住大語音鍵切去 **`[潤色]`** 直接講母語，即可產出地道外語／港式廣東話候選並附淺灰母語回譯核對（撳候選只會上屏目標語正文）。
+3. **群組傾偈或敏感關係拿捏分寸**：先睇 0–9 風險分、潛台詞同地雷提示先決定點覆；群組需要艾特人時，**長按底欄「`@符`」一鍵打出 `@`** 喚起群成員選單，揀好候選由你自己確認撳發送。
+4. **純離線／慳額度語音速記**：喺「模型與語音」切去 **本機 Sherpa-ONNX SenseVoice**，按住大語音鍵用 **`[直出]`**，Pixel 8 熱解碼只係 **89 ms**，全離線、0 Token 自動辨識中／英／粵語並加標點。
 
-### 2. 可插拔 `ScenarioPack` 生態（AI 時代嘅細胞詞庫）
-- 內建 6 大高頻場景包：`💘 戀愛社交`、`💼 職場溝通`、`☕ 日常朋友`、`🥗 營養師諮詢`、`⚖️ 律師合規`、`🤖 AI 提問助手`。
-- 研判維度、風險紅線、策略語氣膠囊、單手微調快捷鍵（含「拆成兩句」分段上屏）與本機 FAQ 知識片段全部資料驅動；支援複製自訂及單一 JSON 匯入／匯出。
+---
 
-### 3. 249ms 端側離線中文 OCR + 可選克制一鍵記憶體截圖
-- **內建離線 ML Kit 中文辨識**（`com.google.mlkit:text-recognition-chinese:16.0.1`）：無需 Google Play、離線依然本機秒出（Pixel 8 溫啟動實測 **249ms**），純文字對話截圖**零視覺 Token、圖片唔出裝置**。
-- **確定性版面解析與自動認人**：精準過濾狀態列、底部輸入列、WeChat 頂部未讀數字角標（`268`、`99+`）及忘記收起鍵盤時掃到嘅鍵盤文字；透過左右幾何座標與氣泡色調區分 `[對方]` / `[我]`，自動辨識頂欄聯絡人切換本機對象檔案，並於切換 App 或對象時自動清空上輪佇列防止串台。
-- **可選一鍵記憶體截圖（Android 11+）**：預設零無障礙權限，讀取相簿最新截圖（支援統一毫秒時間戳排序及逾 60 秒舊圖提醒）。如需極致流暢體驗，可按需啟用 `ScreenCaptureAccessibilityService`（嚴格鎖定 `canRetrieveWindowContent="false"`、`canTakeScreenshot="true"`）：撳「一鍵截圖」自動完成 **收起鍵盤 → 記憶體靜默截圖（0 寫入相簿、0 落碟）→ 彈回鍵盤離線 OCR 研判**。
-- **按需雲端 VL 兜底**：遇到純圖片或貼圖表情包（有效字數 `< 12`）時，可一鍵點選「用 VL 睇圖」直接重用同一幀記憶體截圖呼叫多模態模型（如 `Qwen/Qwen3-VL-30B-A3B-Instruct`）。
+## 能力按輕重緩急分級
 
-### 4. 跨語言母語助手 + 黃金拇指大語音區 + 端側靜音過濾
-- **母語意譯 + 外語候選附母語回譯覆核**：自動辨識對方語言並於研判卡頂部以母語顯示 **「原意」意譯**；候選自動跟隨對方語言（支援手動切換 `自動 / 普 / 粵 / EN`），當回覆語種與介面母語不同時，每條候選下方自動附上淺灰母語回譯方便核對語氣分寸。**點選候選嚴格只會上屏目標外語正文，絕唔會混入回譯文字。**
-- **黃金拇指大語音區**：待機狀態採用緊湊 `56dp` 2×2 快捷卡 + 佔據下方黃金拇指區嘅 **特大「按住講嘢」主面板**（整合 `[直出 | 潤色]` 切換、即時音量 dB／條形指示與向上推取消）；進入研判結果或「問 AI」狀態時自動收攏為順手嘅 `50dp` 語音列。
-- **三引擎語音辨識自由切換（v2.2.0 · 真正 0 Token 全離線）**：
-  1. **雲端 ASR**（預設）：OpenAI 相容 `/v1/audio/transcriptions`（支援 `SenseVoiceSmall` 及 `Qwen3-ASR-1.7B`，可選輕度去口癖）。
-  2. **系統端側離線語音**：Android 12+ 原生 `SpeechRecognizer.createOnDeviceSpeechRecognizer`（0 體積、0 Token），即時偵測目前裝置支援度。
-  3. **本機 Sherpa-ONNX SenseVoice（按需下載、全機型通用）**：APK 保持輕巧（約 60 MB，絕不內建百兆模型），按需一鍵下載量化 `SenseVoice int8` 模型（約 155 MB，支援沿用 GitHub 加速前綴）至私有目錄並可隨時刪除釋放空間；**Pixel 8 實測熱推理僅 89ms**，全離線支援中／英／粵語自動辨識與標點、0 Token 消耗。
-- **語音直出與潤色**：`[直出]` 放手即刻出字並支援一鍵撤銷；`[潤色]` 直接講出母語想法，一鍵潤色成地道目標語言並附母語回譯。
-- **端側 20ms PCM 本機靜音過濾（VAD Guard）**：錄音結束即時於本機分析峰值振幅、整體 RMS 及 20ms 有效語音幀，自動攔截純靜音、極微弱底噪與誤觸，**零 ASR／LLM 額度浪費**並於面板清楚顯示原因（含 `peak` 診斷值，絕唔靜默無反應）。
+### P0 · 核心主線（日日都會用）
+- **先研判、後起草（語境準確＋唔跑偏）**：
+  - **249 ms 本機離線 OCR ＋ 可選一鍵記憶體截圖**：內建 Google ML Kit 中文離線 OCR（Pixel 8 溫啟動實測 249 ms，純文字對話截圖零視覺 Token、圖片唔出裝置）；Android 11+ 可按需開啟克制嘅無障礙記憶體截圖（`canRetrieveWindowContent="false"`、`canTakeScreenshot="true"`），零寫入相簿；遇到純圖片或貼圖先按需點「用 VL 睇圖」重用同一幀記憶體截圖。
+  - **深色模式多行氣泡與引用條準確歸屬**：結合 RGB／飽和度氣泡底色採樣（覆蓋微信淺／深綠 `#95EC69`/`#49BF88`/`#3EB575`/`#2AAE67`/`#286446`、藍氣泡與深灰對方氣泡）、同氣泡短尾行垂直鄰接繼承、右對齊深灰引用條歸併（摺疊為 `（引用：...）`）以及獨立語音時長氣泡隔離。
+  - **繁體書面普通話與粵語口語準確區分**：Stage 1 研判明確認定繁體書寫嘅普通話／國語（如「這樣、給我、嗎、解釋」）歸類為 `ZH_CN` 並隱藏冗餘「原意：」列，只有明確包含粵語口語詞句先歸為 `ZH_HK`。
+  - **5 分鐘研判快取／主備容錯／即時時鐘錨點**：「換一批」重用研判省時省額度；主／備文字模型遇 `429/5xx/逾時` 自動容錯切換；OCR 保留對話時間戳並注入裝置即時日期同時段，跨日時間詞準確換算。
+- **可匯入匯出場景包與已確認記憶**：
+  - 內建 6 套資料驅動場景包（`💘 戀愛社交`、`💼 職場溝通`、`☕ 日常朋友`、`🥗 營養師諮詢`、`⚖️ 律師合規`、`🤖 AI 提問助手`），支援複製自訂、單包 JSON 匯入／匯出同單手微調（「拆成兩句」分段上屏）。
+  - 本機加密 **「我的檔案」** 預設開啟防捏造硬約束；對話中抽取嘅對象新資訊**絕唔會靜默寫入**，只會喺你手動剔選「確認寫入」後更新。
+- **黃金拇指大語音區 ＋ 跨語種強鎖定 ＋ 靜音攔截**：
+  - 待機態由緊湊 `56dp` 2×2 快捷卡 ＋ 底部特大「按住講嘢」主面板組成（結果態／問 AI 態收攏為 `50dp` 語音列），支援 `[直出 | 潤色]` 切換、即時音量回饋同向上推取消。
+  - 頂欄目標語言開關（`自動 / 普 / 粵 / EN`）具強約束與在途競態保護：鎖定 `普`（簡體中文）時嚴禁混入粵語詞同繁體字；在途 OCR／VL／潤色期間切換語言會即刻取消舊任務並按新設定重算。
+  - **端側 20 ms PCM 靜音攔截（VAD Guard）**：本機過濾純靜音、極微弱底噪與誤觸，零 ASR／LLM 額度浪費並清楚顯示原因。
 
-### 5. Material You 日夜主題、三語介面與鍵盤內「問 AI」
-- **Material 3 日夜自適應 + Android 12+ Material You 動態取色**：支援 `跟隨系統 / 淺色 / 深色` 與 `Material You 動態取色 / 石墨青灰 / 暖紙米灰` 三套配色，主 App 與鍵盤即時同步。
-- **原生三語介面**：完整支援 **香港粵語（`zh-rHK`）**、**簡體中文（`zh-rCN`）** 與 **English**；主 App 收斂為簡潔 4-Tab（`主頁` / `對象與場景` / `模型與語音` / `外觀與系統`）。
-- **鍵盤內「問 AI」多輪對話**：頂欄一鍵切換 `覆訊息 | 問AI`，隨時喺任何 App 內透過輸入框、語音、剪貼板或截圖直接問 AI；回答只顯示於鍵盤面板內絕唔發畀對方，滿意後可一鍵追加填入、替換輸入框或複製。
-- **GitHub Releases 應用程式內自動更新（v2.1.0）**：啟動時背景 6 小時節流靜默檢查（只有新版本時先喺主頁顯示輕巧提示條，絕唔強彈），或於「外觀與系統」頁一鍵檢查更新；串流下載至私有 `cacheDir/updates/`，校驗 APK 魔數（`PK\x03\x04`）後經 `FileProvider` 一鍵喚起系統覆蓋安裝，支援可選自訂下載加速前綴。
+### P1 · 高頻順手能力
+- **三引擎語音按需切換（輕巧 58.7 MB APK）**：
+  1. **雲端 ASR**（預設）：OpenAI 相容 `/v1/audio/transcriptions`（`SenseVoiceSmall` / `Qwen3-ASR-1.7B`，自動語種辨識）。
+  2. **系統端側離線語音**：Android 12+ 原生離線語音（0 體積、0 Token）。
+  3. **本機 Sherpa-ONNX SenseVoice**：按需下載約 155 MB 量化模型到應用程式私有目錄（唔會撐大 58.7 MB 嘅 APK），Pixel 8 熱解碼 89 ms、全離線 0 Token，支援一鍵刪除釋放空間。
+- **隨處「問 AI」多輪面板**：頂欄一鍵切換 `覆訊息 | 問AI`，隨時喺任何 App 入面讀輸入框、語音、剪貼板或截圖發問；回答只留喺鍵盤面板內，滿意後先追加填入、替換或複製。
+- **底欄 `@符` 獨立標點／`@` 快捷條與一鍵「切鍵盤」**：底欄最左側常駐 **`@符`** 鍵——單擊展開／收起 `32dp` 橫滑快捷條（首位高亮 `@`，涵蓋 `，`、`。`、`？`、`！`、`、`、`：`、`；`、`……`、`（`、`）`、`「`、`」`、`空格`、`換行`，走 `commitText(symbol, 1)` 且唔會覆蓋候選撤銷狀態），**長按 `@符` 直接上屏 `@`**；旁邊常駐一鍵 **「切鍵盤」** 隨時切返系統常規輸入法。
+
+### P2 · 底層信任背書與系統體驗
+- **自備密鑰（BYOK）零中轉 ＋ Keystore 硬體加密**：無任何自建中轉伺服器或遙測，請求由手機直連你設定嘅 OpenAI 相容端點；API Key 與「我的檔案」經 Android Keystore（`AES256-GCM`）驅動嘅 `EncryptedSharedPreferences` 本機加密，匯出備份預設剝離所有密鑰。
+- **應用程式內直連 GitHub Releases 更新**：主頁 6 小時節流靜默檢查（或於「外觀與系統」手動檢查），串流下載至私有 `cacheDir/updates/`，校驗 APK 魔數（`PK\x03\x04`）後經 `FileProvider` 覆蓋安裝，支援可選自訂下載鏡像前綴。
+- **Material You 日夜主題與三語介面**：Material 3 日夜自適應 ＋ Android 12+ 動態取色（`跟隨系統 / 淺色 / 深色`，`動態取色 / 石墨青灰 / 暖紙米灰`），完整支援 **香港粵語（`zh-rHK`）**、**簡體中文（`zh-rCN`）** 與 **English**，鍵盤高度支援 32%–62% 即時調校。
 
 ---
 
@@ -90,25 +88,26 @@
 ```text
 [Foreground App Guard] onStartInputView(packageName) -> 防串台清空上輪佇列 & 自動匹配場景包
           │
-[多源輸入與語音引擎]
+[多源輸入、三引擎語音與快捷符號條]
   ├── 待機緊湊 2×2 卡：一鍵截圖 / 讀剪貼板(+追加) / 體檢草稿 / 破冰開場
-  │     └── 預設：端側 ML Kit 離線中文 OCR (249ms) -> ChatScreenshotLayoutParser（自動認人 + 分我/對方）
+  │     └── 預設：端側 ML Kit 離線中文 OCR (249 ms) -> BubbleToneClassifier + ChatScreenshotLayoutParser
   │     └── 兜底：按需雲端 VL（重用單槽記憶體截圖，相簿 0 新增）
   ├── 黃金拇指「按住講嘢」（待機大面板 / 結果態 50dp 語音列）
-  │     └── 16kHz 單聲道 PCM -> 端側 20ms VAD 靜音過濾（0 額度攔截）-> /v1/audio/transcriptions
+  │     └── 16kHz 單聲道 PCM -> 20 ms VAD 靜音過濾 -> 雲端 ASR / 系統離線 / 本機 Sherpa-ONNX (89 ms)
   │     └── [直出] 直接出字（可撤銷） | [潤色] 講母語想法 -> 目標語言候選 + 母語回譯覆核
+  ├── 可摺疊 @符 快捷條（單擊展開 / 長按直出 @）& 一鍵「切鍵盤」
   └── 問 AI 多輪面板（輸入框 / 語音 / 剪貼板 / 截圖 -> 追加填入 / 替換 / 複製）
           │
           ▼
-[Stage 1 · 研判層]（介面母語輸出 + 5 分鐘 TTL 快取 + 主備模型自動容錯）
+[Stage 1 · 研判層]（介面母語輸出 + 繁體普通話與粵語區分 + 5 分鐘 TTL 快取 + 主備容錯）
   ├── 軌道 A（預設）：OpenAI 相容介面嚴格 JSON 局勢研判
   └── 軌道 B（可選）：原生 Jev /v1/systemone 機率判斷（異常自動回退軌道 A）
           │
-          ├──▶ [輕記憶確認] 發現對象新資訊 -> 僅於使用者手動剔選「確認寫入」後更新檔案
+          ├──▶ [已確認記憶] 發現對象新資訊 -> 僅於使用者手動剔選「確認寫入」後更新檔案
           ▼
 [Stage 2 · 起草層]
-  ScenarioPack（紅線 + 本機 FAQ）+ 個人檔案（真實事實 + 防捏造硬約束）
-  + 當前對象檔案 + 真實時間錨點 + 目標回覆語言（自動 / 普 / 粵 / EN）
+  目標語言強約束（自動 / 普 / 粵 / EN）+ TargetLanguageSwitchCoordinator 競態保護
+  + ScenarioPack（紅線 + 本機 FAQ）+ 我的檔案（防捏造）+ 對象檔案 + 真實時間錨點
           │
           ▼
 [安全上屏] 嚴格只執行 commitText(candidate.text)（絕唔混入回譯、絕唔自動發送）
@@ -118,7 +117,7 @@
 
 ## 快速上手
 
-1. **下載安裝**：前往 [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/tag/v2.2.3) 下載 `CueKey-v2.2.3.apk` 並安裝（支援 Android 8.0+，建議 Android 11+ 以使用可選一鍵記憶體截圖）。日後新版本可直接喺 **「外觀與系統 → 檢查更新」** 一鍵升級。
+1. **下載安裝**：前往 [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/latest) 下載最新 `CueKey-v2.2.3.apk`（`58.7 MB`）並安裝（支援 Android 8.0+，建議 Android 11+ 以使用可選一鍵記憶體截圖）。日後新版本可直接喺 **「外觀與系統 → 檢查更新」** 一鍵升級。
 2. **設定自帶 API Key（BYOK）**：
    - 開啟 **CueKey 分寸鍵盤** → **「模型與語音」** 頁 → 一鍵套用 **SiliconFlow 預設**（或填寫任意 OpenAI 相容 Base URL，如 `https://api.siliconflow.cn/v1`）。
    - 推薦 SiliconFlow 模型組合：
@@ -127,11 +126,12 @@
      - 視覺模型（按需 VL）：`Qwen/Qwen3-VL-30B-A3B-Instruct`
      - 語音辨識模型（ASR）：`FunAudioLLM/SenseVoiceSmall` 或 `Qwen/Qwen3-ASR-1.7B`
    - 貼上你嘅 API Key → **儲存設定** → **測試連線**。
+   - *（可選）* 於「語音辨識引擎」切去 **本機 SenseVoice** 並下載約 155 MB 離線模型，開啟 0 Token 離線語音速記。
 3. **啟用輸入法與權限**：
    - 喺 **「主頁」** 依次完成 **1. 啟用 CueKey 分寸鍵盤** 及 **2. 切換目前輸入法**。
-   - 授予 **麥克風權限**（支援按住講嘢及語音潤色）與 **相簿權限**（未開啟無障礙時讀取最新截圖）。
+   - 授予 **麥克風權限**（按住講嘢及語音潤色）與 **相簿權限**（未開啟無障礙時讀取最新截圖）。
    - *（可選）* 於系統無障礙啟用 **CueKey 一鍵記憶體截圖**，享受自動收鍵盤、零相簿寫入嘅一鍵截圖研判體驗。
-4. **即時試玩**：直接撳主頁內建嘅 **即時試玩沙盒** 輸入框，即可零風險測試讀截圖、讀剪貼板、跨語言回譯與按住講嘢。
+4. **即時試玩**：直接撳主頁內建嘅 **即時試玩沙盒** 輸入框，即可體驗讀截圖、讀剪貼板、跨語言回譯、`@符` 快捷條與按住講嘢。
 
 ---
 
@@ -149,7 +149,7 @@
 ```sh
 ./gradlew testDebugUnitTest assembleDebug
 ```
-建置成品位於 `app/build/outputs/apk/debug/app-debug.apk`（約 50 MB，內含離線 ML Kit 中文 OCR 模型及多 ABI 原生函式庫，無需 Google 服務亦可本機毫秒辨識）。
+執行 **99 項全數通過嘅單元測試**（另有 6 項需設定 `SILICONFLOW_API_KEY` 嘅即時聯調測試預設跳過），建置成品位於 `app/build/outputs/apk/debug/app-debug.apk`（約 58.7 MB，內含離線 ML Kit 中文 OCR 模型及 Sherpa-ONNX 推理函式庫，155 MB SenseVoice 權重按需下載唔內建進安裝包）。
 
 ### 透過 ADB 安裝與授權
 ```sh
@@ -182,7 +182,7 @@ CueKey 嘅 Android 客戶端、`InputMethodService` 核心架構、先研判後�
 ## 致謝與免責聲明
 
 - 本專案採用 [MIT License](LICENSE) 開源授權 — Copyright © 2026 Jiaqi Shao。
-- 詳見 [NOTICE](NOTICE)：鍵盤互動設計受 [jev-chat/jev-chat-jarvis](https://github.com/jev-chat/jev-chat-jarvis) 與 [jev-chat/jev-chat-jarvis-simple](https://github.com/jev-chat/jev-chat-jarvis-simple)（MIT License）「零第三方侵入、`InputMethodService` + 剪貼板 + `commitText`」理念啟發；端側離線中文 OCR 由 Google ML Kit 驅動。
+- 詳見 [NOTICE](NOTICE)：鍵盤互動設計受 [jev-chat/jev-chat-jarvis](https://github.com/jev-chat/jev-chat-jarvis) 與 [jev-chat/jev-chat-jarvis-simple](https://github.com/jev-chat/jev-chat-jarvis-simple)（MIT License）「零第三方侵入、`InputMethodService` + 剪貼板 + `commitText`」理念啟發；端側離線中文 OCR 由 Google ML Kit 驅動，可選離線語音推理基於 `k2-fsa/sherpa-onnx`。
 - **免責聲明**：AI 產出之局勢研判、回覆建議及垂直場景包內容（含營養師、律師合規包）僅供輔助參考，並不構成專業醫療、法律或財務意見；任何訊息發送前均請由使用者自行審閱並承擔相應責任。
 
 ---
