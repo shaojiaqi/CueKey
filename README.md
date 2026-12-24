@@ -7,7 +7,7 @@
 [![Release](https://img.shields.io/github/v/release/shaojiaqi/CueKey?style=flat-square&color=4f6f44)](https://github.com/shaojiaqi/CueKey/releases/tag/v2.2.0)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B%20(11%2B%20One--Tap%20Capture)-3ddc84?style=flat-square&logo=android&logoColor=white)](#quick-start)
-[![Tests](https://img.shields.io/badge/Unit%20Tests-88%20Passing-brightgreen?style=flat-square)](#build-from-source)
+[![Tests](https://img.shields.io/badge/Unit%20Tests-90%20Passing-brightgreen?style=flat-square)](#build-from-source)
 
 **English** | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md)
 

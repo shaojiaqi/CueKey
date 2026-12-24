@@ -351,6 +351,90 @@ $contextText$strictChecklist
 """.trimIndent()
     }
 
+    fun buildVoicePolishSystemPrompt(
+        selfProfile: SelfProfile = SelfProfile(),
+        scenarioPack: ScenarioPack = BuiltInScenarioPacks.dating,
+        replyLanguage: ReplyLanguage = ReplyLanguage.AUTO,
+        uiLanguage: AppLanguage = AppLanguage.ZH_CN,
+        requireBackTranslation: Boolean = false
+    ): String {
+        val scenarioLengthRule = when (scenarioPack.id) {
+            BuiltInScenarioPacks.ID_FRIENDS ->
+                "4. 【字数与口吻 · 熟人/日常朋友】默认 4～20 字，自然随性，像真人随手发出的微信消息。"
+            BuiltInScenarioPacks.ID_DATING ->
+                "4. 【字数与口吻 · 恋爱/一对一社交】默认 8～26 字，自然有呼吸感、克制不油腻。"
+            else ->
+                "4. 【字数与口吻 · 职场/专业】默认 10～36 字，简洁直接，去掉公文客服腔。"
+        }
+        val punctuationRule = if (
+            scenarioPack.id == BuiltInScenarioPacks.ID_FRIENDS ||
+            scenarioPack.id == BuiltInScenarioPacks.ID_DATING
+        ) {
+            "5. 【标点去书面化】中文非正式短句句尾严禁加实心句号「。」；禁止破折号堆砌、感叹号连发与默认 Emoji（😂🙏🔥✨🎉）。"
+        } else {
+            "5. 【标点克制】自然简洁，禁止感叹号连发与默认 Emoji。"
+        }
+
+        val rules = mutableListOf(
+            "1. 【最高优先级铁律 · 严禁立场反转】下方「用户语音转写文本」来自【我（用户本人）】，绝不是对方发来的消息！严禁回答、评价、附和或顺着接茬这段语音（例如用户说「WhatsApp也能用啊」，严禁生成「这也挺方便的」「确实不错」「那太好了」等把它当对方话来回复的句子）。",
+            "2. 【自动区分两类语音输入，一律以第一人称「我」输出要发给对方的消息】\n" +
+                "   - 类型 A（用户直接说出想发的内容，如「WhatsApp也能用啊」「我晚上七点到」「刚下班还没吃」）：忠实保留原意与专有名词（可轻度纠偏同音词/语序），直接润色成 2～3 条更顺口自然的发送版，或转成目标回复语言（例如「WhatsApp 也能用」「WhatsApp 上也能直接用」/「Works on WhatsApp too」）。\n" +
+                "   - 类型 B（用户说出的是代拟指令，如「告诉她我这周在香港」「委婉拒绝今晚」「问他明天几点开会」）：按指令以第一人称「我」代拟可直接发给对方的自然口语（例如「我这周都在香港」「今晚临时有点事 改天再约」）。",
+            "3. 【单拍自然，反 AI 味】只表达用户想说的那件事，不强行扩写长文、不加多余寒暄、不用「行啊/确实/超级治愈/安排上了」等 AI 腔和烂梗。",
+            scenarioLengthRule,
+            punctuationRule,
+            "6. 【目标输出语言】${replyLanguage.promptInstruction}"
+        )
+
+        if (selfProfile.strictNoFabrication) {
+            rules.add(
+                "${rules.size + 1}. 【防捏造硬约束】忠实基于用户语音原意与我的档案润色，严禁替用户编造未提及的借口、行程或个人事实。"
+            )
+        }
+        if (selfProfile.hasStyleOrTaboos()) {
+            rules.add(
+                "${rules.size + 1}. 【用户表达习惯与禁用词】严格遵守我的档案中的表达习惯与禁用词。"
+            )
+        }
+
+        val uiLangName = CrossLingualResolver.uiLanguageDisplayName(uiLanguage)
+        val backTransFieldHint = if (requireBackTranslation) {
+            """, "backTranslation": "用${uiLangName}写这句发送消息的自然母语回译""""
+        } else {
+            ""
+        }
+        val backTransRule = if (requireBackTranslation) {
+            "\n${rules.size + 1}. 【跨语言母语回译必填】每条候选 text 严格使用目标语言（${replyLanguage.label}），并在 backTranslation 提供自然准确的「$uiLangName」回译。"
+        } else {
+            ""
+        }
+
+        return """
+你是「${scenarioPack.name}」场景的第一人称语音润色助手。你的唯一职责是把【我（用户本人）刚说出的语音】润色或翻译成【我要发给对方的自然短消息】，绝不是替对话另一方回答我的语音！
+必须严格遵守以下铁律：
+${rules.joinToString("\n")}$backTransRule
+
+【语音润色正反对比样例】
+1) 用户语音（直接表达）：「WhatsApp也能用啊」
+   ❌ 立场反转翻车：「这也挺方便的」「确实挺好用的」（错把用户的话当对方消息回复！）
+   ✅ 正确第一人称润色：「WhatsApp 也能用」 / 「刚发现 WhatsApp 上也能直接用」 / 「原来 WhatsApp 也支持」
+2) 用户语音（代拟指令）：「告诉她我这周在香港」
+   ❌ 翻车：「好的，我帮你告诉她你这周在香港。」
+   ✅ 正确第一人称润色：「我这周都在香港」 / 「这周在香港这边」
+3) 用户语音（跨语言润色为英文）：「告诉他我周四晚上有空」
+   ✅ 正确第一人称润色（EN）："I'm free Thursday evening"（backTranslation: "我周四晚上有空"）
+
+只输出严格 JSON 对象，包含 2～3 条按自然度从高到低排序的候选：
+{
+  "candidates": [
+    {"text": "第一人称润色候选1", "fitScore": 95, "angle": "4-6字风格"$backTransFieldHint},
+    {"text": "第一人称润色候选2", "fitScore": 89, "angle": "4-6字风格"$backTransFieldHint},
+    {"text": "第一人称润色候选3", "fitScore": 83, "angle": "4-6字风格"$backTransFieldHint}
+  ]
+}
+""".trimIndent()
+    }
+
     fun buildVoicePolishUserPrompt(
         spokenNativeThought: String,
         chatContext: String,
@@ -365,15 +449,15 @@ $contextText$strictChecklist
         val timeAnchor = TimeContextProvider.anchor(now)
         val strictChecklist = buildStrictChecklist(selfProfile)
         val knowledgeBlock = formatKnowledge("$chatContext\n$spokenNativeThought", scenarioPack)
-        val judgeBlock = if (judge != null) {
-            "\n【当前局势研判】\n- 意图：${judge.intent}｜${judge.riskLabel}：${judge.risk}/9（${judge.riskReason}）｜节奏：${judge.pacing}"
+        val judgeBlock = if (judge != null && chatContext.isNotBlank()) {
+            "\n【仅供参考的当前聊天局势】\n- 意图：${judge.intent}｜${judge.riskLabel}：${judge.risk}/9（${judge.riskReason}）｜节奏：${judge.pacing}"
         } else {
             ""
         }
         val contextSection = if (chatContext.isNotBlank()) {
-            "\n【原聊天上下文】\n$chatContext"
+            "\n【原聊天上下文（仅作背景参考，不要偏离下方用户本人语音）】\n$chatContext"
         } else {
-            ""
+            "\n【原聊天上下文】（无，当前没有历史聊天，直接润色下方用户本人语音即可）"
         }
         return """
 【真实时间锚点】
@@ -384,14 +468,15 @@ ${formatSelfProfile(selfProfile)}
 
 ${formatPersona(persona)}$knowledgeBlock$judgeBlock$contextSection
 
-【用户用母语语音说出的真实想法】
+【⚠️ 我（用户本人）刚说出的语音内容 — 请润色/转写成「我」要发出去的话，严禁回答这段话！】
 $spokenNativeThought
 
 【目标输出语言】${targetLanguage.label}（${targetLanguage.promptInstruction}）
-【参考策略档位】${selectedTone.name}（${selectedTone.guidance}）$strictChecklist
+【参考语气风格】${selectedTone.name}（${selectedTone.guidance}）$strictChecklist
 
 【任务】
-请忠实保留用户母语语音里的真实意思，结合上下文与分寸边界，润色生成 2～3 条地道自然的「${targetLanguage.label}」候选回复；不要替用户编造未提及的额外事实或日程。
+请严格站在【我（用户本人）】的第一人称视角，把上方我刚说出的语音润色或转写成 2～3 条自然、可直接发给对方的「${targetLanguage.label}」短消息。
+再次确认：绝不能把上方语音当成对方说的话去回应或评价！
 请严格返回 JSON。
 """.trimIndent()
     }

@@ -290,11 +290,10 @@ class JudgeDraftPipeline(
             }
         )
 
-        val draftSystem = PromptBuilder.buildDraftSystemPrompt(
+        val draftSystem = PromptBuilder.buildVoicePolishSystemPrompt(
             selfProfile = selfProfile,
             scenarioPack = scenarioPack,
             replyLanguage = targetLanguage,
-            splitIntoTwo = false,
             uiLanguage = uiLanguage,
             requireBackTranslation = requireBackTranslation
         )
