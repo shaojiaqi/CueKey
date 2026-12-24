@@ -1201,6 +1201,48 @@
                 </LinearLayout>
             </ScrollView>
         </LinearLayout>
+
+        <!-- INLINE COMPACT 5-IN-1 TARGET LANGUAGE MENU OVERLAY (Zero focus theft inside IME) -->
+        <FrameLayout
+            android:id="@+id/targetLangMenuOverlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="#33000000"
+            android:clickable="true"
+            android:focusable="true"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/targetLangMenuCard"
+                android:layout_width="176dp"
+                android:layout_height="wrap_content"
+                android:layout_gravity="top|end"
+                android:layout_marginTop="2dp"
+                android:layout_marginEnd="50dp"
+                android:background="@drawable/bg_card"
+                android:clickable="true"
+                android:elevation="6dp"
+                android:focusable="true"
+                android:orientation="vertical"
+                android:padding="6dp">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingHorizontal="6dp"
+                    android:paddingBottom="4dp"
+                    android:text="@string/ime_target_lang_menu_title"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textSize="10.5sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:id="@+id/targetLangMenuList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </LinearLayout>
+        </FrameLayout>
     </FrameLayout>
 
     <!-- ===================================================================== -->

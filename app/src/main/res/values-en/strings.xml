@@ -84,16 +84,21 @@
     <string name="support_dialog_scan_hint">Take a screenshot and open WeChat Scan → Album to scan this QR code.</string>
     <string name="support_btn_close">Close</string>
 
-    <!-- 3-Engine Voice Recognition (v2.2.0) -->
+    <!-- 3-Engine Voice Recognition (v2.2.0+) -->
     <string name="voice_engine_title">Voice Recognition Engine (3 Engines)</string>
     <string name="voice_engine_cloud">Cloud ASR</string>
     <string name="voice_engine_system">System Offline</string>
-    <string name="voice_engine_local_sherpa">Local SenseVoice</string>
+    <string name="voice_engine_local_sherpa">Local Offline</string>
+    <string name="voice_cloud_asr_sh_hint">Tip: For cloud Shanghainese / Wu ASR, use Qwen/Qwen3-ASR-1.7B.</string>
+    <string name="voice_local_model_sensevoice">General SenseVoice (~155MB)</string>
+    <string name="voice_local_model_wenet_wu">Wu / SH WenetSpeech (~111MB)</string>
     <string name="voice_system_on_device_ok">Device supports Android 12+ on-device offline speech (0 MB · 0 tokens)</string>
     <string name="voice_system_service_only">Standard system speech service available (non-API-31 on-device; may require network)</string>
-    <string name="voice_system_unavailable">System on-device speech is unavailable on this device. Use Local SenseVoice or Cloud ASR instead.</string>
+    <string name="voice_system_unavailable">System on-device speech is unavailable on this device. Use Local Offline or Cloud ASR instead.</string>
     <string name="voice_local_not_downloaded">Not downloaded · Quantized SenseVoice int8 (~155 MB, ZH/EN/YUE + punctuation, 0 tokens offline)</string>
-    <string name="voice_local_ready">Ready · Using %1$s (100%% on-device offline · 0 tokens)</string>
+    <string name="voice_local_ready">Ready · SenseVoice using %1$s (100%% on-device offline · 0 tokens)</string>
+    <string name="voice_local_wu_not_downloaded">Not downloaded · Quantized WenetSpeech-Wu int8 (~111 MB, Shanghainese / Wu dialect, 0 tokens offline)</string>
+    <string name="voice_local_wu_ready">Ready · WenetSpeech-Wu using %1$s (100%% on-device offline · 0 tokens)</string>
     <string name="voice_local_btn_download">Download Offline Model</string>
     <string name="voice_local_btn_downloading">Downloading…</string>
     <string name="voice_local_connecting">Connecting to download source…</string>
@@ -103,7 +108,9 @@
     <string name="voice_local_extracting">Extracting &amp; verifying model weights…</string>
     <string name="update_connecting">Connecting to GitHub download…</string>
     <string name="voice_local_deleted">Local SenseVoice model deleted and space reclaimed</string>
+    <string name="voice_local_wu_deleted">Local WenetSpeech-Wu model deleted and space reclaimed</string>
     <string name="ime_voice_local_model_missing">Please download the Local SenseVoice model in Models &amp; Voice first</string>
+    <string name="ime_voice_local_wu_model_missing">Please download the Local WenetSpeech-Wu model in Models &amp; Voice first</string>
     <string name="ime_voice_local_loading_model">Loading local voice model…</string>
     <string name="ime_voice_local_decoding">Transcribing locally offline…</string>
 
@@ -116,7 +123,14 @@
     <string name="ime_target_lang_auto">Auto</string>
     <string name="ime_target_lang_zh">ZH</string>
     <string name="ime_target_lang_hk">HK</string>
+    <string name="ime_target_lang_sh">SH</string>
     <string name="ime_target_lang_en">EN</string>
+    <string name="ime_target_lang_menu_title">Target Reply Language</string>
+    <string name="ime_target_lang_menu_auto">Auto · Follow Chat</string>
+    <string name="ime_target_lang_menu_zh">ZH · Mandarin</string>
+    <string name="ime_target_lang_menu_hk">HK · Cantonese</string>
+    <string name="ime_target_lang_menu_sh">SH · Shanghainese</string>
+    <string name="ime_target_lang_menu_en">EN · English</string>
 
     <!-- IME Idle 2x2 Cards -->
     <string name="ime_idle_screenshot_title">Screenshot</string>

@@ -22,6 +22,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -55,6 +56,7 @@ import com.cuekey.keyboard.media.ScreenshotReader
 import com.cuekey.keyboard.media.ScreenshotSelector
 import com.cuekey.keyboard.model.AssistMode
 import com.cuekey.keyboard.model.JudgeResult
+import com.cuekey.keyboard.model.LocalAsrModelType
 import com.cuekey.keyboard.model.PersonaProfile
 import com.cuekey.keyboard.model.PipelineResponse
 import com.cuekey.keyboard.model.QuickRefineAction
@@ -164,6 +166,8 @@ class AiReplyInputMethodService : InputMethodService() {
     private lateinit var btnCloseContextPicker: TextView
     private lateinit var pickerScenarioList: LinearLayout
     private lateinit var pickerPersonaList: LinearLayout
+    private lateinit var targetLangMenuOverlay: FrameLayout
+    private lateinit var targetLangMenuList: LinearLayout
 
     // Idle 2x2 grid + giant press-to-talk hero views
     private lateinit var idleActionGrid: LinearLayout
@@ -470,6 +474,8 @@ class AiReplyInputMethodService : InputMethodService() {
         btnCloseContextPicker = view.findViewById(R.id.btnCloseContextPicker)
         pickerScenarioList = view.findViewById(R.id.pickerScenarioList)
         pickerPersonaList = view.findViewById(R.id.pickerPersonaList)
+        targetLangMenuOverlay = view.findViewById(R.id.targetLangMenuOverlay)
+        targetLangMenuList = view.findViewById(R.id.targetLangMenuList)
 
         idleActionGrid = view.findViewById(R.id.idleActionGrid)
         idleFollowUpsScroll = view.findViewById(R.id.idleFollowUpsScroll)
@@ -559,51 +565,9 @@ class AiReplyInputMethodService : InputMethodService() {
         btnContextPicker.setOnClickListener { toggleContextPicker() }
         btnCloseContextPicker.setOnClickListener { contextPickerOverlay.visibility = View.GONE }
 
-        // Target reply language quick badge cycle: AUTO -> ZH -> ZH_HK -> EN
-        btnTargetLang.setOnClickListener {
-            val current = repository.getConfig()
-            val nextLang = current.replyLanguage.next()
-            repository.saveConfig(current.copy(replyLanguage = nextLang))
-            refreshHeaderAndChips()
-            tvContextBanner.text = "目标回复语言：${nextLang.label}"
-
-            val action = langSwitchCoordinator.onTargetLanguageSwitched(
-                inResultPanel = replyPanelState == ReplyPanelState.RESULT,
-                hasLastContext = lastMode != null && lastContextText.isNotBlank(),
-                hasInMemoryScreenshot = InMemoryScreenshotCache.peek() != null
-            )
-            when (action) {
-                is TargetLanguageSwitchAction.CancelAndRestartScreenshot -> {
-                    activeJob?.cancel()
-                    activeJob = null
-                    handleReadScreenshot(
-                        forceCloudVl = action.forceCloudVl,
-                        reuseInMemoryIfAvailable = action.reuseInMemory
-                    )
-                }
-                is TargetLanguageSwitchAction.CancelAndRestartVoicePolish -> {
-                    activeJob?.cancel()
-                    activeJob = null
-                    handleVoicePolishIntoTargetLanguage(action.spokenText)
-                }
-                TargetLanguageSwitchAction.RerunLastContext -> {
-                    runPipelineTask(
-                        mode = lastMode!!,
-                        contextText = lastContextText,
-                        preferredTone = selectedToneName,
-                        avoidReplies = emptyList(),
-                        loadingLabel = "按「${nextLang.label}」重新生成候选…",
-                        visionTranscript = lastVisionTranscript
-                    )
-                }
-                TargetLanguageSwitchAction.CancelInFlightOnly -> {
-                    activeJob?.cancel()
-                    activeJob = null
-                    setLoading(false)
-                }
-                TargetLanguageSwitchAction.NoOp -> Unit
-            }
-        }
+        // Target reply language compact 5-in-1 popup menu: AUTO / ZH / ZH_HK / ZH_SH / EN
+        btnTargetLang.setOnClickListener { toggleTargetLangMenu() }
+        targetLangMenuOverlay.setOnClickListener { targetLangMenuOverlay.visibility = View.GONE }
 
         btnPrivacyClear.setOnClickListener { performPrivacyClear() }
         btnBackToIdle.setOnClickListener { applyReplyPanelState(ReplyPanelState.IDLE) }
@@ -718,6 +682,7 @@ class AiReplyInputMethodService : InputMethodService() {
     private fun applyKeyboardMode(mode: KeyboardMode) {
         currentMode = mode
         contextPickerOverlay.visibility = View.GONE
+        targetLangMenuOverlay.visibility = View.GONE
         val isReply = mode == KeyboardMode.REPLY
         replyHeaderControls.visibility = if (isReply) View.VISIBLE else View.GONE
         askHeaderControls.visibility = if (isReply) View.GONE else View.VISIBLE
@@ -876,12 +841,114 @@ class AiReplyInputMethodService : InputMethodService() {
     }
 
     private fun toggleContextPicker() {
+        targetLangMenuOverlay.visibility = View.GONE
         if (contextPickerOverlay.visibility == View.VISIBLE) {
             contextPickerOverlay.visibility = View.GONE
             return
         }
         renderContextPickerLists()
         contextPickerOverlay.visibility = View.VISIBLE
+    }
+
+    private fun toggleTargetLangMenu() {
+        contextPickerOverlay.visibility = View.GONE
+        if (targetLangMenuOverlay.visibility == View.VISIBLE) {
+            targetLangMenuOverlay.visibility = View.GONE
+            return
+        }
+        renderTargetLangMenuItems()
+        targetLangMenuOverlay.visibility = View.VISIBLE
+    }
+
+    private fun renderTargetLangMenuItems() {
+        targetLangMenuList.removeAllViews()
+        val currentLang = repository.getConfig().replyLanguage
+        val dp = themedContext.resources.displayMetrics.density
+        val colorOnPrimary = ThemeAndLocaleHelper.resolveColor(
+            themedContext, com.google.android.material.R.attr.colorOnPrimary
+        )
+        val colorOnSurface = ThemeAndLocaleHelper.resolveColor(
+            themedContext, com.google.android.material.R.attr.colorOnSurface
+        )
+
+        val options = listOf(
+            ReplyLanguage.AUTO to themedContext.getString(R.string.ime_target_lang_menu_auto),
+            ReplyLanguage.ZH to themedContext.getString(R.string.ime_target_lang_menu_zh),
+            ReplyLanguage.ZH_HK to themedContext.getString(R.string.ime_target_lang_menu_hk),
+            ReplyLanguage.ZH_SH to themedContext.getString(R.string.ime_target_lang_menu_sh),
+            ReplyLanguage.EN to themedContext.getString(R.string.ime_target_lang_menu_en)
+        )
+
+        for ((lang, label) in options) {
+            val selected = lang == currentLang
+            val item = TextView(themedContext).apply {
+                text = if (selected) "✓  $label" else "    $label"
+                textSize = 12f
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding((8 * dp).toInt(), (7 * dp).toInt(), (8 * dp).toInt(), (7 * dp).toInt())
+                if (selected) {
+                    setBackgroundResource(R.drawable.bg_chip_selected)
+                    setTextColor(colorOnPrimary)
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                } else {
+                    setBackgroundResource(R.drawable.bg_pill_action)
+                    setTextColor(colorOnSurface)
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = (3 * dp).toInt() }
+                setOnClickListener { selectTargetLanguage(lang) }
+            }
+            targetLangMenuList.addView(item)
+        }
+    }
+
+    private fun selectTargetLanguage(nextLang: ReplyLanguage) {
+        targetLangMenuOverlay.visibility = View.GONE
+        val current = repository.getConfig()
+        if (current.replyLanguage == nextLang) return
+
+        repository.saveConfig(current.copy(replyLanguage = nextLang))
+        refreshHeaderAndChips()
+        tvContextBanner.text = "目标回复语言：${nextLang.label}"
+
+        val action = langSwitchCoordinator.onTargetLanguageSwitched(
+            inResultPanel = replyPanelState == ReplyPanelState.RESULT,
+            hasLastContext = lastMode != null && lastContextText.isNotBlank(),
+            hasInMemoryScreenshot = InMemoryScreenshotCache.peek() != null
+        )
+        when (action) {
+            is TargetLanguageSwitchAction.CancelAndRestartScreenshot -> {
+                activeJob?.cancel()
+                activeJob = null
+                handleReadScreenshot(
+                    forceCloudVl = action.forceCloudVl,
+                    reuseInMemoryIfAvailable = action.reuseInMemory
+                )
+            }
+            is TargetLanguageSwitchAction.CancelAndRestartVoicePolish -> {
+                activeJob?.cancel()
+                activeJob = null
+                handleVoicePolishIntoTargetLanguage(action.spokenText)
+            }
+            TargetLanguageSwitchAction.RerunLastContext -> {
+                runPipelineTask(
+                    mode = lastMode!!,
+                    contextText = lastContextText,
+                    preferredTone = selectedToneName,
+                    avoidReplies = emptyList(),
+                    loadingLabel = "按「${nextLang.label}」重新生成候选…",
+                    visionTranscript = lastVisionTranscript
+                )
+            }
+            TargetLanguageSwitchAction.CancelInFlightOnly -> {
+                activeJob?.cancel()
+                activeJob = null
+                setLoading(false)
+            }
+            TargetLanguageSwitchAction.NoOp -> Unit
+        }
     }
 
     private fun renderContextPickerLists() {
@@ -1234,6 +1301,8 @@ class AiReplyInputMethodService : InputMethodService() {
     // =========================================================================
 
     private fun performPrivacyClear() {
+        targetLangMenuOverlay.visibility = View.GONE
+        contextPickerOverlay.visibility = View.GONE
         langSwitchCoordinator.invalidate()
         activeJob?.cancel()
         InMemoryScreenshotCache.clear()
@@ -1644,8 +1713,9 @@ class AiReplyInputMethodService : InputMethodService() {
         }
         when (repository.getConfig().voiceEngineType) {
             VoiceEngineType.LOCAL_SHERPA_SENSEVOICE -> {
-                if (!LocalAsrModelManager.isModelReady(applicationContext)) {
-                    val msg = themedContext.getString(R.string.ime_voice_local_model_missing)
+                val localModel = repository.getConfig().localAsrModelType
+                if (!LocalAsrModelManager.isModelReady(applicationContext, localModel)) {
+                    val msg = missingLocalModelMessage(localModel)
                     showVoiceWarning(msg, badge = "缺少模型")
                     if (target == VoiceTarget.ASK_AI) showAskError(msg)
                     return
@@ -1695,9 +1765,10 @@ class AiReplyInputMethodService : InputMethodService() {
                     }
                     when (repository.getConfig().voiceEngineType) {
                         VoiceEngineType.LOCAL_SHERPA_SENSEVOICE -> {
-                            if (!LocalAsrModelManager.isModelReady(applicationContext)) {
+                            val localModel = repository.getConfig().localAsrModelType
+                            if (!LocalAsrModelManager.isModelReady(applicationContext, localModel)) {
                                 holdToTalkActive = false
-                                val msg = themedContext.getString(R.string.ime_voice_local_model_missing)
+                                val msg = missingLocalModelMessage(localModel)
                                 showVoiceWarning(msg, badge = "缺少模型")
                                 return@OnTouchListener true
                             }
@@ -1750,6 +1821,13 @@ class AiReplyInputMethodService : InputMethodService() {
         }
         btnHoldToTalk.setOnTouchListener(listener)
         btnHeroHoldToTalk.setOnTouchListener(listener)
+    }
+
+    private fun missingLocalModelMessage(modelType: LocalAsrModelType): String {
+        return when (modelType) {
+            LocalAsrModelType.SENSEVOICE_MULTI -> themedContext.getString(R.string.ime_voice_local_model_missing)
+            LocalAsrModelType.WENETSPEECH_WU -> themedContext.getString(R.string.ime_voice_local_wu_model_missing)
+        }
     }
 
     private fun hasRecordAudioPermission(): Boolean {
@@ -1838,10 +1916,12 @@ class AiReplyInputMethodService : InputMethodService() {
                 showVoiceWarning(recorded.message, badge = "录音失败")
             }
             is VoiceRecordingResult.Success -> {
-                val activeEngine = repository.getConfig().voiceEngineType
+                val activeConfig = repository.getConfig()
+                val activeEngine = activeConfig.voiceEngineType
+                val activeLocalModel = activeConfig.localAsrModelType
                 val useLocalSherpa = activeEngine == VoiceEngineType.LOCAL_SHERPA_SENSEVOICE
                 val transcribingLabel = if (useLocalSherpa) {
-                    if (LocalSenseVoiceRecognizer.isLoaded) {
+                    if (LocalSenseVoiceRecognizer.isLoadedFor(activeLocalModel)) {
                         themedContext.getString(R.string.ime_voice_local_decoding)
                     } else {
                         themedContext.getString(R.string.ime_voice_local_loading_model)
@@ -1868,12 +1948,22 @@ class AiReplyInputMethodService : InputMethodService() {
                     tvHeroVoiceTitle.text = uiBanner.title
                     tvHeroVoiceSub.setTextColor(colorPrimary)
                     tvHeroVoiceSub.text = if (useLocalSherpa) {
-                        "本地 SenseVoice 离线推理（0 Token）…"
+                        when (activeLocalModel) {
+                            LocalAsrModelType.SENSEVOICE_MULTI -> "本地 SenseVoice 离线推理（0 Token）…"
+                            LocalAsrModelType.WENETSPEECH_WU -> "本地 WenetSpeech-Wu 沪语离线推理（0 Token）…"
+                        }
                     } else {
                         uiBanner.subtitle
                     }
                     tvHeroVoiceBadge.setTextColor(colorPrimary)
-                    tvHeroVoiceBadge.text = if (useLocalSherpa) "离线 ASR" else uiBanner.badge
+                    tvHeroVoiceBadge.text = if (useLocalSherpa) {
+                        when (activeLocalModel) {
+                            LocalAsrModelType.SENSEVOICE_MULTI -> "离线 ASR"
+                            LocalAsrModelType.WENETSPEECH_WU -> "离线沪语"
+                        }
+                    } else {
+                        uiBanner.badge
+                    }
                 }
                 setStatusBannerForActiveMode(uiBanner.topBanner)
                 if (currentMode == KeyboardMode.ASK_AI) {
@@ -1892,6 +1982,7 @@ class AiReplyInputMethodService : InputMethodService() {
                                 context = applicationContext,
                                 pcmBytes = recorded.pcmBytes,
                                 cleanFillers = config.voiceAutoCleanFillers,
+                                modelType = config.localAsrModelType,
                                 onLoadingModel = {
                                     rootView?.post {
                                         val loadLabel = themedContext.getString(R.string.ime_voice_local_loading_model)
@@ -2535,6 +2626,7 @@ class AiReplyInputMethodService : InputMethodService() {
             ReplyLanguage.AUTO -> themedContext.getString(R.string.ime_target_lang_auto)
             ReplyLanguage.ZH -> themedContext.getString(R.string.ime_target_lang_zh)
             ReplyLanguage.ZH_HK -> themedContext.getString(R.string.ime_target_lang_hk)
+            ReplyLanguage.ZH_SH -> themedContext.getString(R.string.ime_target_lang_sh)
             ReplyLanguage.EN -> themedContext.getString(R.string.ime_target_lang_en)
         }
 

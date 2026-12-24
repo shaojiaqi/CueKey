@@ -1,23 +1,28 @@
 package com.cuekey.keyboard.voice
 
 import android.content.Context
+import com.cuekey.keyboard.model.LocalAsrModelType
 import com.k2fsa.sherpa.onnx.FeatureConfig
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineSenseVoiceModelConfig
+import com.k2fsa.sherpa.onnx.OfflineWenetCtcModelConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 data class LocalAsrResult(
     val text: String,
     val elapsedMs: Long,
-    val coldLoaded: Boolean
+    val coldLoaded: Boolean,
+    val modelType: LocalAsrModelType = LocalAsrModelType.SENSEVOICE_MULTI
 )
 
 /**
- * Lazy-cached singleton wrapper around Sherpa-ONNX OfflineRecognizer running quantized
- * SenseVoice int8 completely on-device (0 tokens, supports ZH / EN / YUE + auto punctuation).
+ * Lazy-cached singleton wrapper around Sherpa-ONNX OfflineRecognizer supporting dual on-demand
+ * quantized models completely on-device (0 tokens):
+ * - SENSEVOICE_MULTI: SenseVoice int8 (Mandarin / English / Cantonese + auto punctuation)
+ * - WENETSPEECH_WU: WenetSpeech-Wu u2pp Conformer CTC int8 (Shanghainese / Wu dialect)
  */
 object LocalSenseVoiceRecognizer {
 
@@ -29,14 +34,67 @@ object LocalSenseVoiceRecognizer {
     @Volatile
     private var cachedModelPath: String? = null
 
+    @Volatile
+    private var cachedModelType: LocalAsrModelType? = null
+
     val isLoaded: Boolean
         get() = cachedRecognizer != null
+
+    fun isLoadedFor(modelType: LocalAsrModelType): Boolean =
+        cachedRecognizer != null && cachedModelType == modelType
+
+    /**
+     * Pure-JVM testable Sherpa-ONNX recognizer config factory for both supported offline models.
+     */
+    fun buildRecognizerConfig(
+        modelType: LocalAsrModelType,
+        modelPath: String,
+        tokensPath: String,
+        sampleRate: Int = WavEncoder.DEFAULT_SAMPLE_RATE,
+        numThreads: Int = 2
+    ): OfflineRecognizerConfig {
+        val safeThreads = numThreads.coerceIn(1, 4)
+        val featConfig = FeatureConfig(
+            sampleRate = sampleRate,
+            featureDim = 80
+        )
+        return when (modelType) {
+            LocalAsrModelType.SENSEVOICE_MULTI -> OfflineRecognizerConfig(
+                featConfig = featConfig,
+                modelConfig = OfflineModelConfig(
+                    senseVoice = OfflineSenseVoiceModelConfig(
+                        model = modelPath,
+                        language = "auto",
+                        useInverseTextNormalization = true
+                    ),
+                    tokens = tokensPath,
+                    numThreads = safeThreads,
+                    provider = "cpu",
+                    debug = false
+                )
+            )
+            LocalAsrModelType.WENETSPEECH_WU -> OfflineRecognizerConfig(
+                featConfig = featConfig,
+                modelConfig = OfflineModelConfig(
+                    wenetCtc = OfflineWenetCtcModelConfig(
+                        model = modelPath
+                    ),
+                    tokens = tokensPath,
+                    numThreads = safeThreads,
+                    provider = "cpu",
+                    debug = false
+                ),
+                decodingMethod = "greedy_search"
+            )
+        }
+    }
 
     suspend fun transcribePcm16(
         context: Context,
         pcmBytes: ByteArray,
         sampleRate: Int = WavEncoder.DEFAULT_SAMPLE_RATE,
         cleanFillers: Boolean = true,
+        modelType: LocalAsrModelType = LocalAsrModelType.SENSEVOICE_MULTI,
         onLoadingModel: () -> Unit = {}
     ): Result<LocalAsrResult> = withContext(Dispatchers.Default) {
         val samples = WavEncoder.pcm16LeToFloatArray(pcmBytes)
@@ -45,6 +103,7 @@ object LocalSenseVoiceRecognizer {
             samples = samples,
             sampleRate = sampleRate,
             cleanFillers = cleanFillers,
+            modelType = modelType,
             onLoadingModel = onLoadingModel
         )
     }
@@ -54,26 +113,35 @@ object LocalSenseVoiceRecognizer {
         samples: FloatArray,
         sampleRate: Int = WavEncoder.DEFAULT_SAMPLE_RATE,
         cleanFillers: Boolean = true,
+        modelType: LocalAsrModelType = LocalAsrModelType.SENSEVOICE_MULTI,
         onLoadingModel: () -> Unit = {}
     ): Result<LocalAsrResult> = withContext(Dispatchers.Default) {
         if (samples.isEmpty()) {
             return@withContext Result.failure(IllegalArgumentException("录音数据为空，请重试。"))
         }
-        val modelDir = LocalAsrModelManager.getModelDir(context)
-        if (!LocalAsrModelManager.isModelDirReady(modelDir)) {
+        val spec = LocalAsrModelManager.specFor(modelType)
+        val modelDir = LocalAsrModelManager.getModelDir(context, modelType)
+        if (!LocalAsrModelManager.isModelDirReady(modelDir, spec.minModelBytes, spec.minTokensBytes, modelType)) {
+            val missingName = when (modelType) {
+                LocalAsrModelType.SENSEVOICE_MULTI -> "本地 SenseVoice 通用模型"
+                LocalAsrModelType.WENETSPEECH_WU -> "本地 WenetSpeech-Wu 沪语离线模型"
+            }
             return@withContext Result.failure(
-                IllegalStateException("请先在「模型与语音」下载本地 SenseVoice 模型")
+                IllegalStateException("请先在「模型与语音」下载$missingName")
             )
         }
 
-        val modelFile = LocalAsrModelManager.getModelFile(modelDir)
-        val tokensFile = LocalAsrModelManager.getTokensFile(modelDir)
+        val modelFile = LocalAsrModelManager.getModelFile(modelDir, modelType)
+        val tokensFile = LocalAsrModelManager.getTokensFile(modelDir, modelType)
 
         try {
             var coldLoaded = false
             val recognizer = synchronized(lock) {
                 val existing = cachedRecognizer
-                if (existing != null && cachedModelPath == modelFile.absolutePath) {
+                if (existing != null &&
+                    cachedModelType == modelType &&
+                    cachedModelPath == modelFile.absolutePath
+                ) {
                     existing
                 } else {
                     coldLoaded = true
@@ -83,26 +151,17 @@ object LocalSenseVoiceRecognizer {
                     } catch (_: Exception) {
                     }
                     val numThreads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
-                    val config = OfflineRecognizerConfig(
-                        featConfig = FeatureConfig(
-                            sampleRate = sampleRate,
-                            featureDim = 80
-                        ),
-                        modelConfig = OfflineModelConfig(
-                            senseVoice = OfflineSenseVoiceModelConfig(
-                                model = modelFile.absolutePath,
-                                language = "auto",
-                                useInverseTextNormalization = true
-                            ),
-                            tokens = tokensFile.absolutePath,
-                            numThreads = numThreads,
-                            provider = "cpu",
-                            debug = false
-                        )
+                    val config = buildRecognizerConfig(
+                        modelType = modelType,
+                        modelPath = modelFile.absolutePath,
+                        tokensPath = tokensFile.absolutePath,
+                        sampleRate = sampleRate,
+                        numThreads = numThreads
                     )
                     OfflineRecognizer(assetManager = null, config = config).also {
                         cachedRecognizer = it
                         cachedModelPath = modelFile.absolutePath
+                        cachedModelType = modelType
                     }
                 }
             }
@@ -132,7 +191,8 @@ object LocalSenseVoiceRecognizer {
                     LocalAsrResult(
                         text = finalText,
                         elapsedMs = elapsedMs,
-                        coldLoaded = coldLoaded
+                        coldLoaded = coldLoaded,
+                        modelType = modelType
                     )
                 )
             }
@@ -144,7 +204,7 @@ object LocalSenseVoiceRecognizer {
     }
 
     /**
-     * Releases native ONNX runtime memory cleanly (called when deleting model).
+     * Releases native ONNX runtime memory cleanly (called when deleting or replacing a model).
      */
     fun release() {
         synchronized(lock) {
@@ -154,6 +214,7 @@ object LocalSenseVoiceRecognizer {
             }
             cachedRecognizer = null
             cachedModelPath = null
+            cachedModelType = null
         }
     }
 }

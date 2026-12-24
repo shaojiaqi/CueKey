@@ -84,16 +84,21 @@
     <string name="support_dialog_scan_hint">可先系统截屏保存，再打开微信「扫一扫」选择相册图片识别。</string>
     <string name="support_btn_close">关闭</string>
 
-    <!-- 3-Engine Voice Recognition (v2.2.0) -->
+    <!-- 3-Engine Voice Recognition (v2.2.0+) -->
     <string name="voice_engine_title">语音识别引擎（三引擎自由切换）</string>
     <string name="voice_engine_cloud">云端 ASR</string>
     <string name="voice_engine_system">系统端侧离线</string>
-    <string name="voice_engine_local_sherpa">本地 SenseVoice</string>
+    <string name="voice_engine_local_sherpa">本地离线语音</string>
+    <string name="voice_cloud_asr_sh_hint">提示：如需云端识别上海话/吴语，推荐模型填 Qwen/Qwen3-ASR-1.7B</string>
+    <string name="voice_local_model_sensevoice">通用 SenseVoice (~155MB)</string>
+    <string name="voice_local_model_wenet_wu">沪语 WenetSpeech-Wu (~111MB)</string>
     <string name="voice_system_on_device_ok">当前设备已支持 Android 12+ 端侧离线语音（0 体积 · 0 Token）</string>
     <string name="voice_system_service_only">当前设备仅提供标准系统语音服务（非 API 31 端侧接口，可能依赖联网）</string>
-    <string name="voice_system_unavailable">当前设备不支持系统端侧语音，建议切换「本地 SenseVoice」或「云端 ASR」</string>
-    <string name="voice_local_not_downloaded">未下载 · 量化 SenseVoice int8（约 155 MB，支持中/英/粤语 + 自动标点，0 Token 全离线）</string>
-    <string name="voice_local_ready">已就绪 · 占用 %1$s（本地全离线 · 0 Token）</string>
+    <string name="voice_system_unavailable">当前设备不支持系统端侧语音，建议切换「本地离线语音」或「云端 ASR」</string>
+    <string name="voice_local_not_downloaded">未下载 · 量化 SenseVoice int8（约 155 MB，支持普通话/英文/粤语 + 自动标点，0 Token 全离线）</string>
+    <string name="voice_local_ready">已就绪 · SenseVoice 占用 %1$s（本地全离线 · 0 Token）</string>
+    <string name="voice_local_wu_not_downloaded">未下载 · 量化 WenetSpeech-Wu int8（约 111 MB，专为上海话/吴语离线识别，0 Token 全离线）</string>
+    <string name="voice_local_wu_ready">已就绪 · WenetSpeech-Wu 沪语包占用 %1$s（本地全离线 · 0 Token）</string>
     <string name="voice_local_btn_download">下载离线模型</string>
     <string name="voice_local_btn_downloading">下载中…</string>
     <string name="voice_local_connecting">正在连接下载源…</string>
@@ -103,7 +108,9 @@
     <string name="voice_local_extracting">正在解压校验模型（仅保留必要权重）…</string>
     <string name="update_connecting">正在连接 GitHub 下载源…</string>
     <string name="voice_local_deleted">已删除本地 SenseVoice 模型并释放存储空间</string>
-    <string name="ime_voice_local_model_missing">请先在「模型与语音」下载本地 SenseVoice 模型</string>
+    <string name="voice_local_wu_deleted">已删除本地 WenetSpeech-Wu 沪语模型并释放存储空间</string>
+    <string name="ime_voice_local_model_missing">请先在「模型与语音」下载本地 SenseVoice 通用模型</string>
+    <string name="ime_voice_local_wu_model_missing">请先在「模型与语音」下载本地 WenetSpeech-Wu 沪语离线模型</string>
     <string name="ime_voice_local_loading_model">正在加载本地语音模型…</string>
     <string name="ime_voice_local_decoding">本地离线识别中…</string>
 
@@ -116,7 +123,14 @@
     <string name="ime_target_lang_auto">自动</string>
     <string name="ime_target_lang_zh">中</string>
     <string name="ime_target_lang_hk">粤</string>
+    <string name="ime_target_lang_sh">沪</string>
     <string name="ime_target_lang_en">EN</string>
+    <string name="ime_target_lang_menu_title">目标回复语言</string>
+    <string name="ime_target_lang_menu_auto">自动 · 自动跟随</string>
+    <string name="ime_target_lang_menu_zh">中 · 简体中文</string>
+    <string name="ime_target_lang_menu_hk">粤 · 港式粤语</string>
+    <string name="ime_target_lang_menu_sh">沪 · 上海话</string>
+    <string name="ime_target_lang_menu_en">EN · English</string>
 
     <!-- IME Idle 2x2 Cards -->
     <string name="ime_idle_screenshot_title">读截图</string>

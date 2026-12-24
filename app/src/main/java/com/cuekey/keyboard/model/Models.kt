@@ -54,9 +54,10 @@ enum class PacingAdvice(val label: String) {
 
 @Serializable
 enum class ReplyLanguage(val label: String, val shortBadge: String, val promptInstruction: String) {
-    AUTO("自动跟随", "自动", "跟随对方最新消息所使用的语言回复（对方用普通话或繁体书面普通话就回简体中文，对方明确用粤语口语就回地道港式粤语，对方用英文就回自然英文）。"),
-    ZH("简体中文", "中", "严格且仅使用自然口语化的简体中文普通话输出（包括候选正文 text 与 angle 标签）：严禁混入任何粤语口语词（如 係/佢/咩/咁/邊個/嚟/啲/冇/唔/嘅/咗/啦喎 等）及繁体字；即使聊天上下文出现繁体字、香港粤语或正在讨论粤语，也绝不可被带偏，必须 100% 输出简体普通话。"),
+    AUTO("自动跟随", "自动", "跟随对方最新消息所使用的语言回复（对方用普通话或繁体书面普通话就回简体中文，对方明确用粤语口语就回地道港式粤语，对方明确用上海话/吴语口语就回地道日常上海话，对方用英文就回自然英文）。"),
+    ZH("简体中文", "中", "严格且仅使用自然口语化的简体中文普通话输出（包括候选正文 text 与 angle 标签）：严禁混入任何粤语口语词（如 係/佢/咩/咁/邊個/嚟/啲/冇/唔/嘅/咗/啦喎 等）、上海话/吴语口语词（如 侬/阿拉/啥事体/覅/哪能 等）及繁体字；即使聊天上下文出现繁体字、香港粤语、上海话或正在讨论方言，也绝不可被带偏，必须 100% 输出简体普通话。"),
     ZH_HK("港式粤语", "粤", "統一使用自然地道嘅香港廣東話口語回覆（用『係/唔係/冇/嘅/咗/啲/啦/喎』等自然港式口語，絕對唔好用書面語硬譯）。"),
+    ZH_SH("上海话", "沪", "统一使用地道日常口语上海话（吴语上海闲话）回复（自然运用『侬、阿拉、伊、啥、啥事体、伐、覅、晓得了、蛮好额、勿要紧、哪能、老、交关、来三、作兴、搿个、明朝』等真实沪语口语与句式，严禁写成『普通话硬塞两个阿拉』的假上海话或生造冷僻字）。地道沪语正反例：1) 问吃过没：❌「阿拉问侬吃了没」→ ✅「侬吃过饭伐」；2) 没关系别客气：❌「阿拉觉得没关系的」→ ✅「勿要紧额 覅客气」；3) 问什么事/怎么了：❌「阿拉看侬有啥事吗」→ ✅「啥事体啊 哪能啦」；4) 知道了/挺好的：❌「阿拉知道了蛮不错」→ ✅「晓得了 搿个蛮好额」。"),
     EN("English", "EN", "Respond in concise, natural, idiomatic everyday English without stiff textbook phrasing.");
 
     fun next(): ReplyLanguage {
@@ -97,6 +98,12 @@ enum class VoiceEngineType {
     CLOUD_ASR,
     SYSTEM_ON_DEVICE,
     LOCAL_SHERPA_SENSEVOICE
+}
+
+@Serializable
+enum class LocalAsrModelType {
+    SENSEVOICE_MULTI,
+    WENETSPEECH_WU
 }
 
 enum class JudgeTrack(val label: String) {
@@ -385,6 +392,7 @@ data class AiConfig(
     val visionModel: String = DEFAULT_VISION_MODEL,
     val asrModel: String = DEFAULT_ASR_MODEL,
     val voiceEngineType: VoiceEngineType = VoiceEngineType.CLOUD_ASR,
+    val localAsrModelType: LocalAsrModelType = LocalAsrModelType.SENSEVOICE_MULTI,
     val voiceAutoCleanFillers: Boolean = true,
     val disableThinking: Boolean = true,
     val enableJevTrackB: Boolean = false,

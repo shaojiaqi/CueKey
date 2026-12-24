@@ -1,6 +1,7 @@
 package com.cuekey.keyboard.voice
 
 import android.content.Context
+import com.cuekey.keyboard.model.LocalAsrModelType
 import com.cuekey.keyboard.update.ApkUpdateDownloader
 import com.cuekey.keyboard.update.GitHubReleaseUpdater
 import kotlinx.coroutines.CancellationException
@@ -28,6 +29,18 @@ data class LocalModelDownloadUiBanner(
     val isIndeterminate: Boolean,
     val progressPercent: Int,
     val statusText: String
+)
+
+data class LocalAsrModelSpec(
+    val type: LocalAsrModelType,
+    val subdir: String,
+    val archiveFileName: String,
+    val downloadUrl: String,
+    val modelFileName: String,
+    val tokensFileName: String,
+    val approxDownloadSizeMb: Int,
+    val minModelBytes: Long,
+    val minTokensBytes: Long
 )
 
 object LocalModelDownloadUiFormatter {
@@ -72,21 +85,54 @@ object LocalModelDownloadUiFormatter {
 
 /**
  * Manages on-demand downloading, streaming tar.bz2 extraction, integrity validation,
- * and deletion of the quantized Sherpa-ONNX SenseVoice int8 offline ASR model
- * strictly under app-private filesDir/asr_models/sensevoice/.
+ * and deletion of quantized Sherpa-ONNX offline ASR models under app-private filesDir/asr_models/:
+ * 1) SenseVoice int8 (Mandarin / English / Cantonese, ~155 MB archive)
+ * 2) WenetSpeech-Wu u2pp Conformer CTC int8 (Shanghainese / Wu dialect, ~111 MB archive)
  */
 object LocalAsrModelManager {
 
     const val MODEL_SUBDIR = "asr_models/sensevoice"
+    const val WENET_WU_MODEL_SUBDIR = "asr_models/wenetspeech_wu"
     const val MODEL_FILE_NAME = "model.int8.onnx"
     const val TOKENS_FILE_NAME = "tokens.txt"
+
     const val ARCHIVE_FILE_NAME = "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2"
     const val DEFAULT_MODEL_DOWNLOAD_URL =
         "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$ARCHIVE_FILE_NAME"
     const val APPROX_DOWNLOAD_SIZE_MB = 155
 
-    const val MIN_MODEL_BYTES = 10L * 1024L * 1024L // >= 10 MB (real int8 SenseVoice is ~228 MB)
-    const val MIN_TOKENS_BYTES = 1024L // >= 1 KB (real tokens.txt is ~300 KB)
+    const val WENET_WU_ARCHIVE_FILE_NAME =
+        "sherpa-onnx-wenetspeech-wu-u2pp-conformer-ctc-zh-int8-2026-02-03.tar.bz2"
+    const val WENET_WU_DOWNLOAD_URL =
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$WENET_WU_ARCHIVE_FILE_NAME"
+    const val WENET_WU_APPROX_DOWNLOAD_SIZE_MB = 111
+
+    const val MIN_MODEL_BYTES = 10L * 1024L * 1024L // >= 10 MB (SenseVoice ~228 MB, WenetSpeech-Wu ~127 MB)
+    const val MIN_TOKENS_BYTES = 1024L // >= 1 KB (SenseVoice ~300 KB, WenetSpeech-Wu ~51 KB)
+
+    val SENSEVOICE_SPEC = LocalAsrModelSpec(
+        type = LocalAsrModelType.SENSEVOICE_MULTI,
+        subdir = MODEL_SUBDIR,
+        archiveFileName = ARCHIVE_FILE_NAME,
+        downloadUrl = DEFAULT_MODEL_DOWNLOAD_URL,
+        modelFileName = MODEL_FILE_NAME,
+        tokensFileName = TOKENS_FILE_NAME,
+        approxDownloadSizeMb = APPROX_DOWNLOAD_SIZE_MB,
+        minModelBytes = MIN_MODEL_BYTES,
+        minTokensBytes = MIN_TOKENS_BYTES
+    )
+
+    val WENETSPEECH_WU_SPEC = LocalAsrModelSpec(
+        type = LocalAsrModelType.WENETSPEECH_WU,
+        subdir = WENET_WU_MODEL_SUBDIR,
+        archiveFileName = WENET_WU_ARCHIVE_FILE_NAME,
+        downloadUrl = WENET_WU_DOWNLOAD_URL,
+        modelFileName = MODEL_FILE_NAME,
+        tokensFileName = TOKENS_FILE_NAME,
+        approxDownloadSizeMb = WENET_WU_APPROX_DOWNLOAD_SIZE_MB,
+        minModelBytes = MIN_MODEL_BYTES,
+        minTokensBytes = MIN_TOKENS_BYTES
+    )
 
     private val downloadClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -97,14 +143,31 @@ object LocalAsrModelManager {
             .build()
     }
 
-    fun getModelDir(context: Context): File = File(context.filesDir, MODEL_SUBDIR)
+    fun specFor(modelType: LocalAsrModelType): LocalAsrModelSpec = when (modelType) {
+        LocalAsrModelType.SENSEVOICE_MULTI -> SENSEVOICE_SPEC
+        LocalAsrModelType.WENETSPEECH_WU -> WENETSPEECH_WU_SPEC
+    }
 
-    fun getModelFile(dir: File): File = File(dir, MODEL_FILE_NAME)
+    fun getModelDir(
+        context: Context,
+        modelType: LocalAsrModelType = LocalAsrModelType.SENSEVOICE_MULTI
+    ): File = File(context.filesDir, specFor(modelType).subdir)
 
-    fun getTokensFile(dir: File): File = File(dir, TOKENS_FILE_NAME)
+    fun getModelFile(
+        dir: File,
+        modelType: LocalAsrModelType = LocalAsrModelType.SENSEVOICE_MULTI
+    ): File = File(dir, specFor(modelType).modelFileName)
 
-    fun resolveDownloadUrl(mirrorPrefix: String): String {
-        return GitHubReleaseUpdater.applyMirrorPrefix(DEFAULT_MODEL_DOWNLOAD_URL, mirrorPrefix)
+    fun getTokensFile(
+        dir: File,
+        modelType: LocalAsrModelType = LocalAsrModelType.SENSEVOICE_MULTI
+    ): File = File(dir, specFor(modelType).tokensFileName)
+
+    fun resolveDownloadUrl(
+        mirrorPrefix: String,
+        modelType: LocalAsrModelType = LocalAsrModelType.SENSEVOICE_MULTI
+    ): String {
+        return GitHubReleaseUpdater.applyMirrorPrefix(specFor(modelType).downloadUrl, mirrorPrefix)
     }
 
     /**
@@ -113,24 +176,44 @@ object LocalAsrModelManager {
     fun isModelDirReady(
         dir: File,
         minModelBytes: Long = MIN_MODEL_BYTES,
-        minTokensBytes: Long = MIN_TOKENS_BYTES
+        minTokensBytes: Long = MIN_TOKENS_BYTES,
+        modelType: LocalAsrModelType = LocalAsrModelType.SENSEVOICE_MULTI
     ): Boolean {
-        val modelFile = getModelFile(dir)
-        val tokensFile = getTokensFile(dir)
+        val modelFile = getModelFile(dir, modelType)
+        val tokensFile = getTokensFile(dir, modelType)
         return modelFile.exists() && modelFile.isFile && modelFile.length() >= minModelBytes &&
             tokensFile.exists() && tokensFile.isFile && tokensFile.length() >= minTokensBytes
     }
 
-    fun isModelReady(context: Context): Boolean = isModelDirReady(getModelDir(context))
-
-    fun computeModelSizeBytes(dir: File): Long {
-        if (!dir.exists() || !dir.isDirectory) return 0L
-        return (getModelFile(dir).takeIf { it.exists() }?.length() ?: 0L) +
-            (getTokensFile(dir).takeIf { it.exists() }?.length() ?: 0L)
+    fun isModelReady(
+        context: Context,
+        modelType: LocalAsrModelType = LocalAsrModelType.SENSEVOICE_MULTI
+    ): Boolean {
+        val spec = specFor(modelType)
+        return isModelDirReady(
+            dir = getModelDir(context, modelType),
+            minModelBytes = spec.minModelBytes,
+            minTokensBytes = spec.minTokensBytes,
+            modelType = modelType
+        )
     }
 
-    fun formattedInstalledSize(context: Context): String {
-        return ApkUpdateDownloader.formatBytes(computeModelSizeBytes(getModelDir(context)))
+    fun computeModelSizeBytes(
+        dir: File,
+        modelType: LocalAsrModelType = LocalAsrModelType.SENSEVOICE_MULTI
+    ): Long {
+        if (!dir.exists() || !dir.isDirectory) return 0L
+        return (getModelFile(dir, modelType).takeIf { it.exists() }?.length() ?: 0L) +
+            (getTokensFile(dir, modelType).takeIf { it.exists() }?.length() ?: 0L)
+    }
+
+    fun formattedInstalledSize(
+        context: Context,
+        modelType: LocalAsrModelType = LocalAsrModelType.SENSEVOICE_MULTI
+    ): String {
+        return ApkUpdateDownloader.formatBytes(
+            computeModelSizeBytes(getModelDir(context, modelType), modelType)
+        )
     }
 
     /**
@@ -142,6 +225,8 @@ object LocalAsrModelManager {
         targetDir: File,
         minModelBytes: Long = MIN_MODEL_BYTES,
         minTokensBytes: Long = MIN_TOKENS_BYTES,
+        modelFileName: String = MODEL_FILE_NAME,
+        tokensFileName: String = TOKENS_FILE_NAME,
         isActiveCheck: () -> Boolean = { true }
     ): Result<Unit> {
         if (!archiveFile.exists() || archiveFile.length() <= 0L) {
@@ -149,8 +234,8 @@ object LocalAsrModelManager {
         }
         if (!targetDir.exists()) targetDir.mkdirs()
 
-        val tempModel = File(targetDir, "$MODEL_FILE_NAME.tmp")
-        val tempTokens = File(targetDir, "$TOKENS_FILE_NAME.tmp")
+        val tempModel = File(targetDir, "$modelFileName.tmp")
+        val tempTokens = File(targetDir, "$tokensFileName.tmp")
         runCatching { tempModel.delete() }
         runCatching { tempTokens.delete() }
 
@@ -168,8 +253,8 @@ object LocalAsrModelManager {
                                 if (entry.isDirectory) continue
                                 val baseName = File(entry.name).name
                                 val outFile = when (baseName) {
-                                    MODEL_FILE_NAME -> tempModel
-                                    TOKENS_FILE_NAME -> tempTokens
+                                    modelFileName -> tempModel
+                                    tokensFileName -> tempTokens
                                     else -> null
                                 } ?: continue
 
@@ -196,12 +281,12 @@ object LocalAsrModelManager {
                 runCatching { tempModel.delete() }
                 runCatching { tempTokens.delete() }
                 return Result.failure(
-                    IllegalStateException("解压校验失败：未找到完整的 $MODEL_FILE_NAME 与 $TOKENS_FILE_NAME")
+                    IllegalStateException("解压校验失败：未找到完整的 $modelFileName 与 $tokensFileName")
                 )
             }
 
-            val finalModel = getModelFile(targetDir)
-            val finalTokens = getTokensFile(targetDir)
+            val finalModel = File(targetDir, modelFileName)
+            val finalTokens = File(targetDir, tokensFileName)
             runCatching { finalModel.delete() }
             runCatching { finalTokens.delete() }
             if (!tempModel.renameTo(finalModel)) {
@@ -227,15 +312,17 @@ object LocalAsrModelManager {
     suspend fun downloadAndInstallModel(
         context: Context,
         mirrorPrefix: String,
+        modelType: LocalAsrModelType = LocalAsrModelType.SENSEVOICE_MULTI,
         onProgress: (phase: ModelDownloadPhase, downloadedBytes: Long, totalBytes: Long, percent: Int) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
-        val targetDir = getModelDir(context)
+        val spec = specFor(modelType)
+        val targetDir = getModelDir(context, modelType)
         if (!targetDir.exists()) targetDir.mkdirs()
 
-        val archiveFile = File(targetDir, "$ARCHIVE_FILE_NAME.part")
+        val archiveFile = File(targetDir, "${spec.archiveFileName}.part")
         runCatching { archiveFile.delete() }
 
-        val url = resolveDownloadUrl(mirrorPrefix)
+        val url = resolveDownloadUrl(mirrorPrefix, modelType)
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", GitHubReleaseUpdater.USER_AGENT)
@@ -293,21 +380,28 @@ object LocalAsrModelManager {
                 }
             }
 
-            // Release any previously loaded native instance before replacing weights
-            LocalSenseVoiceRecognizer.release()
+            // Release any previously loaded native instance of this model before replacing weights
+            if (LocalSenseVoiceRecognizer.isLoadedFor(modelType)) {
+                LocalSenseVoiceRecognizer.release()
+            }
             onProgress(ModelDownloadPhase.EXTRACTING, 0L, 0L, 100)
 
             val extractResult = extractTarBz2KeepingRequired(
                 archiveFile = archiveFile,
                 targetDir = targetDir,
+                minModelBytes = spec.minModelBytes,
+                minTokensBytes = spec.minTokensBytes,
+                modelFileName = spec.modelFileName,
+                tokensFileName = spec.tokensFileName,
                 isActiveCheck = { coroutineContext.isActive }
             )
-            // Always delete compressed archive to reclaim ~155MB immediately
+            // Always delete compressed archive to reclaim disk space immediately
             runCatching { archiveFile.delete() }
 
             extractResult.fold(
                 onSuccess = {
-                    onProgress(ModelDownloadPhase.READY, computeModelSizeBytes(targetDir), computeModelSizeBytes(targetDir), 100)
+                    val installedBytes = computeModelSizeBytes(targetDir, modelType)
+                    onProgress(ModelDownloadPhase.READY, installedBytes, installedBytes, 100)
                     Result.success(targetDir)
                 },
                 onFailure = { err -> Result.failure(err) }
@@ -327,11 +421,16 @@ object LocalAsrModelManager {
     }
 
     /**
-     * Releases native Sherpa-ONNX resources first, then deletes all cached SenseVoice files.
+     * Releases native Sherpa-ONNX resources if this model is loaded, then deletes all cached files for it.
      */
-    fun deleteModel(context: Context) {
-        LocalSenseVoiceRecognizer.release()
-        val dir = getModelDir(context)
+    fun deleteModel(
+        context: Context,
+        modelType: LocalAsrModelType = LocalAsrModelType.SENSEVOICE_MULTI
+    ) {
+        if (LocalSenseVoiceRecognizer.isLoadedFor(modelType)) {
+            LocalSenseVoiceRecognizer.release()
+        }
+        val dir = getModelDir(context, modelType)
         if (!dir.exists()) return
         dir.listFiles()?.forEach { runCatching { it.delete() } }
         runCatching { dir.delete() }

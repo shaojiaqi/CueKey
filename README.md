@@ -7,11 +7,11 @@
 [![Release](https://img.shields.io/github/v/release/shaojiaqi/CueKey?style=flat-square&color=4f6f44)](https://github.com/shaojiaqi/CueKey/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B%20(11%2B%20One--Tap%20Capture)-3ddc84?style=flat-square&logo=android&logoColor=white)](#quick-start)
-[![Tests](https://img.shields.io/badge/Unit%20Tests-99%20Passing-brightgreen?style=flat-square)](#build-from-source)
+[![Tests](https://img.shields.io/badge/Unit%20Tests-106%20Passing-brightgreen?style=flat-square)](#build-from-source)
 
 **English** | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md)
 
-[Download APK (v2.2.3)](https://github.com/shaojiaqi/CueKey/releases/latest) · [Product Page](https://jiaqi.chat/cuekey/) · [Chinese Tech Handbook](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) · [Use Cases](#typical-use-cases) · [Capabilities](#capabilities-by-priority) · [Screenshots](#real-device-screenshots) · [Quick Start](#quick-start) · [Privacy Pledge](#privacy--security-pledge)
+[Download APK (v2.2.4)](https://github.com/shaojiaqi/CueKey/releases/latest) · [Product Page](https://jiaqi.chat/cuekey/) · [Chinese Tech Handbook](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) · [Use Cases](#typical-use-cases) · [Capabilities](#capabilities-by-priority) · [Screenshots](#real-device-screenshots) · [Quick Start](#quick-start) · [Privacy Pledge](#privacy--security-pledge)
 
 </div>
 
@@ -28,9 +28,9 @@
 ## Typical Use Cases
 
 1. **Work & Professional Replies**: Switch to `💼 Workplace`, `🥗 Nutritionist`, or `⚖️ Legal & Compliance` Scenario Packs with domain guardrails and local FAQ snippets so replies stay concise, bounded, and direct.
-2. **Cross-Lingual Communication**: Lock the top-bar target language badge to **`EN`** or **`粤`** (Hong Kong Cantonese), hold to talk in your native language under **`[Polish]`**, and get idiomatic target-language candidates with native back-translation underneath for verification.
+2. **Cross-Lingual & Dialect Communication**: Tap the top-bar target language badge to open the compact 5-in-1 menu (`Auto / ZH / HK / SH / EN`), lock to **`EN`**, **`粤`** (Cantonese), or **`沪`** (Shanghainese), hold to talk in your native language under **`[Polish]`**, and get idiomatic candidates with native back-translation underneath for verification.
 3. **Group Chats & Sensitive Boundaries**: Inspect the 0–9 risk score, subtext, and red flags before drafting; **long-press `@#`** on the bottom bar to insert `@` directly and trigger native group mention pickers, then tap a candidate and press Send yourself.
-4. **Offline / Zero-Token Voice Dictation**: Switch the voice engine to **Local Sherpa-ONNX SenseVoice** for fully offline **`[Direct]`** dictation (~89 ms warm decode on Pixel 8, 0 tokens, auto-punctuation across Mandarin / English / Cantonese).
+4. **Offline / Zero-Token Voice Dictation**: Switch the voice engine to **Local Offline (`sherpa-onnx`)** for on-demand **SenseVoice** (Mandarin / English / Cantonese, ~89 ms warm decode on Pixel 8) or **WenetSpeech-Wu** (Shanghainese / Wu dialect, ~111 MB on-demand) — 0 tokens, fully on-device.
 
 ---
 
@@ -40,21 +40,23 @@
 - **Judge-First Pipeline & Context Accuracy**:
   - **249 ms On-Device Offline OCR**: Bundled ML Kit Chinese OCR (`com.google.mlkit:text-recognition-chinese:16.0.1`) runs locally without Google Play Services; pure-text chat screenshots never leave your phone. Optional Android 11+ **One-Tap In-Memory Capture** (`canRetrieveWindowContent="false"`, `canTakeScreenshot="true"`) hides the keyboard, captures in memory with zero gallery writes, and falls back to on-demand Cloud VL only for image-heavy screens.
   - **Dark-Mode Bubble & Quote-Bar Attribution**: Combines RGB/chroma bubble sampling (`#2AAE67` / `#3EB575` / `#49BF88` dark green, blue, and dark gray), vertical same-bubble continuation merging (fixing short trailing lines with `centerX < 0.5`), attached reply quote-bar folding (`（引用：...）`), and standalone voice-bubble isolation.
-  - **Traditional Mandarin vs. Cantonese Distinction**: Stage 1 Judge classifies Traditional-script Mandarin (`這樣/給我/嗎/解釋`) as `ZH_CN` rather than mislabeling it as `ZH_HK`, suppressing redundant "Meaning" banners while reserving `ZH_HK` for genuine Cantonese grammar and vocabulary.
+  - **Traditional Mandarin, Cantonese & Shanghainese Distinction**: Stage 1 Judge classifies Traditional-script Mandarin (`這樣/給我/嗎/解釋`) as `ZH_CN` rather than mislabeling it as `ZH_HK`, distinguishes genuine Cantonese (`ZH_HK`) and Shanghainese / Wu dialect (`ZH_SH`), auto-follows `ZH_SH` in `Auto` mode, and suppresses redundant "Meaning" banners when both sides share Mandarin.
   - **5-Minute Judge Cache, Failover & Real-Time Clock Anchor**: Preserves OCR timestamps and injects local date/time-of-day for accurate cross-day wording; reuses Stage 1 cache on batch refreshes; auto-fails over primary/fallback text models on `429` / `5xx` / timeout.
 - **Pluggable `ScenarioPack` & Confirmed Memory**:
   - 6 built-in data-driven packs (`💘 Dating`, `💼 Workplace`, `☕ Daily Friends`, `🥗 Nutritionist`, `⚖️ Legal`, `🤖 AI Prompt`) with editable tones, guardrails, one-tap co-edit actions (including **Split into Two Messages**), local FAQ snippets, and clean JSON import/export.
   - Local **Self Profile** enforces an anti-fabrication guard by default; newly detected contact facts are saved **only** after explicit checkbox confirmation.
 - **Golden-Thumb Voice Direct & Cross-Lingual Polish**:
   - Full-width idle Press-to-Talk panel (collapsing to a `50dp` bar in Result / Ask AI modes) with `[Direct | Polish]` toggle, live loudness feedback, and slide-up cancel.
-  - Top-bar target language lock (`Auto / ZH / HK / EN`) enforces strict output language constraints (preventing Cantonese/Traditional drift when locked to `ZH`), cancels superseded in-flight requests cleanly, and strictly commits ONLY `candidate.text` (never `backTranslation`).
+  - Top-bar target language compact 5-in-1 menu (`Auto / ZH / HK / SH / EN`) enforces strict output language constraints (authentic spoken Shanghainese for `ZH_SH` with native back-translation across all UI languages; zero Cantonese/Shanghainese/Traditional drift when locked to `ZH`), cancels superseded in-flight requests cleanly, and strictly commits ONLY `candidate.text` (never `backTranslation`).
   - **20 ms Local PCM Silence / VAD Guard**: Blocks silent taps and low floor noise on-device with **0 ASR / LLM tokens spent** and explicit diagnostic feedback.
 
 ### P1 · High-Frequency Daily Utilities
-- **3-Engine Voice Recognition (On-Demand Offline, Lean 58.7 MB APK)**:
-  1. **Cloud ASR** (default): OpenAI-compatible `/v1/audio/transcriptions` (`SenseVoiceSmall` / `Qwen3-ASR-1.7B`, auto language detection).
+- **3-Engine Voice Recognition & Dual On-Demand Offline Packs (Lean 58.7 MB APK)**:
+  1. **Cloud ASR** (default): OpenAI-compatible `/v1/audio/transcriptions` (`SenseVoiceSmall` or `Qwen/Qwen3-ASR-1.7B` — recommended for cloud Shanghainese / Wu ASR).
   2. **System On-Device Speech**: Android 12+ `SpeechRecognizer.createOnDeviceSpeechRecognizer` (`0 MB`, `0 tokens`).
-  3. **Local Sherpa-ONNX SenseVoice**: On-demand download of quantized `SenseVoice int8` (~155 MB archive, never bundled into the 58.7 MB APK) to app-private storage, delivering **89 ms warm offline decoding on Pixel 8** with one-tap deletion.
+  3. **Local Offline (`sherpa-onnx`)**: On-demand download (never bundled into the 58.7 MB APK) to app-private storage with live MB/% progress, cancel, mirror prefix, and one-tap deletion:
+     - **SenseVoice int8** (~155 MB archive): Mandarin / English / Cantonese + auto-punctuation (**89 ms warm decode on Pixel 8**).
+     - **WenetSpeech-Wu int8** (~111 MB archive): Dedicated Shanghainese / Wu dialect offline CTC model (`OfflineWenetCtcModelConfig`).
 - **Anywhere "Ask AI" Multi-Turn Panel**: Switch `Reply | Ask AI` on the top bar to ask from the input field, voice, clipboard, or screenshot inside any app; answers stay strictly inside the keyboard until you tap Append, Replace, or Copy.
 - **Dedicated `@#` Quick Symbol Strip & One-Tap Keyboard Switch**: Bottom bar pins **`@#`** (tap to toggle a compact `32dp` horizontal strip starting with `@`, `，`, `。`, `？`, `！`, `、`, `：`, `；`, `……`, `（`, `）`, `「`, `」`, Space, Enter; **long-press `@#`** to insert `@` directly via `commitText("@", 1)` without overwriting candidate Undo state) alongside one-tap **Switch** to return to your regular keyboard.
 
@@ -93,20 +95,20 @@ All screenshots were captured on a **Google Pixel 8** using desensitized sandbox
   │     └── Default: On-device ML Kit OCR (249 ms) -> BubbleToneClassifier + ChatScreenshotLayoutParser
   │     └── Fallback: On-demand Cloud VL (reuses single-slot in-memory Bitmap, 0 gallery writes)
   ├── Golden-Thumb Hold-to-Talk (Idle Hero Panel / 50dp Result Bar)
-  │     └── 16kHz Mono PCM -> 20 ms VAD Silence Guard -> Cloud ASR / System Offline / Local Sherpa-ONNX (89 ms)
+  │     └── 16kHz Mono PCM -> 20 ms VAD Silence Guard -> Cloud ASR / System Offline / Local Sherpa-ONNX (SenseVoice & WenetSpeech-Wu)
   │     └── [Direct] commitText (with Undo) | [Polish] native thought -> target-language drafts + back-translation
   ├── Collapsible @# Quick Symbol Bar (tap to toggle / long-press @# -> commitText("@", 1)) & One-Tap Switch
   └── Ask AI Multi-Turn Panel (Input / Voice / Clipboard / Screenshot -> Append / Replace / Copy)
           │
           ▼
-[Stage 1 · Judge Layer] (Native UI Language + Traditional Mandarin vs. Cantonese + 5-min Cache + Failover)
+[Stage 1 · Judge Layer] (Native UI Language + ZH_CN / ZH_HK / ZH_SH / EN + 5-min Cache + Failover)
   ├── Track A (Default): OpenAI-compatible strict JSON situational judgment
   └── Track B (Optional): Native Jev /v1/systemone probabilistic judge (auto-fallback to Track A)
           │
           ├──▶ [Confirmed Memory] Candidate facts saved ONLY after explicit user checkbox confirmation
           ▼
 [Stage 2 · Draft Layer]
-  Strict Target Language Guard (Auto / ZH / ZH_HK / EN) + TargetLanguageSwitchCoordinator
+  Strict Target Language Guard (5-in-1 Menu: Auto / ZH / ZH_HK / ZH_SH / EN) + TargetLanguageSwitchCoordinator
   + ScenarioPack (redlines + local FAQ) + SelfProfile (anti-fabrication) + Persona + Real-Time Clock Anchor
           │
           ▼
@@ -117,16 +119,16 @@ All screenshots were captured on a **Google Pixel 8** using desensitized sandbox
 
 ## Quick Start
 
-1. **Download & Install**: Grab `CueKey-v2.2.3.apk` (`58.7 MB`) from [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/latest) and install on Android 8.0+ (Android 11+ recommended for optional One-Tap In-Memory Capture). Future releases can be installed directly via **Appearance & System → Check for Updates**.
+1. **Download & Install**: Grab `CueKey-v2.2.4.apk` (`~58.7 MB`) from [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/latest) and install on Android 8.0+ (Android 11+ recommended for optional One-Tap In-Memory Capture). Future releases can be installed directly via **Appearance & System → Check for Updates**.
 2. **Configure Your Own API Key (BYOK)**:
    - Open **CueKey** → **Models & Voice** tab → tap the SiliconFlow preset (or enter any OpenAI-compatible Base URL such as `https://api.siliconflow.cn/v1` or `https://api.openai.com/v1`).
    - Example SiliconFlow stack:
      - Primary Text: `deepseek-ai/DeepSeek-V4.1-Flash`
      - Fallback Text: `Qwen/Qwen3-30B-A3B-Instruct-2507`
      - Vision (on-demand VL): `Qwen/Qwen3-VL-30B-A3B-Instruct`
-     - Cloud ASR: `FunAudioLLM/SenseVoiceSmall` or `Qwen/Qwen3-ASR-1.7B`
+     - Cloud ASR: `FunAudioLLM/SenseVoiceSmall` or `Qwen/Qwen3-ASR-1.7B` (recommended for cloud Shanghainese)
    - Paste your API key → **Save** → **Test Connection**.
-   - *(Optional)* Under **Voice Recognition Engine**, switch to **Local SenseVoice** and download the ~155 MB offline model for zero-token dictation.
+   - *(Optional)* Under **Voice Recognition Engine**, switch to **Local Offline** and download **SenseVoice** (~155 MB, ZH/EN/YUE) and/or **WenetSpeech-Wu** (~111 MB, Shanghainese/Wu) on demand for zero-token dictation.
 3. **Enable Keyboard & Permissions**:
    - In the **Home** tab, tap **1. Enable CueKey** and **2. Switch Keyboard**.
    - Grant **Microphone** (Hold-to-Talk & Voice Polish) and **Photos/Media** (reading latest screenshots when Accessibility is off).
@@ -149,7 +151,7 @@ All screenshots were captured on a **Google Pixel 8** using desensitized sandbox
 ```sh
 ./gradlew testDebugUnitTest assembleDebug
 ```
-Runs **99 passing unit tests** (plus 6 live-API tests skipped unless `SILICONFLOW_API_KEY` is set) and emits `app/build/outputs/apk/debug/app-debug.apk` (~58.7 MB, bundling offline ML Kit Chinese OCR models and Sherpa-ONNX native libraries while keeping the ~155 MB SenseVoice weights on-demand).
+Runs **106 passing unit tests** (plus 6 live-API tests skipped unless `SILICONFLOW_API_KEY` is set) and emits `app/build/outputs/apk/debug/app-debug.apk` (~58.7 MB, bundling offline ML Kit Chinese OCR models and Sherpa-ONNX native libraries while keeping both SenseVoice ~155 MB and WenetSpeech-Wu ~111 MB weights strictly on-demand).
 
 ### Install via ADB
 ```sh

@@ -7,11 +7,11 @@
 [![Release](https://img.shields.io/github/v/release/shaojiaqi/CueKey?style=flat-square&color=4f6f44)](https://github.com/shaojiaqi/CueKey/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B%20(11%2B%20支持一键截屏)-3ddc84?style=flat-square&logo=android&logoColor=white)](#快速上手)
-[![Tests](https://img.shields.io/badge/单元测试-99%20全部通过-brightgreen?style=flat-square)](#源码构建指南)
+[![Tests](https://img.shields.io/badge/单元测试-106%20全部通过-brightgreen?style=flat-square)](#源码构建指南)
 
 [English](README.md) | **简体中文** | [繁體中文](README.zh-TW.md)
 
-[下载安装包 (v2.2.3)](https://github.com/shaojiaqi/CueKey/releases/latest) · [产品介绍页](https://jiaqi.chat/cuekey/) · [中文技术手册](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) · [适用场景](#典型适用场景) · [能力分级](#能力按轻重缓急分级) · [真机实测截图](#真机实测截图) · [快速上手](#快速上手) · [隐私与安全承诺](#隐私与安全承诺)
+[下载安装包 (v2.2.4)](https://github.com/shaojiaqi/CueKey/releases/latest) · [产品介绍页](https://jiaqi.chat/cuekey/) · [中文技术手册](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) · [适用场景](#典型适用场景) · [能力分级](#能力按轻重缓急分级) · [真机实测截图](#真机实测截图) · [快速上手](#快速上手) · [隐私与安全承诺](#隐私与安全承诺)
 
 </div>
 
@@ -28,9 +28,9 @@
 ## 典型适用场景
 
 1. **工作与专业回复**：切到 `💼 职场沟通`、`🥗 营养师咨询` 或 `⚖️ 律师合规` 场景包，结合行业红线与本地常见问答（FAQ）直给结论、边界与排期，去掉客服腔和客套废话。
-2. **跨语种沟通**：在键盘顶栏把目标语言锁定为 **`EN`** 或 **`粤`**，按住大语音键切到 **`[润色]`** 直接说母语，即可生成地道外语/港式粤语候选并附浅灰母语回译核对（点候选只上屏目标语正文）。
+2. **跨语种与方言沟通**：点击键盘顶栏语言角标弹出紧凑 **5 选 1 菜单**（`自动 / 中 / 粤 / 沪 / EN`），锁定 **`EN`**、**`粤`** 或 **`沪`**（地道上海话），按住大语音键切到 **`[润色]`** 直接说普通话，即可生成地道目标语候选并附浅灰母语回译核对（点候选只上屏正文）。
 3. **群聊或敏感关系拿捏分寸**：先看 0–9 风险分、潜台词与雷区提示再决定怎么接；群聊需要艾特人时，**长按底栏「`@符`」一键打出 `@`** 唤起群成员选人弹窗，选好候选由你自己确认点发送。
-4. **纯离线 / 省额度语音速记**：在「模型与语音」中切到 **本地 Sherpa-ONNX SenseVoice**，按住大语音键走 **`[直出]`**，Pixel 8 热解码仅 **89 ms**，全离线、0 Token 自动识别中/英/粤语并加标点。
+4. **纯离线 / 省额度语音速记**：在「模型与语音」中切到 **本地离线语音（Sherpa-ONNX）**，按需下载 **SenseVoice 通用包**（普通话/英/粤，Pixel 8 热解码 89 ms）或 **WenetSpeech-Wu 沪语包**（上海话/吴语，~111 MB），全离线 0 Token 速记。
 
 ---
 
@@ -40,21 +40,23 @@
 - **先研判、再起草（语境准确 + 不跑偏）**：
   - **249 ms 本地离线 OCR + 可选一键内存截屏**：内置 Google ML Kit 中文离线 OCR（Pixel 8 温启动实测 249 ms，纯文字聊天截图零视觉 Token、不出设备）；Android 11+ 可按需开启极克制的无障碍内存截屏（`canRetrieveWindowContent="false"`、`canTakeScreenshot="true"`），零相册写入；遇到纯图片/表情包再按需点「用 VL 看图」复用同一帧内存截图。
   - **深色模式多行气泡与引用条准确归属**：结合 RGB/饱和度气泡底色采样（覆盖微信浅/深绿 `#95EC69`/`#49BF88`/`#3EB575`/`#2AAE67`/`#286446`、蓝气泡与深灰对方气泡）、同气泡短末行垂直邻接继承、右对齐深灰引用条归并（折叠为 `（引用：...）`）以及独立语音时长气泡隔离。
-  - **繁体书面普通话与粤语口语准确区分**：Stage 1 研判明确将繁体字书写的普通话/国语（如「這樣、給我、嗎、解釋」）归类为 `ZH_CN` 并隐藏冗余「原意：」条，仅将明确含粤语口语词句的消息归为 `ZH_HK`。
+  - **繁体书面普通话、粤语与上海话准确区分**：Stage 1 研判明确将繁体字书写的普通话/国语（如「這樣、給我、嗎、解釋」）归类为 `ZH_CN` 并隐藏冗余「原意：」条，准确区分粤语口语（`ZH_HK`）与上海话/吴语口语（`ZH_SH`），`自动` 模式下识别到对方说沪语自动跟回地道上海话。
   - **5 分钟研判缓存 / 主备容灾 / 实时时钟锚点**：「换一批」复用研判省时省额度；主/备文本模型遇 `429/5xx/超时` 自动切换；OCR 保留聊天时间戳并注入设备当前日期/时段，跨天时间词准确换算。
 - **可导入导出场景包与已确认记忆**：
   - 内置 6 套数据驱动场景包（`💘 恋爱社交`、`💼 职场沟通`、`☕ 日常朋友`、`🥗 营养师咨询`、`⚖️ 律师合规`、`🤖 AI 提问助手`），支持复制自定义、单包 JSON 导入/导出与单手微调（「拆成两句」分段上屏）。
   - 本地加密 **「我的档案」** 默认开启防捏造硬约束；对话中识别出的对象新事实**绝不静默写入**，仅在你勾选「确认写入」后更新。
 - **黄金拇指大语音区 + 跨语种强锁定 + 静音拦截**：
   - 待机态由紧凑 `56dp` 2×2 快捷卡 + 底部大面积「按住说话」主面板组成（结果态/问 AI 态收敛为 `50dp` 语音条），支持 `[直出 | 润色]` 切换、实时音量反馈与上滑取消。
-  - 顶栏目标语言开关（`自动 / 中 / 粤 / EN`）带强约束与在途竞态保护：锁定 `中` 时严禁混入粤语词与繁体字；在途 OCR/VL/润色期间切换语言会立刻取消旧任务并按新配置重算。
+  - 顶栏目标语言 **5 选 1 快捷菜单（`自动 / 中 / 粤 / 沪 / EN`）** 带强约束与在途竞态保护：锁定 `中` 时严禁混入粤语/沪语词与繁体字；锁定 `沪` 时输出地道日常上海话并默认附浅灰母语回译（上屏只提交上海话正文）；在途 OCR/VL/润色期间切换语言会立刻取消旧任务并按新配置重算。
   - **端侧 20 ms PCM 静音拦截（VAD Guard）**：本地过滤纯静音、极弱底噪与误触点击，零 ASR/LLM 额度浪费并给出明确提示。
 
 ### P1 · 高频顺手能力
-- **三引擎语音按需切换（轻巧 58.7 MB APK）**：
-  1. **云端 ASR**（默认）：OpenAI 兼容 `/v1/audio/transcriptions`（`SenseVoiceSmall` / `Qwen3-ASR-1.7B`，自动语种识别）。
+- **三引擎语音 + 双端侧离线语音包按需下载（轻巧 58.7 MB APK）**：
+  1. **云端 ASR**（默认）：OpenAI 兼容 `/v1/audio/transcriptions`（`SenseVoiceSmall` 或 `Qwen/Qwen3-ASR-1.7B`，如需云端识别上海话推荐填 `Qwen/Qwen3-ASR-1.7B`）。
   2. **系统端侧离线语音**：Android 12+ 原生离线语音（0 体积、0 Token）。
-  3. **本地 Sherpa-ONNX SenseVoice**：按需下载约 155 MB 量化模型到应用私有目录（不撑大 58.7 MB 的 APK），Pixel 8 热解码 89 ms、全离线 0 Token，支持一键删除释放空间。
+  3. **本地离线语音（Sherpa-ONNX）**：双模型独立按需下载到应用私有目录（绝不撑大 58.7 MB APK），均支持 GitHub 加速前缀、Material 3 实时 MB/% 进度条、取消下载与一键释放空间：
+     - **SenseVoice 通用离线包（~155 MB）**：普通话 / 英文 / 粤语 + 自动标点，Pixel 8 热解码 89 ms。
+     - **WenetSpeech-Wu 沪语离线包（~111 MB）**：专为上海话 / 吴语优化的端侧离线模型（`OfflineWenetCtcModelConfig`）。
 - **随处「问 AI」多轮面板**：顶栏一键切换 `回消息 | 问AI`，在任意 App 里读输入框、语音、剪贴板或截屏发问；回答只留在键盘面板内，确认后再追加填入、替换或复制。
 - **底栏 `@符` 独立标点 / `@` 快捷条与一键「切键盘」**：底栏最左侧常驻 **`@符`** 键——单击展开/收起 `32dp` 横滑快捷条（首位高亮 `@`，涵盖 `，`、`。`、`？`、`！`、`、`、`：`、`；`、`……`、`（`、`）`、`「`、`」`、`空格`、`换行`，走 `commitText(symbol, 1)` 且不覆盖候选撤销状态），**长按 `@符` 直接上屏 `@`**；旁边常驻一键 **「切键盘」** 随时切回系统常规输入法。
 
@@ -93,20 +95,20 @@
   │     └── 默认：端侧 ML Kit 离线中文 OCR (249 ms) -> BubbleToneClassifier + ChatScreenshotLayoutParser
   │     └── 兜底：按需云端 VL（复用单槽内存截图，相册 0 新增）
   ├── 黄金拇指「按住说话」（待机大面板 / 结果态 50dp 语音条）
-  │     └── 16kHz 单声道 PCM -> 20 ms VAD 静音过滤 -> 云端 ASR / 系统离线 / 本地 Sherpa-ONNX (89 ms)
+  │     └── 16kHz 单声道 PCM -> 20 ms VAD 静音过滤 -> 云端 ASR / 系统离线 / 本地 Sherpa-ONNX（SenseVoice & WenetSpeech-Wu）
   │     └── [直出] 直接上屏（可撤销） | [润色] 说母语想法 -> 目标语言候选 + 母语回译校验
   ├── 可折叠 @符 快捷条（单击展开 / 长按直出 @）& 一键「切键盘」
   └── 问 AI 多轮面板（输入框 / 语音 / 剪贴板 / 截屏 -> 追加填入 / 替换 / 复制）
           │
           ▼
-[Stage 1 · 研判层]（界面母语输出 + 繁体普通话与粤语区分 + 5 分钟 TTL 缓存 + 主备降级）
+[Stage 1 · 研判层]（界面母语输出 + ZH_CN / ZH_HK / ZH_SH / EN 识别 + 5 分钟 TTL 缓存 + 主备降级）
   ├── 轨道 A（默认）：OpenAI 兼容接口严格 JSON 局势研判
   └── 轨道 B（可选）：原生 Jev /v1/systemone 概率判断（异常自动回退轨道 A）
           │
           ├──▶ [已确认记忆] 发现对象新事实 -> 仅在用户手动勾选「确认写入」后更新档案
           ▼
 [Stage 2 · 起草层]
-  目标语言强约束（自动 / 中 / 粤 / EN）+ TargetLanguageSwitchCoordinator 竞态保护
+  目标语言 5 选 1 强约束（自动 / 中 / 粤 / 沪 / EN）+ TargetLanguageSwitchCoordinator 竞态保护
   + ScenarioPack（红线 + 本地 FAQ）+ 我的档案（防捏造）+ 对象档案 + 真实时间锚点
           │
           ▼
@@ -117,16 +119,16 @@
 
 ## 快速上手
 
-1. **下载安装**：前往 [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/latest) 下载最新 `CueKey-v2.2.3.apk`（`58.7 MB`）并安装（支持 Android 8.0+，推荐 Android 11+ 以使用可选一键内存截屏）。后续版本可直接在 **「外观与系统 → 检查更新」** 中一键升级。
+1. **下载安装**：前往 [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/latest) 下载最新 `CueKey-v2.2.4.apk`（约 `58.7 MB`）并安装（支持 Android 8.0+，推荐 Android 11+ 以使用可选一键内存截屏）。后续版本可直接在 **「外观与系统 → 检查更新」** 中一键升级。
 2. **配置自有 API Key（BYOK）**：
    - 打开 **CueKey 分寸键盘** → **「模型与语音」** 页 → 一键填入 **硅基流动预设**（或填写任意 OpenAI 兼容 Base URL，如 `https://api.siliconflow.cn/v1`）。
    - 推荐硅基流动模型组合：
      - 主文本模型：`deepseek-ai/DeepSeek-V4.1-Flash`
      - 备用文本模型：`Qwen/Qwen3-30B-A3B-Instruct-2507`
      - 视觉模型（按需 VL）：`Qwen/Qwen3-VL-30B-A3B-Instruct`
-     - 语音识别模型（ASR）：`FunAudioLLM/SenseVoiceSmall` 或 `Qwen/Qwen3-ASR-1.7B`
+     - 语音识别模型（ASR）：`FunAudioLLM/SenseVoiceSmall` 或 `Qwen/Qwen3-ASR-1.7B`（云端识别上海话推荐后者）
    - 填入你的 API Key → **保存配置** → **测试连接**。
-   - *（可选）* 在「语音识别引擎」中切换为 **本地 SenseVoice** 并下载约 155 MB 离线模型，开启 0 Token 离线语音速记。
+   - *（可选）* 在「语音识别引擎」中切换为 **本地离线语音**，按需下载 **SenseVoice 通用包（~155 MB）** 或 **WenetSpeech-Wu 沪语包（~111 MB）**，开启 0 Token 离线语音速记。
 3. **启用输入法与权限**：
    - 在 **「首页」** 依次完成 **1. 启用 CueKey 分寸键盘** 与 **2. 切换当前输入法**。
    - 授予 **麦克风权限**（按住说话与语音润色）和 **相册权限**（未开无障碍时读取最新截图）。
@@ -149,7 +151,7 @@
 ```sh
 ./gradlew testDebugUnitTest assembleDebug
 ```
-运行 **99 项全部通过的单元测试**（另有 6 项需配置 `SILICONFLOW_API_KEY` 的实时联调测试默认跳过），编译产物位于 `app/build/outputs/apk/debug/app-debug.apk`（约 58.7 MB，内含离线 ML Kit 中文 OCR 模型与 Sherpa-ONNX 推理库，155 MB SenseVoice 权重按需下载不内置进安装包）。
+运行 **106 项全部通过的单元测试**（另有 6 项需配置 `SILICONFLOW_API_KEY` 的实时联调测试默认跳过），编译产物位于 `app/build/outputs/apk/debug/app-debug.apk`（约 58.7 MB，内含离线 ML Kit 中文 OCR 模型与 Sherpa-ONNX 推理库，SenseVoice ~155 MB 与 WenetSpeech-Wu ~111 MB 权重均按需下载、不内置进安装包）。
 
 ### 通过 ADB 安装与授权
 ```sh

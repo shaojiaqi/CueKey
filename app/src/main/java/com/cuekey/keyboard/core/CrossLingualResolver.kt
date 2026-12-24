@@ -23,6 +23,9 @@ object CrossLingualResolver {
         if (clean.isEmpty()) return ""
         return when {
             clean == "EN" || clean.contains("ENG") || clean.contains("英文") || clean.contains("英语") -> "EN"
+            clean == "ZH_SH" || clean == "ZH-SH" || clean == "WUU" || clean == "WU" || clean == "SH" ||
+                clean.contains("SHANGHAI") || clean.contains("上海") || clean.contains("沪") ||
+                clean.contains("滬") || clean.contains("吴语") || clean.contains("吳語") -> "ZH_SH"
             clean == "ZH_HK" || clean == "ZH-HK" || clean == "YUE" || clean.contains("CANTON") ||
                 clean.contains("粤") || clean.contains("粵") || clean.contains("廣東") || clean.contains("广东") -> "ZH_HK"
             clean == "ZH_CN" || clean == "ZH-CN" || clean == "ZH_TW" || clean == "ZH-TW" || clean == "ZH" ||
@@ -42,6 +45,7 @@ object CrossLingualResolver {
         return when (normalizeLanguageCode(detectedOtherLanguage)) {
             "EN" -> ReplyLanguage.EN
             "ZH_HK" -> ReplyLanguage.ZH_HK
+            "ZH_SH" -> ReplyLanguage.ZH_SH
             "ZH_CN" -> ReplyLanguage.ZH
             else -> when (uiLanguage) {
                 AppLanguage.EN -> ReplyLanguage.EN
@@ -56,9 +60,14 @@ object CrossLingualResolver {
         uiLanguage: AppLanguage
     ): Boolean {
         return when (uiLanguage) {
-            AppLanguage.ZH_CN -> targetReplyLanguage == ReplyLanguage.EN || targetReplyLanguage == ReplyLanguage.ZH_HK
-            AppLanguage.ZH_HK -> targetReplyLanguage == ReplyLanguage.EN
-            AppLanguage.EN -> targetReplyLanguage == ReplyLanguage.ZH || targetReplyLanguage == ReplyLanguage.ZH_HK
+            AppLanguage.ZH_CN -> targetReplyLanguage == ReplyLanguage.EN ||
+                targetReplyLanguage == ReplyLanguage.ZH_HK ||
+                targetReplyLanguage == ReplyLanguage.ZH_SH
+            AppLanguage.ZH_HK -> targetReplyLanguage == ReplyLanguage.EN ||
+                targetReplyLanguage == ReplyLanguage.ZH_SH
+            AppLanguage.EN -> targetReplyLanguage == ReplyLanguage.ZH ||
+                targetReplyLanguage == ReplyLanguage.ZH_HK ||
+                targetReplyLanguage == ReplyLanguage.ZH_SH
         }
     }
 

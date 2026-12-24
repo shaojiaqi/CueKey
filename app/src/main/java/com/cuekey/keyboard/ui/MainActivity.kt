@@ -39,6 +39,7 @@ import com.cuekey.keyboard.media.ScreenshotReader
 import com.cuekey.keyboard.model.AiConfig
 import com.cuekey.keyboard.model.AppLanguage
 import com.cuekey.keyboard.model.ColorPalette
+import com.cuekey.keyboard.model.LocalAsrModelType
 import com.cuekey.keyboard.model.PersonaProfile
 import com.cuekey.keyboard.model.ReplyLanguage
 import com.cuekey.keyboard.model.ScreenshotEngineMode
@@ -80,14 +81,15 @@ class MainActivity : AppCompatActivity() {
     private var selectedReplyLanguage: ReplyLanguage = ReplyLanguage.AUTO
     private var selectedScreenshotEngine: ScreenshotEngineMode = ScreenshotEngineMode.OFFLINE_OCR_FIRST
     private var selectedVoiceEngine: VoiceEngineType = VoiceEngineType.CLOUD_ASR
+    private var selectedLocalAsrModel: LocalAsrModelType = LocalAsrModelType.SENSEVOICE_MULTI
     private var updatingHeightSeekBar = false
     private var currentProfileSubTab = ProfileSubTab.SELF
     private var discoveredUpdateRelease: ReleaseInfo? = null
     private var pendingInstallApkFile: File? = null
     private var activeDownloadJob: Job? = null
     private var localAsrDownloadJob: Job? = null
-    private var isDownloadingLocalModel = false
-    private var lastLocalModelError: String? = null
+    private var downloadingLocalModelType: LocalAsrModelType? = null
+    private val lastLocalModelErrors = mutableMapOf<LocalAsrModelType, String>()
     private var localVoiceTestJob: Job? = null
 
     private val unknownSourcesPermissionLauncher = registerForActivityResult(
@@ -781,6 +783,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnLangAuto.setOnClickListener { updateReplyLanguageButtons(ReplyLanguage.AUTO) }
         binding.btnLangZh.setOnClickListener { updateReplyLanguageButtons(ReplyLanguage.ZH) }
         binding.btnLangHk.setOnClickListener { updateReplyLanguageButtons(ReplyLanguage.ZH_HK) }
+        binding.btnLangSh.setOnClickListener { updateReplyLanguageButtons(ReplyLanguage.ZH_SH) }
         binding.btnLangEn.setOnClickListener { updateReplyLanguageButtons(ReplyLanguage.EN) }
         binding.btnEngineOfflineOcr.setOnClickListener {
             updateScreenshotEngineButtons(ScreenshotEngineMode.OFFLINE_OCR_FIRST)
@@ -797,17 +800,24 @@ class MainActivity : AppCompatActivity() {
         binding.btnVoiceEngineLocal.setOnClickListener {
             selectAndSaveVoiceEngine(VoiceEngineType.LOCAL_SHERPA_SENSEVOICE)
         }
-        binding.btnDownloadLocalModel.setOnClickListener { startLocalSenseVoiceModelDownload() }
+        binding.btnLocalModelSenseVoice.setOnClickListener {
+            selectAndSaveLocalAsrModel(LocalAsrModelType.SENSEVOICE_MULTI)
+        }
+        binding.btnLocalModelWenetWu.setOnClickListener {
+            selectAndSaveLocalAsrModel(LocalAsrModelType.WENETSPEECH_WU)
+        }
+        binding.btnDownloadLocalModel.setOnClickListener { startLocalAsrModelDownload(selectedLocalAsrModel) }
         binding.btnCancelLocalModelDownload.setOnClickListener {
-            isDownloadingLocalModel = false
-            lastLocalModelError = null
+            val activeType = downloadingLocalModelType
+            downloadingLocalModelType = null
+            if (activeType != null) lastLocalModelErrors.remove(activeType)
             localAsrDownloadJob?.cancel()
             localAsrDownloadJob = null
             refreshLocalSherpaModelUi()
             Toast.makeText(this, "已取消下载离线模型", Toast.LENGTH_SHORT).show()
         }
-        binding.btnDeleteLocalModel.setOnClickListener { confirmDeleteLocalSenseVoiceModel() }
-        binding.btnTestLocalVoice.setOnClickListener { runLocalSenseVoiceQuickTest() }
+        binding.btnDeleteLocalModel.setOnClickListener { confirmDeleteLocalAsrModel(selectedLocalAsrModel) }
+        binding.btnTestLocalVoice.setOnClickListener { runLocalAsrQuickTest(selectedLocalAsrModel) }
         binding.btnAsrSenseVoice.setOnClickListener {
             binding.etAsrModel.setText(AiConfig.DEFAULT_ASR_MODEL)
             updateAsrPresetButtons(AiConfig.DEFAULT_ASR_MODEL)
@@ -853,6 +863,7 @@ class MainActivity : AppCompatActivity() {
         updateAsrPresetButtons(asr)
         binding.switchVoiceCleanFillers.isChecked = config.voiceAutoCleanFillers
         binding.switchDisableThinking.isChecked = config.disableThinking
+        selectedLocalAsrModel = config.localAsrModelType
         updateReplyLanguageButtons(config.replyLanguage)
         updateScreenshotEngineButtons(config.screenshotEngineMode)
         updateVoiceEngineUi(config.voiceEngineType)
@@ -893,7 +904,8 @@ class MainActivity : AppCompatActivity() {
             jevModel = binding.etJevModel.text.toString().trim().ifEmpty { "systemone" },
             replyLanguage = selectedReplyLanguage,
             screenshotEngineMode = selectedScreenshotEngine,
-            voiceEngineType = selectedVoiceEngine
+            voiceEngineType = selectedVoiceEngine,
+            localAsrModelType = selectedLocalAsrModel
         )
         repository.saveConfig(config)
 
@@ -983,10 +995,41 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun selectAndSaveLocalAsrModel(modelType: LocalAsrModelType) {
+        selectedLocalAsrModel = modelType
+        val current = repository.getConfig()
+        if (current.localAsrModelType != modelType) {
+            repository.saveConfig(current.copy(localAsrModelType = modelType))
+        }
+        binding.tvLocalVoiceTestResult.visibility = View.GONE
+        refreshLocalSherpaModelUi()
+    }
+
+    private fun localModelDisplayName(modelType: LocalAsrModelType): String = when (modelType) {
+        LocalAsrModelType.SENSEVOICE_MULTI -> getString(R.string.voice_local_model_sensevoice)
+        LocalAsrModelType.WENETSPEECH_WU -> getString(R.string.voice_local_model_wenet_wu)
+    }
+
     private fun refreshLocalSherpaModelUi() {
-        val isDownloading = isDownloadingLocalModel
-        val ready = LocalAsrModelManager.isModelReady(applicationContext)
-        if (isDownloading) {
+        val modelType = selectedLocalAsrModel
+        val svReady = LocalAsrModelManager.isModelReady(applicationContext, LocalAsrModelType.SENSEVOICE_MULTI)
+        val wuReady = LocalAsrModelManager.isModelReady(applicationContext, LocalAsrModelType.WENETSPEECH_WU)
+        binding.btnLocalModelSenseVoice.text =
+            (if (svReady) "✓ " else "") + getString(R.string.voice_local_model_sensevoice)
+        binding.btnLocalModelWenetWu.text =
+            (if (wuReady) "✓ " else "") + getString(R.string.voice_local_model_wenet_wu)
+        stylePillGroup(
+            listOf(
+                (modelType == LocalAsrModelType.SENSEVOICE_MULTI) to binding.btnLocalModelSenseVoice,
+                (modelType == LocalAsrModelType.WENETSPEECH_WU) to binding.btnLocalModelWenetWu
+            )
+        )
+
+        val activeDownload = downloadingLocalModelType
+        val isDownloadingThis = activeDownload == modelType
+        val ready = LocalAsrModelManager.isModelReady(applicationContext, modelType)
+
+        if (isDownloadingThis) {
             binding.pbLocalModelDownload.visibility = View.VISIBLE
             binding.tvLocalModelProgress.visibility = View.VISIBLE
             binding.btnDownloadLocalModel.isEnabled = false
@@ -996,25 +1039,32 @@ class MainActivity : AppCompatActivity() {
             binding.localModelReadyActions.visibility = View.GONE
             return
         }
+
         binding.pbLocalModelDownload.visibility = View.GONE
         binding.tvLocalModelProgress.visibility = View.GONE
         binding.btnCancelLocalModelDownload.visibility = View.GONE
-        binding.btnDownloadLocalModel.isEnabled = true
+        binding.btnDownloadLocalModel.isEnabled = activeDownload == null
         binding.btnDownloadLocalModel.text = getString(R.string.voice_local_btn_download)
 
         if (ready) {
-            val sizeStr = LocalAsrModelManager.formattedInstalledSize(applicationContext)
-            binding.tvLocalModelStatus.text = getString(R.string.voice_local_ready, sizeStr)
+            val sizeStr = LocalAsrModelManager.formattedInstalledSize(applicationContext, modelType)
+            binding.tvLocalModelStatus.text = when (modelType) {
+                LocalAsrModelType.SENSEVOICE_MULTI -> getString(R.string.voice_local_ready, sizeStr)
+                LocalAsrModelType.WENETSPEECH_WU -> getString(R.string.voice_local_wu_ready, sizeStr)
+            }
             binding.tvLocalModelStatus.setTextColor(ContextCompat.getColor(this, R.color.status_ok))
             binding.btnDownloadLocalModel.visibility = View.GONE
             binding.localModelReadyActions.visibility = View.VISIBLE
         } else {
-            val err = lastLocalModelError
+            val err = lastLocalModelErrors[modelType]
             if (!err.isNullOrBlank()) {
                 binding.tvLocalModelStatus.text = err
                 binding.tvLocalModelStatus.setTextColor(ContextCompat.getColor(this, R.color.status_err))
             } else {
-                binding.tvLocalModelStatus.text = getString(R.string.voice_local_not_downloaded)
+                binding.tvLocalModelStatus.text = when (modelType) {
+                    LocalAsrModelType.SENSEVOICE_MULTI -> getString(R.string.voice_local_not_downloaded)
+                    LocalAsrModelType.WENETSPEECH_WU -> getString(R.string.voice_local_wu_not_downloaded)
+                }
                 binding.tvLocalModelStatus.setTextColor(
                     ThemeAndLocaleHelper.resolveColor(this, com.google.android.material.R.attr.colorOnSurface)
                 )
@@ -1024,14 +1074,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun startLocalSenseVoiceModelDownload() {
-        if (isDownloadingLocalModel || localAsrDownloadJob?.isActive == true) return
+    private fun startLocalAsrModelDownload(modelType: LocalAsrModelType) {
+        if (downloadingLocalModelType != null || localAsrDownloadJob?.isActive == true) {
+            Toast.makeText(this, getString(R.string.voice_local_btn_downloading), Toast.LENGTH_SHORT).show()
+            return
+        }
         val mirrorPrefix = repository.getConfig().updateMirrorPrefix
 
         // CRITICAL: Mark downloading & show immediate visual feedback synchronously BEFORE launching coroutine
-        // (lifecycleScope uses Dispatchers.Main.immediate, so checking localAsrDownloadJob inside launch races!)
-        isDownloadingLocalModel = true
-        lastLocalModelError = null
+        downloadingLocalModelType = modelType
+        lastLocalModelErrors.remove(modelType)
         val connectingBanner = LocalModelDownloadUiFormatter.connecting(getString(R.string.voice_local_connecting))
         binding.tvLocalVoiceTestResult.visibility = View.GONE
         binding.pbLocalModelDownload.visibility = View.VISIBLE
@@ -1048,10 +1100,13 @@ class MainActivity : AppCompatActivity() {
             try {
                 val res = LocalAsrModelManager.downloadAndInstallModel(
                     context = applicationContext,
-                    mirrorPrefix = mirrorPrefix
+                    mirrorPrefix = mirrorPrefix,
+                    modelType = modelType
                 ) { phase, downloaded, total, percent ->
                     runOnUiThread {
-                        if (!isDownloadingLocalModel) return@runOnUiThread
+                        if (downloadingLocalModelType != modelType || selectedLocalAsrModel != modelType) {
+                            return@runOnUiThread
+                        }
                         binding.pbLocalModelDownload.visibility = View.VISIBLE
                         binding.tvLocalModelProgress.visibility = View.VISIBLE
                         binding.btnCancelLocalModelDownload.visibility = View.VISIBLE
@@ -1076,41 +1131,54 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 res.onSuccess {
-                    lastLocalModelError = null
-                    Toast.makeText(this@MainActivity, "本地 SenseVoice 离线模型已就绪！", Toast.LENGTH_SHORT).show()
+                    lastLocalModelErrors.remove(modelType)
+                    Toast.makeText(
+                        this@MainActivity,
+                        "${localModelDisplayName(modelType)} 已就绪！",
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }.onFailure { err ->
                     val errMsg = err.message ?: LocalModelDownloadUiFormatter.failureGuidance("未知错误")
-                    lastLocalModelError = errMsg
-                    binding.tvLocalVoiceTestResult.visibility = View.VISIBLE
-                    binding.tvLocalVoiceTestResult.text = errMsg
-                    binding.tvLocalVoiceTestResult.setTextColor(ContextCompat.getColor(this@MainActivity, R.color.status_err))
+                    lastLocalModelErrors[modelType] = errMsg
+                    if (selectedLocalAsrModel == modelType) {
+                        binding.tvLocalVoiceTestResult.visibility = View.VISIBLE
+                        binding.tvLocalVoiceTestResult.text = errMsg
+                        binding.tvLocalVoiceTestResult.setTextColor(
+                            ContextCompat.getColor(this@MainActivity, R.color.status_err)
+                        )
+                    }
                     Toast.makeText(this@MainActivity, errMsg, Toast.LENGTH_LONG).show()
                 }
             } catch (_: CancellationException) {
-                lastLocalModelError = null
+                lastLocalModelErrors.remove(modelType)
             } finally {
-                isDownloadingLocalModel = false
+                downloadingLocalModelType = null
                 localAsrDownloadJob = null
                 refreshLocalSherpaModelUi()
             }
         }
     }
 
-    private fun confirmDeleteLocalSenseVoiceModel() {
+    private fun confirmDeleteLocalAsrModel(modelType: LocalAsrModelType) {
+        val modelLabel = localModelDisplayName(modelType)
         AlertDialog.Builder(this)
             .setTitle(getString(R.string.voice_local_btn_delete))
-            .setMessage("删除后可释放约 ${LocalAsrModelManager.formattedInstalledSize(applicationContext)} 空间，后续可随时重新下载。")
+            .setMessage("删除「$modelLabel」后可释放约 ${LocalAsrModelManager.formattedInstalledSize(applicationContext, modelType)} 空间，后续可随时重新下载。")
             .setPositiveButton(getString(R.string.voice_local_btn_delete)) { _, _ ->
-                LocalAsrModelManager.deleteModel(applicationContext)
+                LocalAsrModelManager.deleteModel(applicationContext, modelType)
                 binding.tvLocalVoiceTestResult.visibility = View.GONE
                 refreshLocalSherpaModelUi()
-                Toast.makeText(this, getString(R.string.voice_local_deleted), Toast.LENGTH_SHORT).show()
+                val toastMsg = when (modelType) {
+                    LocalAsrModelType.SENSEVOICE_MULTI -> getString(R.string.voice_local_deleted)
+                    LocalAsrModelType.WENETSPEECH_WU -> getString(R.string.voice_local_wu_deleted)
+                }
+                Toast.makeText(this, toastMsg, Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("取消", null)
             .show()
     }
 
-    private fun runLocalSenseVoiceQuickTest() {
+    private fun runLocalAsrQuickTest(modelType: LocalAsrModelType) {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
             return
@@ -1121,7 +1189,10 @@ class MainActivity : AppCompatActivity() {
         binding.tvLocalVoiceTestResult.setTextColor(
             ThemeAndLocaleHelper.resolveColor(this, com.google.android.material.R.attr.colorPrimary)
         )
-        binding.tvLocalVoiceTestResult.text = "请对着麦克风说一句话（录音 3 秒测试离线推理）…"
+        binding.tvLocalVoiceTestResult.text = when (modelType) {
+            LocalAsrModelType.SENSEVOICE_MULTI -> "请对着麦克风说一句话（录音 3 秒测试离线推理）…"
+            LocalAsrModelType.WENETSPEECH_WU -> "请对着麦克风说一句上海话/吴语（录音 3 秒测试离线推理）…"
+        }
 
         localVoiceTestJob = lifecycleScope.launch {
             val recorder = PcmWavVoiceRecorder()
@@ -1149,6 +1220,7 @@ class MainActivity : AppCompatActivity() {
                             context = applicationContext,
                             pcmBytes = rec.pcmBytes,
                             cleanFillers = repository.getConfig().voiceAutoCleanFillers,
+                            modelType = modelType,
                             onLoadingModel = {
                                 runOnUiThread {
                                     binding.tvLocalVoiceTestResult.text = getString(R.string.ime_voice_local_loading_model)
@@ -1185,6 +1257,7 @@ class MainActivity : AppCompatActivity() {
                 (lang == ReplyLanguage.AUTO) to binding.btnLangAuto,
                 (lang == ReplyLanguage.ZH) to binding.btnLangZh,
                 (lang == ReplyLanguage.ZH_HK) to binding.btnLangHk,
+                (lang == ReplyLanguage.ZH_SH) to binding.btnLangSh,
                 (lang == ReplyLanguage.EN) to binding.btnLangEn
             )
         )

@@ -38,11 +38,13 @@ object PromptBuilder {
 必须只输出严格 JSON 对象，禁止输出任何 Markdown 代码块以外的解释文字。$guardrailsText
 
 跨语言母语呈现规则：
-- 无论对方发的是英文、粤语还是中英混排，subtext、riskReason、originalGistInUiLang、extractedFacts 一律使用用户母语「$uiLangName」清晰输出。
-- 准确识别对方最新消息所使用的语言并写入 detectedOtherLanguage（取值：ZH_CN / ZH_HK / EN）：
-  * 【繁体普通话 ≠ 粤语】：若对方只是使用繁体字书写书面普通话或国语（如「這樣、給我、嗎、解釋、什麼、怎麼、謝謝、沒有」等普通话语法与用词），必须归类为 ZH_CN，严禁仅因字形是繁体或消息内容提到「粤语」就误判为 ZH_HK！
+- 无论对方发的是英文、粤语、上海话/吴语还是中英混排，subtext、riskReason、originalGistInUiLang、extractedFacts 一律使用用户母语「$uiLangName」清晰输出。
+- 准确识别对方最新消息所使用的语言并写入 detectedOtherLanguage（取值：ZH_CN / ZH_HK / ZH_SH / EN）：
+  * 【繁体普通话 ≠ 粤语】：若对方只是使用繁体字书写书面普通话或国语（如「這樣、給我、嗎、解釋、什麼、怎麼、謝謝、沒有」等普通话语法与用词），必须归类为 ZH_CN，严禁仅因字形是繁体或消息内容提到「粤语/上海话」就误判为方言！
   * 只有对方消息本身明确使用粤语口语词汇与句式（如「係、唔係、佢、咁、咩、畀、邊個、啲、冇、嚟、嘅、咗」）时，才归类为 ZH_HK。
-- 当对方语言与用户母语（${uiLanguage.name}）不同时，必须在 originalGistInUiLang 中用「$uiLangName」给出一句自然地道的原意意译（<= 42 字）；若语言相同（含繁体书面普通话归为 ZH_CN 且用户母语为 ZH_CN），必须严格填空字符串 ""，禁止做无意义的繁转简。
+  * 只有对方消息本身明确使用上海话/吴语口语词汇与句式（如「侬、阿拉、啥事体、伐、覅、晓得、蛮好额、勿要紧、哪能、搿个、来三、明朝」）时，才归类为 ZH_SH。
+  * 英文消息归类为 EN。
+- 当对方语言与用户母语（${uiLanguage.name}）不同时（包含对方说上海话 ZH_SH），必须在 originalGistInUiLang 中用「$uiLangName」给出一句自然地道的原意意译（<= 42 字）；若语言相同（含繁体书面普通话归为 ZH_CN 且用户母语为 ZH_CN），必须严格填空字符串 ""，禁止做无意义的繁转简。
 
 时间推理硬规则：
 ${TimeContextProvider.TEMPORAL_REASONING_RULES}
@@ -54,7 +56,7 @@ JSON 字段规范：
 {
   "intent": "从以下选项中精确选 1 项：$intents",
   "confidence": 0.0 到 1.0 之间的小数,
-  "detectedOtherLanguage": "ZH_CN / ZH_HK / EN（对方最近消息的语言）",
+  "detectedOtherLanguage": "ZH_CN / ZH_HK / ZH_SH / EN（对方最近消息的语言）",
   "originalGistInUiLang": "若对方语言与用户母语不同，用${uiLangName}自然意译对方原话（<=42字）；相同则填 \"\"",
   "subtext": "用${uiLangName}写一句话潜台词解读（<= 34 字，直白克制，不堆术语，涉及日期/时段须按当前真实时间换算）",
   "risk": 0 到 9 之间的整数（${schema.riskDescription}）,
@@ -429,6 +431,9 @@ ${rules.joinToString("\n")}$backTransRule
    ✅ 正确第一人称润色：「我这周都在香港」 / 「这周在香港这边」
 3) 用户语音（跨语言润色为英文）：「告诉他我周四晚上有空」
    ✅ 正确第一人称润色（EN）："I'm free Thursday evening"（backTranslation: "我周四晚上有空"）
+4) 用户语音（说普通话跨语言润色为地道上海话）：「告诉他没关系不用客气，明天再说」
+   ❌ 假上海话翻车：「阿拉跟侬讲没关系不用客气，明天再说」（普通话硬塞阿拉）
+   ✅ 正确第一人称润色（ZH_SH）：「勿要紧额 覅客气 明朝再讲」（backTranslation: "没关系不用客气，明天再说"）
 
 只输出严格 JSON 对象，包含 2～3 条按自然度从高到低排序的候选：
 {

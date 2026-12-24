@@ -55,6 +55,9 @@ class DebugConfigReceiver : BroadcastReceiver() {
         val voiceEngineType = intent.getStringExtra("voice_engine")?.let { raw ->
             runCatching { com.cuekey.keyboard.model.VoiceEngineType.valueOf(raw.uppercase()) }.getOrNull()
         } ?: current.voiceEngineType
+        val localAsrModelType = intent.getStringExtra("local_asr_model")?.let { raw ->
+            runCatching { com.cuekey.keyboard.model.LocalAsrModelType.valueOf(raw.uppercase()) }.getOrNull()
+        } ?: current.localAsrModelType
 
         val updated = current.copy(
             baseUrl = baseUrl?.takeIf { it.isNotEmpty() } ?: current.baseUrl,
@@ -68,7 +71,8 @@ class DebugConfigReceiver : BroadcastReceiver() {
             colorPalette = colorPalette,
             appLanguage = appLanguage,
             replyLanguage = replyLanguage,
-            voiceEngineType = voiceEngineType
+            voiceEngineType = voiceEngineType,
+            localAsrModelType = localAsrModelType
         ).withNormalizedKeyboardHeight()
         repo.saveConfig(updated)
 
@@ -113,7 +117,8 @@ class DebugConfigReceiver : BroadcastReceiver() {
                                 context = context.applicationContext,
                                 samples = samples,
                                 sampleRate = 16000,
-                                cleanFillers = true
+                                cleanFillers = true,
+                                modelType = updated.localAsrModelType
                             )
                             val coldWall = System.currentTimeMillis() - coldStart
                             val warmStart = System.currentTimeMillis()
@@ -121,7 +126,8 @@ class DebugConfigReceiver : BroadcastReceiver() {
                                 context = context.applicationContext,
                                 samples = samples,
                                 sampleRate = 16000,
-                                cleanFillers = true
+                                cleanFillers = true,
+                                modelType = updated.localAsrModelType
                             )
                             val warmWall = System.currentTimeMillis() - warmStart
                             Log.i(

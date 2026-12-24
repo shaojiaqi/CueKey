@@ -288,6 +288,7 @@ class JudgeDraftPipeline(
             detectedOtherLanguage = when (targetLanguage) {
                 ReplyLanguage.EN -> "EN"
                 ReplyLanguage.ZH_HK -> "ZH_HK"
+                ReplyLanguage.ZH_SH -> "ZH_SH"
                 else -> "ZH_CN"
             }
         )
