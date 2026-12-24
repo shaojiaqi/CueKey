@@ -126,7 +126,8 @@ class JudgeDraftPipeline(
             avoidReplies = avoidReplies,
             selfProfile = selfProfile,
             scenarioPack = scenarioPack,
-            now = now
+            now = now,
+            replyLanguage = effectiveTargetLanguage
         )
 
         val rawDraft = gateway.chatCompletion(
@@ -211,7 +212,8 @@ class JudgeDraftPipeline(
             selectedTone = selectedTone,
             selfProfile = selfProfile,
             scenarioPack = scenarioPack,
-            now = TimeContextProvider.now(clock)
+            now = TimeContextProvider.now(clock),
+            replyLanguage = effectiveLanguage
         )
 
         val rawDraft = gateway.chatCompletion(

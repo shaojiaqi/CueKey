@@ -54,8 +54,8 @@ enum class PacingAdvice(val label: String) {
 
 @Serializable
 enum class ReplyLanguage(val label: String, val shortBadge: String, val promptInstruction: String) {
-    AUTO("自动跟随", "自动", "跟随对方最新消息所使用的语言回复（对方用普通话就回简体中文，对方用粤语就回地道港式粤语，对方用英文就回自然英文）。"),
-    ZH("简体中文", "中", "统一使用自然、地道、口语化的简体中文回复。"),
+    AUTO("自动跟随", "自动", "跟随对方最新消息所使用的语言回复（对方用普通话或繁体书面普通话就回简体中文，对方明确用粤语口语就回地道港式粤语，对方用英文就回自然英文）。"),
+    ZH("简体中文", "中", "严格且仅使用自然口语化的简体中文普通话输出（包括候选正文 text 与 angle 标签）：严禁混入任何粤语口语词（如 係/佢/咩/咁/邊個/嚟/啲/冇/唔/嘅/咗/啦喎 等）及繁体字；即使聊天上下文出现繁体字、香港粤语或正在讨论粤语，也绝不可被带偏，必须 100% 输出简体普通话。"),
     ZH_HK("港式粤语", "粤", "統一使用自然地道嘅香港廣東話口語回覆（用『係/唔係/冇/嘅/咗/啲/啦/喎』等自然港式口語，絕對唔好用書面語硬譯）。"),
     EN("English", "EN", "Respond in concise, natural, idiomatic everyday English without stiff textbook phrasing.");
 

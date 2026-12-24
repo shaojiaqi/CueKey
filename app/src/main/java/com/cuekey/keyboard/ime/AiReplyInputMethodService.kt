@@ -47,6 +47,8 @@ import com.cuekey.keyboard.core.JudgeCache
 import com.cuekey.keyboard.core.JudgeDraftPipeline
 import com.cuekey.keyboard.core.KeyboardHeightCalculator
 import com.cuekey.keyboard.core.PromptBuilder
+import com.cuekey.keyboard.core.TargetLanguageSwitchAction
+import com.cuekey.keyboard.core.TargetLanguageSwitchCoordinator
 import com.cuekey.keyboard.media.ChatScreenshotLayoutParser
 import com.cuekey.keyboard.media.OfflineScreenshotOcrEngine
 import com.cuekey.keyboard.media.ScreenshotReader
@@ -101,6 +103,7 @@ class AiReplyInputMethodService : InputMethodService() {
     private val clipboardBuffer = ClipboardContextBuffer(maxTurns = 5)
     private val crossTalkGuard = CrossTalkSessionGuard()
     private val askAiSession = AskAiSession(maxHistoryMessages = 10)
+    private val langSwitchCoordinator = TargetLanguageSwitchCoordinator()
     private val configPrefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         rootView?.post {
             if (!rebuildInputViewIfThemeChanged()) {
@@ -406,6 +409,7 @@ class AiReplyInputMethodService : InputMethodService() {
     ) {
         if (reason == CrossTalkResetReason.NONE) return
         if (cancelActiveJob) {
+            langSwitchCoordinator.invalidate()
             activeJob?.cancel()
             activeJob = null
         }
@@ -562,15 +566,42 @@ class AiReplyInputMethodService : InputMethodService() {
             repository.saveConfig(current.copy(replyLanguage = nextLang))
             refreshHeaderAndChips()
             tvContextBanner.text = "目标回复语言：${nextLang.label}"
-            if (replyPanelState == ReplyPanelState.RESULT && lastMode != null && lastContextText.isNotBlank()) {
-                runPipelineTask(
-                    mode = lastMode!!,
-                    contextText = lastContextText,
-                    preferredTone = selectedToneName,
-                    avoidReplies = emptyList(),
-                    loadingLabel = "按「${nextLang.label}」重新生成候选…",
-                    visionTranscript = lastVisionTranscript
-                )
+
+            val action = langSwitchCoordinator.onTargetLanguageSwitched(
+                inResultPanel = replyPanelState == ReplyPanelState.RESULT,
+                hasLastContext = lastMode != null && lastContextText.isNotBlank(),
+                hasInMemoryScreenshot = InMemoryScreenshotCache.peek() != null
+            )
+            when (action) {
+                is TargetLanguageSwitchAction.CancelAndRestartScreenshot -> {
+                    activeJob?.cancel()
+                    activeJob = null
+                    handleReadScreenshot(
+                        forceCloudVl = action.forceCloudVl,
+                        reuseInMemoryIfAvailable = action.reuseInMemory
+                    )
+                }
+                is TargetLanguageSwitchAction.CancelAndRestartVoicePolish -> {
+                    activeJob?.cancel()
+                    activeJob = null
+                    handleVoicePolishIntoTargetLanguage(action.spokenText)
+                }
+                TargetLanguageSwitchAction.RerunLastContext -> {
+                    runPipelineTask(
+                        mode = lastMode!!,
+                        contextText = lastContextText,
+                        preferredTone = selectedToneName,
+                        avoidReplies = emptyList(),
+                        loadingLabel = "按「${nextLang.label}」重新生成候选…",
+                        visionTranscript = lastVisionTranscript
+                    )
+                }
+                TargetLanguageSwitchAction.CancelInFlightOnly -> {
+                    activeJob?.cancel()
+                    activeJob = null
+                    setLoading(false)
+                }
+                TargetLanguageSwitchAction.NoOp -> Unit
             }
         }
 
@@ -618,6 +649,7 @@ class AiReplyInputMethodService : InputMethodService() {
         btnCancelRewrite.setOnClickListener { cancelPendingRewrite() }
 
         btnStopRequest.setOnClickListener {
+            langSwitchCoordinator.invalidate()
             activeJob?.cancel()
             activeJob = null
             if (isTranscribingVoice) {
@@ -1202,6 +1234,7 @@ class AiReplyInputMethodService : InputMethodService() {
     // =========================================================================
 
     private fun performPrivacyClear() {
+        langSwitchCoordinator.invalidate()
         activeJob?.cancel()
         InMemoryScreenshotCache.clear()
         stopVoiceListening()
@@ -1317,13 +1350,14 @@ class AiReplyInputMethodService : InputMethodService() {
         }
 
         activeJob?.cancel()
+        val requestToken = langSwitchCoordinator.beginScreenshotRequest(forceCloudVl = forceCloudVl)
         applyReplyPanelState(ReplyPanelState.RESULT)
         panelScrollView.scrollTo(0, 0)
         unmatchedDetectedContactName = null
         btnQuickCreatePersona.visibility = View.GONE
 
-        val config = repository.getConfig()
-        val useOfflineOcr = !forceCloudVl && config.screenshotEngineMode == ScreenshotEngineMode.OFFLINE_OCR_FIRST
+        val initialConfig = repository.getConfig()
+        val useOfflineOcr = !forceCloudVl && initialConfig.screenshotEngineMode == ScreenshotEngineMode.OFFLINE_OCR_FIRST
         val cachedInMemory = if (reuseInMemoryIfAvailable) InMemoryScreenshotCache.peek() else null
         val useOneTapCapture = cachedInMemory == null && ScreenshotRouteResolver.resolve(
             accessibilityServiceRunning = ScreenCaptureAccessibilityService.isEnabled(),
@@ -1437,7 +1471,7 @@ class AiReplyInputMethodService : InputMethodService() {
                             contextText = parsed.formattedTranscript,
                             persona = repository.getActivePersona(),
                             tones = pack.tones,
-                            config = config,
+                            config = repository.getConfig(),
                             apiKey = apiKey,
                             jevApiKey = jevKey,
                             preferredToneName = null,
@@ -1446,6 +1480,7 @@ class AiReplyInputMethodService : InputMethodService() {
                             selfProfile = selfProfile,
                             scenarioPack = pack,
                             onJudgeReady = { judge ->
+                                if (!langSwitchCoordinator.isCurrent(requestToken)) return@execute
                                 renderJudgeOnly(judge)
                                 setLoading(true, "研判已出，阶段 2/2 起草候选中…")
                             }
@@ -1460,7 +1495,7 @@ class AiReplyInputMethodService : InputMethodService() {
                             base64Jpeg = base64,
                             persona = repository.getActivePersona(),
                             tones = pack.tones,
-                            config = config,
+                            config = repository.getConfig(),
                             apiKey = apiKey,
                             jevApiKey = jevKey,
                             preferredToneName = null,
@@ -1468,6 +1503,7 @@ class AiReplyInputMethodService : InputMethodService() {
                             scenarioPack = pack,
                             forceRefreshJudge = true,
                             onJudgeReady = { judge ->
+                                if (!langSwitchCoordinator.isCurrent(requestToken)) return@executeFromScreenshot
                                 renderJudgeOnly(judge)
                                 setLoading(true, "研判已出，阶段 2/2 起草候选中…")
                             }
@@ -1478,6 +1514,7 @@ class AiReplyInputMethodService : InputMethodService() {
                     if (ownedLocally && !bitmap.isRecycled) bitmap.recycle()
                 }
 
+                if (!langSwitchCoordinator.isCurrent(requestToken)) return@launch
                 lastMode = response.mode
                 lastContextText = response.visionTranscript ?: ""
                 lastVisionTranscript = response.visionTranscript
@@ -1494,8 +1531,11 @@ class AiReplyInputMethodService : InputMethodService() {
                 panelScrollView.scrollTo(0, 0)
             } catch (_: CancellationException) {
             } catch (e: Exception) {
-                showMessage(e.message ?: "截图研判失败，请稍后重试。")
+                if (langSwitchCoordinator.isCurrent(requestToken)) {
+                    showMessage(e.message ?: "截图研判失败，请稍后重试。")
+                }
             } finally {
+                langSwitchCoordinator.finishRequest(requestToken)
                 if (activeJob == coroutineContext[Job]) setLoading(false)
             }
         }
@@ -1958,6 +1998,7 @@ class AiReplyInputMethodService : InputMethodService() {
             return
         }
         activeJob?.cancel()
+        val requestToken = langSwitchCoordinator.beginVoicePolishRequest(spokenNativeThought)
         applyReplyPanelState(ReplyPanelState.RESULT)
         tvContextBanner.text = "语音润色：${spokenNativeThought.take(20)}"
         setLoading(true, "正在将母语想法润色成目标语言…")
@@ -1978,13 +2019,17 @@ class AiReplyInputMethodService : InputMethodService() {
                     selfProfile = repository.getSelfProfile(),
                     scenarioPack = pack
                 )
+                if (!langSwitchCoordinator.isCurrent(requestToken)) return@launch
                 lastMode = response.mode
                 renderResponse(response)
                 panelScrollView.scrollTo(0, 0)
             } catch (_: CancellationException) {
             } catch (e: Exception) {
-                showMessage(e.message ?: "语音润色失败，请重试。")
+                if (langSwitchCoordinator.isCurrent(requestToken)) {
+                    showMessage(e.message ?: "语音润色失败，请重试。")
+                }
             } finally {
+                langSwitchCoordinator.finishRequest(requestToken)
                 if (activeJob == coroutineContext[Job]) setLoading(false)
             }
         }
@@ -2242,6 +2287,7 @@ class AiReplyInputMethodService : InputMethodService() {
         )
 
         activeJob?.cancel()
+        val requestToken = langSwitchCoordinator.beginGeneralRequest()
         applyReplyPanelState(ReplyPanelState.RESULT)
         setLoading(true, label)
 
@@ -2261,11 +2307,15 @@ class AiReplyInputMethodService : InputMethodService() {
                     scenarioPack = pack,
                     splitIntoTwo = splitIntoTwo
                 )
+                if (!langSwitchCoordinator.isCurrent(requestToken)) return@launch
                 renderResponse(response)
             } catch (_: CancellationException) {
             } catch (e: Exception) {
-                showMessage(e.message ?: "微调失败，请重试。")
+                if (langSwitchCoordinator.isCurrent(requestToken)) {
+                    showMessage(e.message ?: "微调失败，请重试。")
+                }
             } finally {
+                langSwitchCoordinator.finishRequest(requestToken)
                 if (activeJob == coroutineContext[Job]) setLoading(false)
             }
         }
@@ -2285,6 +2335,7 @@ class AiReplyInputMethodService : InputMethodService() {
             return
         }
         activeJob?.cancel()
+        val requestToken = langSwitchCoordinator.beginGeneralRequest()
         applyReplyPanelState(ReplyPanelState.RESULT)
         setLoading(true, loadingLabel)
 
@@ -2306,10 +2357,12 @@ class AiReplyInputMethodService : InputMethodService() {
                     selfProfile = repository.getSelfProfile(),
                     scenarioPack = pack,
                     onJudgeReady = { judge ->
+                        if (!langSwitchCoordinator.isCurrent(requestToken)) return@execute
                         renderJudgeOnly(judge)
                         setLoading(true, "阶段 2/2：研判已就绪，正在起草候选…")
                     }
                 )
+                if (!langSwitchCoordinator.isCurrent(requestToken)) return@launch
                 lastMode = mode
                 if (mode != AssistMode.KEYWORD_EXPAND || lastContextText.isBlank()) {
                     lastContextText = contextText
@@ -2319,8 +2372,11 @@ class AiReplyInputMethodService : InputMethodService() {
                 panelScrollView.scrollTo(0, 0)
             } catch (_: CancellationException) {
             } catch (e: Exception) {
-                showMessage(e.message ?: "生成失败，请检查网络或配置。")
+                if (langSwitchCoordinator.isCurrent(requestToken)) {
+                    showMessage(e.message ?: "生成失败，请检查网络或配置。")
+                }
             } finally {
+                langSwitchCoordinator.finishRequest(requestToken)
                 if (activeJob == coroutineContext[Job]) setLoading(false)
             }
         }
@@ -2352,7 +2408,12 @@ class AiReplyInputMethodService : InputMethodService() {
         val trackShort = if (judge.track.contains("Jev")) "Jev" else "LLM"
         tvJudgeMeta.text = if (judge.fromCache) "$trackShort · 缓存" else trackShort
 
-        if (judge.originalGistInUiLang.isNotBlank()) {
+        val showOriginalGist = com.cuekey.keyboard.core.CrossLingualResolver.shouldDisplayOriginalGist(
+            detectedOtherLanguage = judge.detectedOtherLanguage,
+            originalGistInUiLang = judge.originalGistInUiLang,
+            uiLanguage = repository.getConfig().appLanguage
+        )
+        if (showOriginalGist) {
             tvJudgeOriginalGist.visibility = View.VISIBLE
             tvJudgeOriginalGist.text = themedContext.getString(R.string.ime_gist_prefix) + judge.originalGistInUiLang
         } else {

@@ -25,8 +25,10 @@ object CrossLingualResolver {
             clean == "EN" || clean.contains("ENG") || clean.contains("英文") || clean.contains("英语") -> "EN"
             clean == "ZH_HK" || clean == "ZH-HK" || clean == "YUE" || clean.contains("CANTON") ||
                 clean.contains("粤") || clean.contains("粵") || clean.contains("廣東") || clean.contains("广东") -> "ZH_HK"
-            clean == "ZH_CN" || clean == "ZH-CN" || clean == "ZH" || clean.contains("MANDARIN") ||
-                clean.contains("中文") || clean.contains("普通话") || clean.contains("简中") -> "ZH_CN"
+            clean == "ZH_CN" || clean == "ZH-CN" || clean == "ZH_TW" || clean == "ZH-TW" || clean == "ZH" ||
+                clean.contains("MANDARIN") || clean.contains("中文") || clean.contains("普通话") ||
+                clean.contains("普通話") || clean.contains("国语") || clean.contains("國語") ||
+                clean.contains("简中") || clean.contains("簡中") || clean.contains("繁体") || clean.contains("繁體") -> "ZH_CN"
             else -> ""
         }
     }
@@ -57,6 +59,26 @@ object CrossLingualResolver {
             AppLanguage.ZH_CN -> targetReplyLanguage == ReplyLanguage.EN || targetReplyLanguage == ReplyLanguage.ZH_HK
             AppLanguage.ZH_HK -> targetReplyLanguage == ReplyLanguage.EN
             AppLanguage.EN -> targetReplyLanguage == ReplyLanguage.ZH || targetReplyLanguage == ReplyLanguage.ZH_HK
+        }
+    }
+
+    /**
+     * Suppresses redundant "原意：" gist banners when the other party's detected language
+     * already matches the user's native UI language (e.g., Traditional Mandarin classified as
+     * ZH_CN under a ZH_CN UI).
+     */
+    fun shouldDisplayOriginalGist(
+        detectedOtherLanguage: String?,
+        originalGistInUiLang: String,
+        uiLanguage: AppLanguage
+    ): Boolean {
+        if (originalGistInUiLang.isBlank()) return false
+        val normalizedOther = normalizeLanguageCode(detectedOtherLanguage)
+        if (normalizedOther.isEmpty()) return true
+        return when (uiLanguage) {
+            AppLanguage.ZH_CN -> normalizedOther != "ZH_CN"
+            AppLanguage.ZH_HK -> normalizedOther != "ZH_HK" && normalizedOther != "ZH_CN"
+            AppLanguage.EN -> normalizedOther != "EN"
         }
     }
 

@@ -39,8 +39,10 @@ object PromptBuilder {
 
 跨语言母语呈现规则：
 - 无论对方发的是英文、粤语还是中英混排，subtext、riskReason、originalGistInUiLang、extractedFacts 一律使用用户母语「$uiLangName」清晰输出。
-- 准确识别对方最新消息所使用的语言并写入 detectedOtherLanguage（取值：ZH_CN / ZH_HK / EN）。
-- 当对方语言与用户母语（${uiLanguage.name}）不同时，必须在 originalGistInUiLang 中用「$uiLangName」给出一句自然地道的原意意译（<= 42 字）；若语言相同则填空字符串 ""。
+- 准确识别对方最新消息所使用的语言并写入 detectedOtherLanguage（取值：ZH_CN / ZH_HK / EN）：
+  * 【繁体普通话 ≠ 粤语】：若对方只是使用繁体字书写书面普通话或国语（如「這樣、給我、嗎、解釋、什麼、怎麼、謝謝、沒有」等普通话语法与用词），必须归类为 ZH_CN，严禁仅因字形是繁体或消息内容提到「粤语」就误判为 ZH_HK！
+  * 只有对方消息本身明确使用粤语口语词汇与句式（如「係、唔係、佢、咁、咩、畀、邊個、啲、冇、嚟、嘅、咗」）时，才归类为 ZH_HK。
+- 当对方语言与用户母语（${uiLanguage.name}）不同时，必须在 originalGistInUiLang 中用「$uiLangName」给出一句自然地道的原意意译（<= 42 字）；若语言相同（含繁体书面普通话归为 ZH_CN 且用户母语为 ZH_CN），必须严格填空字符串 ""，禁止做无意义的繁转简。
 
 时间推理硬规则：
 ${TimeContextProvider.TEMPORAL_REASONING_RULES}
@@ -129,22 +131,22 @@ $contextText
 
         val rules = if (isAiPromptPack) {
             mutableListOf(
-                "1. 你生成的是「可直接发给 ChatGPT/Claude/DeepSeek 等 AI 的高质量提示词」，不是替目标 AI 回答原问题。",
-                "2. 按选定策略档位组织清晰结构（如「背景 + 目标 + 约束 + 输出格式」），精炼紧凑、适合手机发送。",
-                "3. 禁止冗余寒暄、禁止擅自改变用户的核心任务意图。",
-                "4. 严格结合研判出的歧义风险，帮用户补全最关键的输出格式与边界约束。",
-                "5. 【语言要求】${replyLanguage.promptInstruction}"
+                "1. 【最高优先级 · 目标输出语言硬约束】${replyLanguage.promptInstruction}",
+                "2. 你生成的是「可直接发给 ChatGPT/Claude/DeepSeek 等 AI 的高质量提示词」，不是替目标 AI 回答原问题。",
+                "3. 按选定策略档位组织清晰结构（如「背景 + 目标 + 约束 + 输出格式」），精炼紧凑、适合手机发送。",
+                "4. 禁止冗余寒暄、禁止擅自改变用户的核心任务意图。",
+                "5. 严格结合研判出的歧义风险，帮用户补全最关键的输出格式与边界约束。"
             )
         } else {
             mutableListOf(
-                "1. 【先锁死主语、人称与立场】起草前先判定“谁对谁说、谁是被 @ 的当事人”：若对方在消息里 @ 了某个名字（如 @Jiaqi），默认被 @ 的就是「我」本人，必须站在被点名当事人的第一人称立场接招（如回怼/提条件/轻自嘲），严禁把别人 @我 的任务反推给对方，绝不站到旁观席说「我也等结果」。",
-                "2. 【严禁复述对方原话（零 Parroting）】禁止把对方刚发过的原词原句再念一遍（例如对方说“明天复刻后天开源”，回复里绝不再出现「复刻」「开源」的复读拼句），直接给第一反应、立场或动作。",
-                "3. 【强制单拍输出，严禁三/四段式闭环】一条消息只干一件事（只接梗 / 只反问 / 只给结论），绝不写小作文，禁止「应承 + 复述 + 表态 + 尾句抖机灵」拼盘；必要时拆成 2 条极短句，不焊成长句。",
-                scenarioLengthRule,
-                punctuationRule,
-                "6. 【禁词与高频网梗黑名单】严格禁用：行啊（句首应承）、蹲个链接、别到时候又鸽了、懂的都懂、这波稳了、安排上了、笑死我了、超级治愈、看到你也…刚好我也…、确实（句首垫词）、某种意义上、咱们、您（非极正式外部商务不用）、完全理解你的感受、这听起来太棒了、无论发生什么我都支持你。",
-                "7. 严格服从给定研判结论中的雷区提示与节奏建议，不要为了讨好而越界。",
-                "8. 【语言要求】${replyLanguage.promptInstruction}"
+                "1. 【最高优先级 · 目标输出语言硬约束】${replyLanguage.promptInstruction}",
+                "2. 【先锁死主语、人称与立场】起草前先判定“谁对谁说、谁是被 @ 的当事人”：若对方在消息里 @ 了某个名字（如 @Jiaqi），默认被 @ 的就是「我」本人，必须站在被点名当事人的第一人称立场接招（如回怼/提条件/轻自嘲），严禁把别人 @我 的任务反推给对方，绝不站到旁观席说「我也等结果」。",
+                "3. 【严禁复述对方原话（零 Parroting）】禁止把对方刚发过的原词原句再念一遍（例如对方说“明天复刻后天开源”，回复里绝不再出现「复刻」「开源」的复读拼句），直接给第一反应、立场或动作。",
+                "4. 【强制单拍输出，严禁三/四段式闭环】一条消息只干一件事（只接梗 / 只反问 / 只给结论），绝不写小作文，禁止「应承 + 复述 + 表态 + 尾句抖机灵」拼盘；必要时拆成 2 条极短句，不焊成长句。",
+                scenarioLengthRule.replaceFirst("4. ", "5. "),
+                punctuationRule.replaceFirst("5. ", "6. "),
+                "7. 【禁词与高频网梗黑名单】严格禁用：行啊（句首应承）、蹲个链接、别到时候又鸽了、懂的都懂、这波稳了、安排上了、笑死我了、超级治愈、看到你也…刚好我也…、确实（句首垫词）、某种意义上、咱们、您（非极正式外部商务不用）、完全理解你的感受、这听起来太棒了、无论发生什么我都支持你。",
+                "8. 严格服从给定研判结论中的雷区提示与节奏建议，不要为了讨好而越界。"
             )
         }
 
@@ -247,7 +249,8 @@ $jsonSchemaHint
         avoidReplies: List<String> = emptyList(),
         selfProfile: SelfProfile = SelfProfile(),
         scenarioPack: ScenarioPack = BuiltInScenarioPacks.dating,
-        now: ZonedDateTime = TimeContextProvider.now()
+        now: ZonedDateTime = TimeContextProvider.now(),
+        replyLanguage: ReplyLanguage = ReplyLanguage.AUTO
     ): String {
         val timeAnchor = TimeContextProvider.anchor(now)
         val modeInstruction = if (scenarioPack.id == BuiltInScenarioPacks.ID_AI_PROMPT) {
@@ -301,6 +304,7 @@ ${formatPersona(persona)}$knowledgeBlock
 【上下文内容】
 $contextText
 $avoidSection$strictChecklist
+【目标输出语言】${replyLanguage.label}（${replyLanguage.promptInstruction}）
 【时间一致性自检】当前是「${timeAnchor.monthDay} ${timeAnchor.periodZh}（${timeAnchor.timeHm}）」，若对话来自昨天或更早，请务必把对方消息中的「明天/今天/今晚」换算为以当前时刻为基准的正确说法，并保持符合「${timeAnchor.periodZh}」的口吻。
 
 【任务】
@@ -318,7 +322,8 @@ $modeInstruction
         selectedTone: ToneStyle,
         selfProfile: SelfProfile = SelfProfile(),
         scenarioPack: ScenarioPack = BuiltInScenarioPacks.dating,
-        now: ZonedDateTime = TimeContextProvider.now()
+        now: ZonedDateTime = TimeContextProvider.now(),
+        replyLanguage: ReplyLanguage = ReplyLanguage.AUTO
     ): String {
         val timeAnchor = TimeContextProvider.anchor(now)
         val strictChecklist = buildStrictChecklist(selfProfile)
@@ -342,6 +347,7 @@ $baseReply
 $refineInstruction
 
 【当前参考策略档位】${selectedTone.name}（${selectedTone.guidance}）
+【目标输出语言】${replyLanguage.label}（${replyLanguage.promptInstruction}）
 【原始对话上下文】
 $contextText$strictChecklist
 
