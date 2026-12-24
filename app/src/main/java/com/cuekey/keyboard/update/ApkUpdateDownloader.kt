@@ -116,6 +116,7 @@ object ApkUpdateDownloader {
                 val totalBytes = body.contentLength().takeIf { it > 0L } ?: expectedSizeBytes
                 var downloaded = 0L
                 var lastReportMs = 0L
+                onProgress(0L, totalBytes, if (totalBytes > 0L) 0 else -1)
 
                 body.byteStream().use { input ->
                     FileOutputStream(partFile).use { output ->

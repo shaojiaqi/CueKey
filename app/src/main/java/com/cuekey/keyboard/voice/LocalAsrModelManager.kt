@@ -24,6 +24,52 @@ enum class ModelDownloadPhase {
     READY
 }
 
+data class LocalModelDownloadUiBanner(
+    val isIndeterminate: Boolean,
+    val progressPercent: Int,
+    val statusText: String
+)
+
+object LocalModelDownloadUiFormatter {
+
+    fun connecting(connectingLabel: String): LocalModelDownloadUiBanner {
+        return LocalModelDownloadUiBanner(
+            isIndeterminate = true,
+            progressPercent = 0,
+            statusText = connectingLabel
+        )
+    }
+
+    fun downloading(downloadedBytes: Long, totalBytes: Long, percent: Int): LocalModelDownloadUiBanner {
+        return if (totalBytes > 0L && percent in 0..100) {
+            LocalModelDownloadUiBanner(
+                isIndeterminate = false,
+                progressPercent = percent,
+                statusText = "下载中：${ApkUpdateDownloader.formatBytes(downloadedBytes)} / ${ApkUpdateDownloader.formatBytes(totalBytes)} ($percent%)"
+            )
+        } else {
+            LocalModelDownloadUiBanner(
+                isIndeterminate = true,
+                progressPercent = 0,
+                statusText = "下载中：已接收 ${ApkUpdateDownloader.formatBytes(downloadedBytes)}…"
+            )
+        }
+    }
+
+    fun extracting(extractingLabel: String): LocalModelDownloadUiBanner {
+        return LocalModelDownloadUiBanner(
+            isIndeterminate = true,
+            progressPercent = 100,
+            statusText = extractingLabel
+        )
+    }
+
+    fun failureGuidance(detail: String): String {
+        val clean = detail.trim().ifEmpty { "连接超时或网络异常" }
+        return "下载离线模型失败：$clean。可切换网络或在「外观与系统」填写 GitHub 下载加速前缀后重试。"
+    }
+}
+
 /**
  * Manages on-demand downloading, streaming tar.bz2 extraction, integrity validation,
  * and deletion of the quantized Sherpa-ONNX SenseVoice int8 offline ASR model
@@ -44,8 +90,8 @@ object LocalAsrModelManager {
 
     private val downloadClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(25, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(35, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .build()
@@ -202,15 +248,21 @@ object LocalAsrModelManager {
                 if (!response.isSuccessful) {
                     return@withContext Result.failure(
                         IllegalStateException(
-                            "模型下载失败（HTTP ${response.code}），可在「外观与系统」配置 GitHub 下载加速前缀后重试"
+                            LocalModelDownloadUiFormatter.failureGuidance("HTTP ${response.code}")
                         )
                     )
                 }
                 val body = response.body
-                    ?: return@withContext Result.failure(IllegalStateException("模型下载响应为空"))
-                val totalBytes = body.contentLength().takeIf { it > 0L } ?: (APPROX_DOWNLOAD_SIZE_MB * 1024L * 1024L)
+                    ?: return@withContext Result.failure(
+                        IllegalStateException(LocalModelDownloadUiFormatter.failureGuidance("下载响应为空"))
+                    )
+                val contentLen = body.contentLength()
+                val totalBytes = if (contentLen > 0L) contentLen else -1L
                 var downloaded = 0L
                 var lastReportMs = 0L
+
+                // Immediately notify UI once HTTP 200 headers arrive
+                onProgress(ModelDownloadPhase.DOWNLOADING, 0L, totalBytes, if (totalBytes > 0L) 0 else -1)
 
                 body.byteStream().use { input ->
                     FileOutputStream(archiveFile).use { output ->
@@ -226,7 +278,7 @@ object LocalAsrModelManager {
                             downloaded += read
 
                             val now = System.currentTimeMillis()
-                            if (now - lastReportMs >= 150L || (totalBytes > 0L && downloaded >= totalBytes)) {
+                            if (now - lastReportMs >= 120L || (totalBytes > 0L && downloaded >= totalBytes)) {
                                 lastReportMs = now
                                 val pct = if (totalBytes > 0L) {
                                     ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 100)
@@ -268,7 +320,7 @@ object LocalAsrModelManager {
             runCatching { archiveFile.delete() }
             Result.failure(
                 IllegalStateException(
-                    "下载离线模型失败：${e.message ?: "网络异常"}，可在「外观与系统」配置 GitHub 下载加速前缀后重试"
+                    LocalModelDownloadUiFormatter.failureGuidance(e.message ?: "连接超时或网络异常")
                 )
             )
         }

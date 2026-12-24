@@ -53,8 +53,11 @@ import com.cuekey.keyboard.update.ReleaseInfo
 import com.cuekey.keyboard.update.UpdateCheckResult
 import com.cuekey.keyboard.update.UpdateThrottle
 import com.cuekey.keyboard.voice.LocalAsrModelManager
+import com.cuekey.keyboard.voice.LocalModelDownloadUiBanner
+import com.cuekey.keyboard.voice.LocalModelDownloadUiFormatter
 import com.cuekey.keyboard.voice.LocalSenseVoiceRecognizer
 import com.cuekey.keyboard.voice.ModelDownloadPhase
+import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.cuekey.keyboard.voice.PcmWavVoiceRecorder
 import com.cuekey.keyboard.voice.SystemVoiceAvailability
 import com.cuekey.keyboard.voice.SystemVoiceSupportStatus
@@ -83,6 +86,8 @@ class MainActivity : AppCompatActivity() {
     private var pendingInstallApkFile: File? = null
     private var activeDownloadJob: Job? = null
     private var localAsrDownloadJob: Job? = null
+    private var isDownloadingLocalModel = false
+    private var lastLocalModelError: String? = null
     private var localVoiceTestJob: Job? = null
 
     private val unknownSourcesPermissionLauncher = registerForActivityResult(
@@ -794,6 +799,8 @@ class MainActivity : AppCompatActivity() {
         }
         binding.btnDownloadLocalModel.setOnClickListener { startLocalSenseVoiceModelDownload() }
         binding.btnCancelLocalModelDownload.setOnClickListener {
+            isDownloadingLocalModel = false
+            lastLocalModelError = null
             localAsrDownloadJob?.cancel()
             localAsrDownloadJob = null
             refreshLocalSherpaModelUi()
@@ -977,12 +984,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshLocalSherpaModelUi() {
-        val isDownloading = localAsrDownloadJob?.isActive == true
+        val isDownloading = isDownloadingLocalModel
         val ready = LocalAsrModelManager.isModelReady(applicationContext)
         if (isDownloading) {
             binding.pbLocalModelDownload.visibility = View.VISIBLE
             binding.tvLocalModelProgress.visibility = View.VISIBLE
             binding.btnDownloadLocalModel.isEnabled = false
+            binding.btnDownloadLocalModel.text = getString(R.string.voice_local_btn_downloading)
             binding.btnDownloadLocalModel.visibility = View.VISIBLE
             binding.btnCancelLocalModelDownload.visibility = View.VISIBLE
             binding.localModelReadyActions.visibility = View.GONE
@@ -992,6 +1000,7 @@ class MainActivity : AppCompatActivity() {
         binding.tvLocalModelProgress.visibility = View.GONE
         binding.btnCancelLocalModelDownload.visibility = View.GONE
         binding.btnDownloadLocalModel.isEnabled = true
+        binding.btnDownloadLocalModel.text = getString(R.string.voice_local_btn_download)
 
         if (ready) {
             val sizeStr = LocalAsrModelManager.formattedInstalledSize(applicationContext)
@@ -1000,65 +1009,87 @@ class MainActivity : AppCompatActivity() {
             binding.btnDownloadLocalModel.visibility = View.GONE
             binding.localModelReadyActions.visibility = View.VISIBLE
         } else {
-            binding.tvLocalModelStatus.text = getString(R.string.voice_local_not_downloaded)
-            binding.tvLocalModelStatus.setTextColor(
-                ThemeAndLocaleHelper.resolveColor(this, com.google.android.material.R.attr.colorOnSurface)
-            )
+            val err = lastLocalModelError
+            if (!err.isNullOrBlank()) {
+                binding.tvLocalModelStatus.text = err
+                binding.tvLocalModelStatus.setTextColor(ContextCompat.getColor(this, R.color.status_err))
+            } else {
+                binding.tvLocalModelStatus.text = getString(R.string.voice_local_not_downloaded)
+                binding.tvLocalModelStatus.setTextColor(
+                    ThemeAndLocaleHelper.resolveColor(this, com.google.android.material.R.attr.colorOnSurface)
+                )
+            }
             binding.btnDownloadLocalModel.visibility = View.VISIBLE
             binding.localModelReadyActions.visibility = View.GONE
         }
     }
 
     private fun startLocalSenseVoiceModelDownload() {
-        if (localAsrDownloadJob?.isActive == true) return
+        if (isDownloadingLocalModel || localAsrDownloadJob?.isActive == true) return
         val mirrorPrefix = repository.getConfig().updateMirrorPrefix
-        binding.pbLocalModelDownload.isIndeterminate = false
-        binding.pbLocalModelDownload.progress = 0
-        binding.tvLocalModelProgress.text = "正在连接下载 SenseVoice int8 (~155 MB)…"
+
+        // CRITICAL: Mark downloading & show immediate visual feedback synchronously BEFORE launching coroutine
+        // (lifecycleScope uses Dispatchers.Main.immediate, so checking localAsrDownloadJob inside launch races!)
+        isDownloadingLocalModel = true
+        lastLocalModelError = null
+        val connectingBanner = LocalModelDownloadUiFormatter.connecting(getString(R.string.voice_local_connecting))
         binding.tvLocalVoiceTestResult.visibility = View.GONE
+        binding.pbLocalModelDownload.visibility = View.VISIBLE
+        binding.pbLocalModelDownload.isIndeterminate = true
+        binding.tvLocalModelProgress.visibility = View.VISIBLE
+        binding.tvLocalModelProgress.text = connectingBanner.statusText
+        binding.btnDownloadLocalModel.isEnabled = false
+        binding.btnDownloadLocalModel.text = getString(R.string.voice_local_btn_downloading)
+        binding.btnDownloadLocalModel.visibility = View.VISIBLE
+        binding.btnCancelLocalModelDownload.visibility = View.VISIBLE
+        binding.localModelReadyActions.visibility = View.GONE
 
         localAsrDownloadJob = lifecycleScope.launch {
-            refreshLocalSherpaModelUi()
             try {
                 val res = LocalAsrModelManager.downloadAndInstallModel(
                     context = applicationContext,
                     mirrorPrefix = mirrorPrefix
                 ) { phase, downloaded, total, percent ->
                     runOnUiThread {
-                        when (phase) {
-                            ModelDownloadPhase.DOWNLOADING -> {
-                                if (percent in 0..100) {
-                                    binding.pbLocalModelDownload.isIndeterminate = false
-                                    binding.pbLocalModelDownload.progress = percent
-                                    binding.tvLocalModelProgress.text =
-                                        "下载中：${ApkUpdateDownloader.formatBytes(downloaded)} / ${ApkUpdateDownloader.formatBytes(total)} ($percent%)"
-                                } else {
-                                    binding.pbLocalModelDownload.isIndeterminate = true
-                                    binding.tvLocalModelProgress.text =
-                                        "下载中：${ApkUpdateDownloader.formatBytes(downloaded)}…"
-                                }
-                            }
-                            ModelDownloadPhase.EXTRACTING -> {
-                                binding.pbLocalModelDownload.isIndeterminate = true
-                                binding.tvLocalModelProgress.text = getString(R.string.voice_local_extracting)
-                            }
-                            ModelDownloadPhase.READY -> {
-                                binding.pbLocalModelDownload.isIndeterminate = false
-                                binding.pbLocalModelDownload.progress = 100
-                            }
+                        if (!isDownloadingLocalModel) return@runOnUiThread
+                        binding.pbLocalModelDownload.visibility = View.VISIBLE
+                        binding.tvLocalModelProgress.visibility = View.VISIBLE
+                        binding.btnCancelLocalModelDownload.visibility = View.VISIBLE
+                        val banner = when (phase) {
+                            ModelDownloadPhase.DOWNLOADING ->
+                                LocalModelDownloadUiFormatter.downloading(downloaded, total, percent)
+                            ModelDownloadPhase.EXTRACTING ->
+                                LocalModelDownloadUiFormatter.extracting(getString(R.string.voice_local_extracting))
+                            ModelDownloadPhase.READY ->
+                                LocalModelDownloadUiBanner(false, 100, "已完成")
                         }
+                        if (banner.isIndeterminate) {
+                            if (!binding.pbLocalModelDownload.isIndeterminate) {
+                                binding.pbLocalModelDownload.visibility = View.INVISIBLE
+                                binding.pbLocalModelDownload.isIndeterminate = true
+                                binding.pbLocalModelDownload.visibility = View.VISIBLE
+                            }
+                        } else {
+                            binding.pbLocalModelDownload.setProgressCompat(banner.progressPercent, true)
+                        }
+                        binding.tvLocalModelProgress.text = banner.statusText
                     }
                 }
                 res.onSuccess {
+                    lastLocalModelError = null
                     Toast.makeText(this@MainActivity, "本地 SenseVoice 离线模型已就绪！", Toast.LENGTH_SHORT).show()
                 }.onFailure { err ->
+                    val errMsg = err.message ?: LocalModelDownloadUiFormatter.failureGuidance("未知错误")
+                    lastLocalModelError = errMsg
                     binding.tvLocalVoiceTestResult.visibility = View.VISIBLE
-                    binding.tvLocalVoiceTestResult.text = err.message ?: "下载失败"
+                    binding.tvLocalVoiceTestResult.text = errMsg
                     binding.tvLocalVoiceTestResult.setTextColor(ContextCompat.getColor(this@MainActivity, R.color.status_err))
-                    Toast.makeText(this@MainActivity, err.message ?: "下载失败", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, errMsg, Toast.LENGTH_LONG).show()
                 }
             } catch (_: CancellationException) {
+                lastLocalModelError = null
             } finally {
+                isDownloadingLocalModel = false
                 localAsrDownloadJob = null
                 refreshLocalSherpaModelUi()
             }
@@ -1340,14 +1371,16 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding((22 * dp).toInt(), (16 * dp).toInt(), (22 * dp).toInt(), (8 * dp).toInt())
         }
-        val progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+        val progressBar = LinearProgressIndicator(this).apply {
             max = 100
-            isIndeterminate = false
+            isIndeterminate = true
+            trackThickness = (6 * dp).toInt()
+            trackCornerRadius = (4 * dp).toInt()
         }
         val tvProgress = TextView(this).apply {
-            text = "0.0 MB / ${ApkUpdateDownloader.formatBytes(release.apkSizeBytes)} (0%)"
+            text = getString(R.string.update_connecting)
             textSize = 13f
-            setPadding(0, (10 * dp).toInt(), 0, 0)
+            setPadding(0, (12 * dp).toInt(), 0, 0)
         }
         container.addView(progressBar)
         container.addView(tvProgress)
@@ -1374,14 +1407,17 @@ class MainActivity : AppCompatActivity() {
                     expectedSizeBytes = release.apkSizeBytes
                 ) { downloaded, total, percent ->
                     runOnUiThread {
-                        if (percent in 0..100) {
-                            progressBar.isIndeterminate = false
-                            progressBar.progress = percent
+                        if (total > 0L && percent in 0..100) {
+                            progressBar.setProgressCompat(percent, true)
                             tvProgress.text =
                                 "${ApkUpdateDownloader.formatBytes(downloaded)} / ${ApkUpdateDownloader.formatBytes(total)} ($percent%)"
                         } else {
-                            progressBar.isIndeterminate = true
-                            tvProgress.text = "${ApkUpdateDownloader.formatBytes(downloaded)}…"
+                            if (!progressBar.isIndeterminate) {
+                                progressBar.visibility = View.INVISIBLE
+                                progressBar.isIndeterminate = true
+                                progressBar.visibility = View.VISIBLE
+                            }
+                            tvProgress.text = "已下载 ${ApkUpdateDownloader.formatBytes(downloaded)}…"
                         }
                     }
                 }

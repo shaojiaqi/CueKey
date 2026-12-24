@@ -95,10 +95,13 @@
     <string name="voice_local_not_downloaded">未下載 · 量化 SenseVoice int8（約 155 MB，支援中/英/粵語 + 自動標點，0 Token 全離線）</string>
     <string name="voice_local_ready">已就緒 · 佔用 %1$s（本機全離線 · 0 Token）</string>
     <string name="voice_local_btn_download">下載離線模型</string>
+    <string name="voice_local_btn_downloading">下載中…</string>
+    <string name="voice_local_connecting">正在連線下載來源…</string>
     <string name="voice_local_btn_cancel">取消下載</string>
     <string name="voice_local_btn_test">測試本機語音</string>
     <string name="voice_local_btn_delete">刪除釋放空間</string>
-    <string name="voice_local_extracting">正在解壓模型檔案（只保留必要權重）…</string>
+    <string name="voice_local_extracting">正在解壓校驗模型（只保留必要權重）…</string>
+    <string name="update_connecting">正在連線 GitHub 下載來源…</string>
     <string name="voice_local_deleted">已刪除本機 SenseVoice 模型並釋放空間</string>
     <string name="ime_voice_local_model_missing">請先喺「模型與語音」下載本機 SenseVoice 模型</string>
     <string name="ime_voice_local_loading_model">正在載入本機語音模型…</string>

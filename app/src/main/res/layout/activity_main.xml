@@ -1098,14 +1098,16 @@
                             android:textSize="12.5sp"
                             android:textStyle="bold" />
 
-                        <ProgressBar
+                        <com.google.android.material.progressindicator.LinearProgressIndicator
                             android:id="@+id/pbLocalModelDownload"
-                            style="@android:style/Widget.ProgressBar.Horizontal"
                             android:layout_width="match_parent"
-                            android:layout_height="8dp"
-                            android:layout_marginTop="8dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:indeterminate="true"
                             android:max="100"
-                            android:visibility="gone" />
+                            android:visibility="gone"
+                            app:trackCornerRadius="4dp"
+                            app:trackThickness="6dp" />
 
                         <TextView
                             android:id="@+id/tvLocalModelProgress"

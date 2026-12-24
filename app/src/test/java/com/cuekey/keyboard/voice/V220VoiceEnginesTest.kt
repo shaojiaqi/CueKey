@@ -178,6 +178,39 @@ class V220VoiceEnginesTest {
     }
 
     @Test
+    fun localModelDownloadUiFormatterCoversAllVisiblePhasesAndErrorGuidance() {
+        val conn = LocalModelDownloadUiFormatter.connecting("正在连接下载源…")
+        assertTrue("Connecting phase must use indeterminate progress", conn.isIndeterminate)
+        assertEquals("正在连接下载源…", conn.statusText)
+
+        val known = LocalModelDownloadUiFormatter.downloading(
+            downloadedBytes = 31L * 1024L * 1024L,
+            totalBytes = 155L * 1024L * 1024L,
+            percent = 20
+        )
+        assertFalse("Known Content-Length must use determinate progress", known.isIndeterminate)
+        assertEquals(20, known.progressPercent)
+        assertTrue(known.statusText.contains("20%"))
+        assertTrue(known.statusText.contains("MB"))
+
+        val unknown = LocalModelDownloadUiFormatter.downloading(
+            downloadedBytes = 12L * 1024L * 1024L,
+            totalBytes = -1L,
+            percent = -1
+        )
+        assertTrue("Unknown Content-Length must stay indeterminate", unknown.isIndeterminate)
+        assertTrue(unknown.statusText.contains("MB"))
+
+        val ext = LocalModelDownloadUiFormatter.extracting("正在解压校验模型…")
+        assertTrue("Extracting phase must use indeterminate progress", ext.isIndeterminate)
+        assertEquals("正在解压校验模型…", ext.statusText)
+
+        val err = LocalModelDownloadUiFormatter.failureGuidance("timeout")
+        assertTrue(err.contains("timeout"))
+        assertTrue(err.contains("GitHub 下载加速前缀"))
+    }
+
+    @Test
     fun liveSiliconFlowVoicePolishKeepsFirstPersonMeaningWithoutReplyingToUser() = runBlocking {
         val env = loadLocalDotEnv()
         val apiKey = env["SILICONFLOW_API_KEY"].orEmpty()

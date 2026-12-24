@@ -95,10 +95,13 @@
     <string name="voice_local_not_downloaded">Not downloaded · Quantized SenseVoice int8 (~155 MB, ZH/EN/YUE + punctuation, 0 tokens offline)</string>
     <string name="voice_local_ready">Ready · Using %1$s (100%% on-device offline · 0 tokens)</string>
     <string name="voice_local_btn_download">Download Offline Model</string>
+    <string name="voice_local_btn_downloading">Downloading…</string>
+    <string name="voice_local_connecting">Connecting to download source…</string>
     <string name="voice_local_btn_cancel">Cancel Download</string>
     <string name="voice_local_btn_test">Test Local Voice</string>
     <string name="voice_local_btn_delete">Delete Model</string>
-    <string name="voice_local_extracting">Extracting model weights (keeping required files only)…</string>
+    <string name="voice_local_extracting">Extracting &amp; verifying model weights…</string>
+    <string name="update_connecting">Connecting to GitHub download…</string>
     <string name="voice_local_deleted">Local SenseVoice model deleted and space reclaimed</string>
     <string name="ime_voice_local_model_missing">Please download the Local SenseVoice model in Models &amp; Voice first</string>
     <string name="ime_voice_local_loading_model">Loading local voice model…</string>
