@@ -74,6 +74,16 @@
     <string name="update_btn_cancel_download">Cancel Download</string>
     <string name="update_install_perm_needed">Please allow installing unknown apps; CueKey will resume installation upon return</string>
 
+    <!-- Feedback & Support QR -->
+    <string name="support_section_title">Feedback &amp; Support</string>
+    <string name="support_section_desc">Have ideas, bug reports, or want to support CueKey open-source development? Scan via WeChat to reach out or buy the author a coffee.</string>
+    <string name="support_btn_wechat_contact">WeChat Feedback</string>
+    <string name="support_btn_wechat_sponsor">Sponsor Author</string>
+    <string name="support_dialog_contact_title">Contact Author on WeChat · Jiaqi</string>
+    <string name="support_dialog_sponsor_title">Sponsor Open Source · Jiaqi</string>
+    <string name="support_dialog_scan_hint">Take a screenshot and open WeChat Scan → Album to scan this QR code.</string>
+    <string name="support_btn_close">Close</string>
+
     <!-- IME Top Bar & Modes -->
     <string name="ime_mode_reply">Reply</string>
     <string name="ime_mode_ask">Ask AI</string>

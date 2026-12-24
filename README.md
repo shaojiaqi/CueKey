@@ -4,14 +4,14 @@
 
 **Judge first, then reply — a pluggable Scenario-Pack Android AI keyboard with on-device offline OCR, cross-lingual voice polish, and BYOK privacy.**
 
-[![Release](https://img.shields.io/github/v/release/shaojiaqi/CueKey?style=flat-square&color=4f6f44)](https://github.com/shaojiaqi/CueKey/releases/tag/v2.1.0)
+[![Release](https://img.shields.io/github/v/release/shaojiaqi/CueKey?style=flat-square&color=4f6f44)](https://github.com/shaojiaqi/CueKey/releases/tag/v2.1.1)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B%20(11%2B%20One--Tap%20Capture)-3ddc84?style=flat-square&logo=android&logoColor=white)](#quick-start)
-[![Tests](https://img.shields.io/badge/Unit%20Tests-81%20Passing-brightgreen?style=flat-square)](#build-from-source)
+[![Tests](https://img.shields.io/badge/Unit%20Tests-84%20Passing-brightgreen?style=flat-square)](#build-from-source)
 
 **English** | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md)
 
-[Download APK (v2.1.0)](https://github.com/shaojiaqi/CueKey/releases/tag/v2.1.0) · [Features](#key-capabilities) · [Screenshots](#real-device-screenshots) · [Quick Start](#quick-start) · [Privacy Pledge](#privacy--security-pledge)
+[Download APK (v2.1.1)](https://github.com/shaojiaqi/CueKey/releases/tag/v2.1.1) · [Features](#key-capabilities) · [Screenshots](#real-device-screenshots) · [Quick Start](#quick-start) · [Privacy Pledge](#privacy--security-pledge)
 
 </div>
 
@@ -116,7 +116,7 @@ All screenshots were captured on a **Google Pixel 8** using desensitized sandbox
 
 ## Quick Start
 
-1. **Download & Install**: Grab `CueKey-v2.1.0.apk` from [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/tag/v2.1.0) and install on Android 8.0+ (Android 11+ recommended for optional One-Tap In-Memory Capture). Future updates can be downloaded and installed right inside **Appearance & System → Check for Updates**.
+1. **Download & Install**: Grab `CueKey-v2.1.1.apk` from [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/tag/v2.1.1) and install on Android 8.0+ (Android 11+ recommended for optional One-Tap In-Memory Capture). Future updates can be downloaded and installed right inside **Appearance & System → Check for Updates**.
 2. **Configure Your Own API Key (BYOK)**:
    - Open **CueKey** → **Models & Voice** tab → tap the SiliconFlow preset (or enter any OpenAI-compatible Base URL such as `https://api.siliconflow.cn/v1` or `https://api.openai.com/v1`).
    - Example SiliconFlow stack:
@@ -182,3 +182,14 @@ If managed cloud relays, curated vertical ScenarioPack marketplaces, or cross-de
 - Licensed under the [MIT License](LICENSE) — Copyright © 2026 Jiaqi Shao.
 - See [NOTICE](NOTICE) for third-party attributions: inspired by the minimal, non-invasive `InputMethodService` + clipboard + `commitText` interaction paradigm of [jev-chat/jev-chat-jarvis](https://github.com/jev-chat/jev-chat-jarvis) & [jev-chat/jev-chat-jarvis-simple](https://github.com/jev-chat/jev-chat-jarvis-simple) (MIT License), with offline Chinese OCR powered by Google ML Kit.
 - **Disclaimer**: AI-generated situational assessments, replies, and domain-specific ScenarioPack suggestions (including Nutritionist and Legal/Compliance packs) are provided for reference only and do not constitute professional medical, legal, or financial advice. Users are solely responsible for reviewing and sending any message.
+
+---
+
+## Feedback & Support
+
+Questions, feature ideas, bug reports, or want to buy the author a coffee to support continued open-source development? Reach out or sponsor via WeChat:
+
+| Contact Author (Feedback & Suggestions) | Sponsor Open-Source Development |
+| :---: | :---: |
+| <img src="docs/assets/wechat_contact_qr.jpg" alt="WeChat Contact QR" width="220" /> | <img src="docs/assets/wechat_sponsor_qr.jpg" alt="WeChat Sponsor QR" width="220" /> |
+| Scan on WeChat to share feedback or ideas | Scan on WeChat to support CueKey |

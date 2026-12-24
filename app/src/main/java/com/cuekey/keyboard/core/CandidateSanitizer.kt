@@ -1,5 +1,6 @@
 package com.cuekey.keyboard.core
 
+import com.cuekey.keyboard.model.BuiltInScenarioPacks
 import com.cuekey.keyboard.model.ReplyCandidate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -20,15 +21,26 @@ object CandidateSanitizer {
         isLenient = true
     }
 
-    private val leadingNumberRegex = Regex("^\\s*(?:[0-9]+[.)、:：\\-]|[-•*]|候选\\s*[0-9]*[:：]?|回复\\s*[0-9]*[:：]?|建议\\s*[0-9]*[:：]?)\\s*")
+    private val leadingNumberRegex = Regex("^\\s*(?:[0-9]+[.)、:：\\-]|[-•*]|(?:候选|回复|建议)\\s*(?:[0-9]+[.)、:：\\-]?|[:：]))\\s*")
     private val repeatedBangRegex = Regex("[!！]{2,}")
     private val repeatedQuestionRegex = Regex("[?？]{2,}")
     private val markdownEmphasisRegex = Regex("(\\*\\*|__|`)")
+    private val cjkCharRegex = Regex("[\\u4e00-\\u9fff]")
+
+    private val informalScenarioIds = setOf(
+        BuiltInScenarioPacks.ID_FRIENDS,
+        BuiltInScenarioPacks.ID_DATING
+    )
+
+    fun isInformalScenario(scenarioPackId: String?): Boolean {
+        return scenarioPackId != null && scenarioPackId in informalScenarioIds
+    }
 
     fun parseAndClean(
         rawContent: String,
         maxCount: Int = 3,
-        expectSplitTwo: Boolean = false
+        expectSplitTwo: Boolean = false,
+        scenarioPackId: String? = null
     ): List<ReplyCandidate> {
         val cleanedRaw = JudgeParser.stripReasoningAndFences(rawContent)
         val parsed = tryParseJsonCandidates(cleanedRaw)
@@ -36,11 +48,11 @@ object CandidateSanitizer {
 
         val deduped = LinkedHashMap<String, ReplyCandidate>()
         for (candidate in parsed) {
-            val cleanSegments = resolveSegments(candidate, expectSplitTwo)
+            val cleanSegments = resolveSegments(candidate, expectSplitTwo, scenarioPackId)
             val cleanText = if (cleanSegments.size >= 2) {
                 cleanSegments.joinToString("\n")
             } else {
-                cleanReplyText(candidate.text)
+                cleanReplyText(candidate.text, scenarioPackId)
             }
             if (cleanText.length < 2) continue
             val normalizedKey = cleanText.lowercase().replace(Regex("[\\s，。,.!！?？~～]"), "")
@@ -63,9 +75,13 @@ object CandidateSanitizer {
             .take(maxCount)
     }
 
-    private fun resolveSegments(candidate: ReplyCandidate, expectSplitTwo: Boolean): List<String> {
+    private fun resolveSegments(
+        candidate: ReplyCandidate,
+        expectSplitTwo: Boolean,
+        scenarioPackId: String?
+    ): List<String> {
         val fromField = candidate.segments
-            .map { cleanReplyText(it) }
+            .map { cleanReplyText(it, scenarioPackId) }
             .filter { it.length >= 2 }
             .take(2)
         if (fromField.size == 2) return fromField
@@ -73,26 +89,26 @@ object CandidateSanitizer {
         // Check explicit `||` or newline separator in text
         val rawText = candidate.text.trim()
         if (rawText.contains("||")) {
-            val parts = rawText.split("||").map { cleanReplyText(it) }.filter { it.length >= 2 }.take(2)
+            val parts = rawText.split("||").map { cleanReplyText(it, scenarioPackId) }.filter { it.length >= 2 }.take(2)
             if (parts.size == 2) return parts
         }
         if (rawText.contains("\n")) {
-            val parts = rawText.lines().map { cleanReplyText(it) }.filter { it.length >= 2 }.take(2)
+            val parts = rawText.lines().map { cleanReplyText(it, scenarioPackId) }.filter { it.length >= 2 }.take(2)
             if (parts.size == 2) return parts
         }
 
         // If caller specifically requested split-into-two, gracefully split on sentence boundary
         if (expectSplitTwo) {
-            val clean = cleanReplyText(rawText)
+            val clean = cleanReplyText(rawText, scenarioPackId = null)
             val splitMatch = Regex("(?<=[。！？?!])\\s*").split(clean)
-                .map { it.trim() }
+                .map { cleanReplyText(it, scenarioPackId) }
                 .filter { it.length >= 2 }
             if (splitMatch.size >= 2) {
                 val first = splitMatch.first()
                 val second = splitMatch.drop(1).joinToString("")
                 if (second.length >= 2) return listOf(first, second)
             }
-            val commaSplit = clean.split("，", ",").map { it.trim() }.filter { it.length >= 2 }
+            val commaSplit = clean.split("，", ",").map { cleanReplyText(it, scenarioPackId) }.filter { it.length >= 2 }
             if (commaSplit.size >= 2) {
                 val mid = commaSplit.size / 2
                 return listOf(
@@ -104,7 +120,7 @@ object CandidateSanitizer {
         return emptyList()
     }
 
-    fun cleanReplyText(raw: String): String {
+    fun cleanReplyText(raw: String, scenarioPackId: String? = null): String {
         var text = raw.trim()
         text = text.replace("\r\n", "\n").replace("\n", " ").replace(Regex("\\s+"), " ")
         text = markdownEmphasisRegex.replace(text, "")
@@ -115,6 +131,13 @@ object CandidateSanitizer {
         text = repeatedQuestionRegex.replace(text, "？")
         if (text.endsWith("！") && text.count { it == '！' || it == '!' } >= 2) {
             text = text.dropLast(1)
+        }
+        // Programmatic de-AI safety net for informal Chinese chat (friends / dating):
+        // Strip formal trailing Chinese full-stop '。' on short Chinese replies (keep ?/？/~/etc.)
+        if (isInformalScenario(scenarioPackId) && cjkCharRegex.containsMatchIn(text)) {
+            if (text.endsWith("。") && !text.endsWith("。。")) {
+                text = text.dropLast(1).trimEnd()
+            }
         }
         return text.trim()
     }

@@ -139,7 +139,11 @@ class JudgeDraftPipeline(
             jsonMode = true
         )
 
-        val candidates = CandidateSanitizer.parseAndClean(rawDraft, maxCount = 3)
+        val candidates = CandidateSanitizer.parseAndClean(
+            rawContent = rawDraft,
+            maxCount = 3,
+            scenarioPackId = scenarioPack.id
+        )
             .ifEmpty {
                 throw IllegalStateException("未生成有效候选回复，请点击「换一批」重试。")
             }
@@ -223,7 +227,8 @@ class JudgeDraftPipeline(
         val candidates = CandidateSanitizer.parseAndClean(
             rawContent = rawDraft,
             maxCount = 3,
-            expectSplitTwo = splitIntoTwo
+            expectSplitTwo = splitIntoTwo,
+            scenarioPackId = scenarioPack.id
         ).ifEmpty {
             throw IllegalStateException("微调未生成有效候选，请重试。")
         }
@@ -315,7 +320,11 @@ class JudgeDraftPipeline(
             jsonMode = true
         )
 
-        val candidates = CandidateSanitizer.parseAndClean(rawDraft, maxCount = 3)
+        val candidates = CandidateSanitizer.parseAndClean(
+            rawContent = rawDraft,
+            maxCount = 3,
+            scenarioPackId = scenarioPack.id
+        )
             .ifEmpty { throw IllegalStateException("语音润色未生成有效候选，请重试。") }
 
         return PipelineResponse(

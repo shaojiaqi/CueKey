@@ -14,6 +14,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.SeekBar
@@ -956,7 +957,52 @@ class MainActivity : AppCompatActivity() {
             saveUpdateMirrorPrefixQuietly()
             Toast.makeText(this, getString(R.string.update_mirror_saved), Toast.LENGTH_SHORT).show()
         }
+        binding.btnWeChatContactQr.setOnClickListener {
+            showQrPreviewDialog(
+                title = getString(R.string.support_dialog_contact_title),
+                drawableResId = R.drawable.img_wechat_contact_qr
+            )
+        }
+        binding.btnWeChatSponsorQr.setOnClickListener {
+            showQrPreviewDialog(
+                title = getString(R.string.support_dialog_sponsor_title),
+                drawableResId = R.drawable.img_wechat_sponsor_qr
+            )
+        }
         loadAppearanceControls()
+    }
+
+    private fun showQrPreviewDialog(title: String, drawableResId: Int) {
+        val dp = resources.displayMetrics.density
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+            setPadding((20 * dp).toInt(), (16 * dp).toInt(), (20 * dp).toInt(), (8 * dp).toInt())
+        }
+        val qrImage = ImageView(this).apply {
+            setImageResource(drawableResId)
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                (260 * dp).toInt(),
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val hintText = TextView(this).apply {
+            text = getString(R.string.support_dialog_scan_hint)
+            textSize = 12.5f
+            gravity = android.view.Gravity.CENTER
+            setTextColor(ThemeAndLocaleHelper.resolveColor(this@MainActivity, com.google.android.material.R.attr.colorOnSurfaceVariant))
+            setPadding(0, (12 * dp).toInt(), 0, 0)
+        }
+        container.addView(qrImage)
+        container.addView(hintText)
+
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(container)
+            .setPositiveButton(getString(R.string.support_btn_close), null)
+            .show()
     }
 
     private fun saveUpdateMirrorPrefixQuietly() {

@@ -4,14 +4,14 @@
 
 **先睇局勢，再畀有分寸嘅建議 —— 可插拔場景包、端側離線 OCR、跨語言語音潤色、BYOK 私隱可控嘅 Android AI 輸入法**
 
-[![Release](https://img.shields.io/github/v/release/shaojiaqi/CueKey?style=flat-square&color=4f6f44)](https://github.com/shaojiaqi/CueKey/releases/tag/v2.1.0)
+[![Release](https://img.shields.io/github/v/release/shaojiaqi/CueKey?style=flat-square&color=4f6f44)](https://github.com/shaojiaqi/CueKey/releases/tag/v2.1.1)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B%20(11%2B%20支援一鍵截圖)-3ddc84?style=flat-square&logo=android&logoColor=white)](#快速上手)
-[![Tests](https://img.shields.io/badge/單元測試-81%20全數通過-brightgreen?style=flat-square)](#原始碼建置指南)
+[![Tests](https://img.shields.io/badge/單元測試-84%20全數通過-brightgreen?style=flat-square)](#原始碼建置指南)
 
 [English](README.md) | [简体中文](README.zh-CN.md) | **繁體中文**
 
-[下載安裝包 (v2.1.0)](https://github.com/shaojiaqi/CueKey/releases/tag/v2.1.0) · [核心能力](#核心能力) · [實機截圖展示](#實機截圖展示) · [快速上手](#快速上手) · [私隱與安全承諾](#私隱與安全承諾)
+[下載安裝包 (v2.1.1)](https://github.com/shaojiaqi/CueKey/releases/tag/v2.1.1) · [核心能力](#核心能力) · [實機截圖展示](#實機截圖展示) · [快速上手](#快速上手) · [私隱與安全承諾](#私隱與安全承諾)
 
 </div>
 
@@ -114,7 +114,7 @@
 
 ## 快速上手
 
-1. **下載安裝**：前往 [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/tag/v2.1.0) 下載 `CueKey-v2.1.0.apk` 並安裝（支援 Android 8.0+，建議 Android 11+ 以使用可選一鍵記憶體截圖）。日後新版本可直接喺 **「外觀與系統 → 檢查更新」** 一鍵升級。
+1. **下載安裝**：前往 [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/tag/v2.1.1) 下載 `CueKey-v2.1.1.apk` 並安裝（支援 Android 8.0+，建議 Android 11+ 以使用可選一鍵記憶體截圖）。日後新版本可直接喺 **「外觀與系統 → 檢查更新」** 一鍵升級。
 2. **設定自帶 API Key（BYOK）**：
    - 開啟 **CueKey 分寸鍵盤** → **「模型與語音」** 頁 → 一鍵套用 **SiliconFlow 預設**（或填寫任意 OpenAI 相容 Base URL，如 `https://api.siliconflow.cn/v1`）。
    - 推薦 SiliconFlow 模型組合：
@@ -180,3 +180,14 @@ CueKey 嘅 Android 客戶端、`InputMethodService` 核心架構、先研判後�
 - 本專案採用 [MIT License](LICENSE) 開源授權 — Copyright © 2026 Jiaqi Shao。
 - 詳見 [NOTICE](NOTICE)：鍵盤互動設計受 [jev-chat/jev-chat-jarvis](https://github.com/jev-chat/jev-chat-jarvis) 與 [jev-chat/jev-chat-jarvis-simple](https://github.com/jev-chat/jev-chat-jarvis-simple)（MIT License）「零第三方侵入、`InputMethodService` + 剪貼板 + `commitText`」理念啟發；端側離線中文 OCR 由 Google ML Kit 驅動。
 - **免責聲明**：AI 產出之局勢研判、回覆建議及垂直場景包內容（含營養師、律師合規包）僅供輔助參考，並不構成專業醫療、法律或財務意見；任何訊息發送前均請由使用者自行審閱並承擔相應責任。
+
+---
+
+## 聯絡回饋與讚賞支援
+
+如果你有功能建議、Bug 回報，或者想支持 CueKey 持續開源更新，歡迎微信掃碼聯絡作者或請飲杯咖啡：
+
+| 微信聯絡作者（歡迎回饋建議） | 微信讚賞碼（感謝支持開源） |
+| :---: | :---: |
+| <img src="docs/assets/wechat_contact_qr.jpg" alt="微信個人二維碼" width="220" /> | <img src="docs/assets/wechat_sponsor_qr.jpg" alt="微信讚賞碼" width="220" /> |
+| 微信掃碼加作者交流回饋 | 微信掃碼請作者飲杯咖啡 |

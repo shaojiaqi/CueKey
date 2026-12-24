@@ -70,6 +70,16 @@
     <string name="update_btn_cancel_download">取消下载</string>
     <string name="update_install_perm_needed">请先允许「安装未知应用」权限，返回后将自动继续安装</string>
 
+    <!-- Feedback & Support QR -->
+    <string name="support_section_title">联系反馈与赞赏支持</string>
+    <string name="support_section_desc">有使用建议、Bug 反馈或想支持 CueKey 持续开源迭代，欢迎扫码联系作者或请喝杯咖啡。</string>
+    <string name="support_btn_wechat_contact">微信联系反馈</string>
+    <string name="support_btn_wechat_sponsor">赞赏支持作者</string>
+    <string name="support_dialog_contact_title">微信联系作者 · Jiaqi</string>
+    <string name="support_dialog_sponsor_title">赞赏支持开源 · Jiaqi</string>
+    <string name="support_dialog_scan_hint">可先系统截屏保存，再打开微信「扫一扫」选择相册图片识别。</string>
+    <string name="support_btn_close">关闭</string>
+
     <string name="ime_mode_reply">回消息</string>
     <string name="ime_mode_ask">问AI</string>
     <string name="ime_btn_clear">清屏</string>
