@@ -11,7 +11,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
-import kotlin.math.abs
 
 data class OfflineOcrOutput(
     val lines: List<OcrTextLine>,
@@ -69,53 +68,51 @@ object OfflineScreenshotOcrEngine {
     }
 
     /**
-     * Samples a few pixels just outside the text glyph bounding box (inside the chat bubble padding)
-     * to distinguish green/blue self-bubbles from white/gray other-bubbles.
+     * Samples adaptive padding points around the text glyph bounding box (inside the chat bubble
+     * padding) to distinguish green/blue self-bubbles from white/dark-gray other-bubbles.
      */
     private fun sampleBubbleToneHint(bitmap: Bitmap, box: Rect): PixelToneHint {
         val w = bitmap.width
         val h = bitmap.height
         if (w < 10 || h < 10) return PixelToneHint.UNKNOWN
 
+        val lineH = (box.bottom - box.top).coerceAtLeast(12)
+        val padX = (lineH * 0.28f).toInt().coerceIn(6, 16)
+        val padY = (lineH * 0.22f).toInt().coerceIn(4, 12)
+
         val midY = ((box.top + box.bottom) / 2).coerceIn(0, h - 1)
-        val topPadY = (box.top - 6).coerceIn(0, h - 1)
-        val bottomPadY = (box.bottom + 6).coerceIn(0, h - 1)
-        val leftPadX = (box.left - 8).coerceIn(0, w - 1)
-        val rightPadX = (box.right + 8).coerceIn(0, w - 1)
+        val topPadY = (box.top - padY).coerceIn(0, h - 1)
+        val bottomPadY = (box.bottom + padY).coerceIn(0, h - 1)
+        val leftPadX = (box.left - padX).coerceIn(0, w - 1)
+        val rightPadX = (box.right + padX).coerceIn(0, w - 1)
         val midX = ((box.left + box.right) / 2).coerceIn(0, w - 1)
 
-        val points = listOf(
+        val points = mutableListOf(
             leftPadX to midY,
             rightPadX to midY,
             midX to topPadY,
-            midX to bottomPadY
+            midX to bottomPadY,
+            leftPadX to topPadY,
+            leftPadX to bottomPadY,
+            rightPadX to topPadY,
+            rightPadX to bottomPadY
         )
 
-        var selfVotes = 0
-        var otherVotes = 0
+        // For short trailing lines inside a wide right-aligned bubble, sample slightly further right
+        // where bubble interior padding is guaranteed free of glyphs.
+        val rightInteriorX = (box.right + padX * 2).coerceIn(0, w - 1)
+        if (rightInteriorX > rightPadX && rightInteriorX < (w * 0.85f).toInt()) {
+            points.add(rightInteriorX to midY)
+        }
 
-        for ((x, y) in points) {
+        val votes = points.map { (x, y) ->
             val pixel = bitmap.getPixel(x, y)
-            val r = Color.red(pixel)
-            val g = Color.green(pixel)
-            val b = Color.blue(pixel)
-
-            val isGreenSelf = g > r + 16 && g > b + 12 && g >= 110
-            val isBlueSelf = b > r + 14 && b >= 165 && (b - r) >= 14
-            val maxDiff = maxOf(abs(r - g), abs(g - b), abs(r - b))
-            val luma = (0.299f * r + 0.587f * g + 0.114f * b).toInt()
-            val isNeutralBubble = maxDiff <= 10 && (luma >= 220 || luma in 30..75)
-
-            when {
-                isGreenSelf || isBlueSelf -> selfVotes++
-                isNeutralBubble -> otherVotes++
-            }
+            BubbleToneClassifier.classifyRgb(
+                r = Color.red(pixel),
+                g = Color.green(pixel),
+                b = Color.blue(pixel)
+            )
         }
-
-        return when {
-            selfVotes >= 2 && selfVotes > otherVotes -> PixelToneHint.SELF_TINT
-            otherVotes >= 2 && otherVotes > selfVotes -> PixelToneHint.OTHER_TINT
-            else -> PixelToneHint.UNKNOWN
-        }
+        return BubbleToneClassifier.aggregateVotes(votes)
     }
 }

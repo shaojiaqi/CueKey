@@ -93,7 +93,7 @@ object ChatScreenshotLayoutParser {
 
     private val ownKeyboardToolbarTokens = setOf(
         "回消息", "问 AI", "问AI", "读截图", "帮我写", "破冰", "清屏", "收起",
-        "切键盘", "语音改", "自然接话", "轻松幽默", "情绪承接", "温和推进", "留白拉扯", "礼貌收尾"
+        "切键盘", "语音改", "@符", "自然接话", "轻松幽默", "情绪承接", "温和推进", "留白拉扯", "礼貌收尾"
     )
 
     private val headerIgnoreTokens = setOf(
@@ -113,6 +113,9 @@ object ChatScreenshotLayoutParser {
     private val leadingArrowRegex = Regex("^[<←‹«\\s]+")
     private val trailingMenuRegex = Regex("[…·•⋮\\s]+$")
     private val mockHeaderRegex = Regex("^(?:模拟对话|聊天记录|对话)\\s*[·.•:：\\-\\s]+\\s*(.+)$")
+    private val quoteBarPrefixRegex = Regex("^([^:：\\n]{1,22})([:：])\\s*(\\S.*)$")
+    private val nonQuoteSchemeRegex = Regex("^(?:https?|ftp|mailto|tel|file|ssh|\\d{1,2})$", RegexOption.IGNORE_CASE)
+    private val voiceDurationRegex = Regex("^\\d{1,3}\\s*[\"”'’″]+$")
 
     fun parse(rawLines: List<OcrTextLine>): ParsedChatScreenshot {
         val cleaned = rawLines
@@ -164,12 +167,16 @@ object ChatScreenshotLayoutParser {
         }
 
         // 4. Classify each speaker line as OTHER / SELF (with explicit prefix & pixel-tone support)
-        val classified = chatLines.map { line ->
+        val initialClassified = chatLines.map { line ->
             classifyLine(line, detectedContactName)
         }
 
-        // 5. Merge multi-line bubbles (respecting timestamp separators) and detect optional group chat sender names
+        // 5. Reconcile wrapped trailing short lines inside multi-line right-aligned SELF bubbles
+        //    (e.g., a short URL tail or short final line left-aligned inside a green bubble with centerX < 0.5)
         val timestampYs = timestampLines.map { it.topRatio }
+        val classified = reconcileSameBubbleContinuations(initialClassified, timestampYs)
+
+        // 6. Merge multi-line bubbles, attach WeChat/IM quote bars, and detect optional group sender names
         val messages = mergeBubblesAndGroupSenders(classified, timestampYs)
 
         // 6. Format structured transcript interleaving [时间: ...] anchors in exact chronological vertical order
@@ -374,24 +381,35 @@ object ChatScreenshotLayoutParser {
 
     private fun classifyLine(line: OcrTextLine, contactName: String?): ClassifiedLine {
         val raw = line.text
-        // Explicit speaker prefixes (e.g., sandbox or forwarded transcripts)
-        if (raw.startsWith("我：") || raw.startsWith("我:")) {
-            return ClassifiedLine(line, MessageSpeaker.SELF, raw.substring(2).trim())
-        }
-        if (!contactName.isNullOrBlank() &&
-            (raw.startsWith("${contactName}：") || raw.startsWith("${contactName}:"))
-        ) {
-            return ClassifiedLine(line, MessageSpeaker.OTHER, raw.substring(contactName.length + 1).trim())
-        }
-
         val leftMargin = line.leftRatio
         val rightMargin = (1f - line.rightRatio).coerceAtLeast(0f)
         val center = line.centerXRatio
         val isShort = line.widthRatio < 0.25f
 
+        val isStrongRightGeometry = center >= 0.56f && leftMargin > rightMargin + 0.05f
+        val isRightAlignedQuotePosition = line.rightRatio >= 0.72f && leftMargin > rightMargin + 0.04f
+
+        // Explicit speaker prefixes (for sandbox or plain forwarded transcripts only;
+        // never override right-aligned SELF bubbles or right-aligned quote bars that quote the contact)
+        if (!isRightAlignedQuotePosition && line.pixelToneHint != PixelToneHint.SELF_TINT) {
+            if (raw.startsWith("我：") || raw.startsWith("我:")) {
+                return ClassifiedLine(line, MessageSpeaker.SELF, raw.substring(2).trim())
+            }
+            if (!contactName.isNullOrBlank() &&
+                (raw.startsWith("${contactName}：") || raw.startsWith("${contactName}:"))
+            ) {
+                return ClassifiedLine(line, MessageSpeaker.OTHER, raw.substring(contactName.length + 1).trim())
+            }
+        }
+
+        val isStrictLeftAvatarEdge = line.leftRatio < 0.20f && center <= 0.44f && rightMargin > leftMargin + 0.05f
+
         val speaker = when {
-            // Very clear right-side bubble
-            center >= 0.56f && leftMargin > rightMargin + 0.05f -> MessageSpeaker.SELF
+            // Very clear right-side bubble (also keeps right-aligned gray quote bars on the SELF side)
+            isStrongRightGeometry -> MessageSpeaker.SELF
+            // Colored self-bubble tint (e.g., WeChat dark/light green or Feishu blue) wins over centerX <= 0.44
+            // for short left-aligned trailing lines inside a multi-line right-side bubble.
+            line.pixelToneHint == PixelToneHint.SELF_TINT && !isStrictLeftAvatarEdge -> MessageSpeaker.SELF
             // Very clear left-side bubble
             center <= 0.44f && rightMargin > leftMargin + 0.05f -> MessageSpeaker.OTHER
             // Ambiguous / short single-character or wide bubble: pixel tint breaks ties accurately!
@@ -405,6 +423,61 @@ object ChatScreenshotLayoutParser {
         }
 
         return ClassifiedLine(line, speaker, raw)
+    }
+
+    /**
+     * Propagates [MessageSpeaker.SELF] to wrapped short trailing lines inside a multi-line right-aligned
+     * bubble even when [PixelToneHint] is [PixelToneHint.UNKNOWN] (e.g., short URL tail left-aligned
+     * inside a wide right bubble so its centerX falls below 0.5).
+     */
+    private fun reconcileSameBubbleContinuations(
+        lines: List<ClassifiedLine>,
+        timestampYs: List<Float>
+    ): List<ClassifiedLine> {
+        if (lines.size < 2) return lines
+        val adjusted = lines.toMutableList()
+
+        var bubbleSpeaker = adjusted[0].speaker
+        var bubbleLeft = adjusted[0].line.leftRatio
+        var bubbleRight = adjusted[0].line.rightRatio
+        var prevLine = adjusted[0].line
+
+        for (i in 1 until adjusted.size) {
+            val curr = adjusted[i]
+            val hasInterveningTimestamp = timestampYs.any { ty ->
+                ty > prevLine.bottomRatio && ty < curr.line.topRatio
+            }
+            val verticalGap = curr.line.topRatio - prevLine.bottomRatio
+            val maxIntraBubbleGap = max(0.022f, prevLine.heightRatio * 1.25f)
+
+            val isWrappedSelfTail = bubbleSpeaker == MessageSpeaker.SELF &&
+                curr.speaker == MessageSpeaker.OTHER &&
+                !hasInterveningTimestamp &&
+                verticalGap in -0.008f..maxIntraBubbleGap &&
+                curr.line.leftRatio >= 0.21f &&
+                abs(curr.line.leftRatio - bubbleLeft) <= 0.045f &&
+                curr.line.rightRatio <= bubbleRight + 0.04f &&
+                curr.line.pixelToneHint != PixelToneHint.OTHER_TINT
+
+            if (isWrappedSelfTail) {
+                adjusted[i] = curr.copy(speaker = MessageSpeaker.SELF)
+                bubbleRight = max(bubbleRight, curr.line.rightRatio)
+                prevLine = curr.line
+            } else if (curr.speaker == bubbleSpeaker &&
+                !hasInterveningTimestamp &&
+                verticalGap in -0.01f..maxIntraBubbleGap &&
+                abs(curr.line.leftRatio - bubbleLeft) <= 0.085f
+            ) {
+                bubbleRight = max(bubbleRight, curr.line.rightRatio)
+                prevLine = curr.line
+            } else {
+                bubbleSpeaker = curr.speaker
+                bubbleLeft = curr.line.leftRatio
+                bubbleRight = curr.line.rightRatio
+                prevLine = curr.line
+            }
+        }
+        return adjusted
     }
 
     private fun mergeBubblesAndGroupSenders(
@@ -435,15 +508,24 @@ object ChatScreenshotLayoutParser {
             // Merge consecutive lines belonging to the same bubble
             val sb = StringBuilder(current.text)
             var lastLine = current.line
+            var bubbleLeft = current.line.leftRatio
+            var bubbleRight = current.line.rightRatio
+            var bubbleHasSelfTint = current.line.pixelToneHint == PixelToneHint.SELF_TINT
             var j = i + 1
             while (j < lines.size) {
                 val cand = lines[j]
                 if (cand.speaker != current.speaker) break
+                // Never merge a standalone voice-duration bubble (e.g. `3"`) with an adjacent text bubble
+                if (isVoiceDurationToken(current.text) || isVoiceDurationToken(cand.text)) break
                 // Never merge across an intervening timestamp separator
                 val hasInterveningTimestamp = timestampYs.any { ty ->
                     ty > lastLine.bottomRatio && ty < cand.line.topRatio
                 }
                 if (hasInterveningTimestamp) break
+                // Stop before an attached quote bar so it is formatted explicitly as （引用：...） below
+                if (isAttachedQuoteBar(current.speaker, bubbleLeft, bubbleRight, bubbleHasSelfTint, lastLine, cand, timestampYs)) {
+                    break
+                }
                 val verticalGap = cand.line.topRatio - lastLine.bottomRatio
                 val maxGap = max(0.022f, lastLine.heightRatio * 1.25f)
                 if (verticalGap < -0.01f || verticalGap > maxGap) break
@@ -458,7 +540,39 @@ object ChatScreenshotLayoutParser {
 
                 sb.append(cand.text)
                 lastLine = cand.line
+                bubbleLeft = minOf(bubbleLeft, cand.line.leftRatio)
+                bubbleRight = max(bubbleRight, cand.line.rightRatio)
+                if (cand.line.pixelToneHint == PixelToneHint.SELF_TINT) bubbleHasSelfTint = true
                 j++
+            }
+
+            // Fold an attached WeChat/IM reply quote bar (e.g. right-aligned gray "Name: quoted text"
+            // directly under a SELF green bubble) into this message instead of splitting it into a separate speaker turn.
+            if (j < lines.size &&
+                isAttachedQuoteBar(current.speaker, bubbleLeft, bubbleRight, bubbleHasSelfTint, lastLine, lines[j], timestampYs)
+            ) {
+                val quoteFirst = lines[j]
+                val quoteSb = StringBuilder(quoteFirst.text)
+                var quoteLast = quoteFirst.line
+                j++
+                // Merge wrapped 2nd line inside the same quote bar if present
+                while (j < lines.size) {
+                    val qCont = lines[j]
+                    val hasTs = timestampYs.any { ty -> ty > quoteLast.bottomRatio && ty < qCont.line.topRatio }
+                    val qGap = qCont.line.topRatio - quoteLast.bottomRatio
+                    val maxQGap = max(0.020f, quoteLast.heightRatio * 1.20f)
+                    val sameQuoteBox = !hasTs &&
+                        qGap in -0.008f..maxQGap &&
+                        abs(qCont.line.leftRatio - quoteFirst.line.leftRatio) <= 0.045f &&
+                        qCont.line.rightRatio <= max(quoteFirst.line.rightRatio, bubbleRight) + 0.04f &&
+                        (current.speaker != MessageSpeaker.SELF || qCont.line.pixelToneHint != PixelToneHint.SELF_TINT)
+                    if (!sameQuoteBox) break
+                    quoteSb.append(qCont.text)
+                    quoteLast = qCont.line
+                    j++
+                }
+                sb.append("（引用：").append(quoteSb.toString().trim()).append("）")
+                lastLine = quoteLast
             }
 
             result.add(
@@ -476,11 +590,76 @@ object ChatScreenshotLayoutParser {
         return result
     }
 
+    private fun isAttachedQuoteBar(
+        parentSpeaker: MessageSpeaker,
+        parentBubbleLeft: Float,
+        parentBubbleRight: Float,
+        parentHasSelfTint: Boolean,
+        parentLastLine: OcrTextLine,
+        cand: ClassifiedLine,
+        timestampYs: List<Float>
+    ): Boolean {
+        val hasInterveningTimestamp = timestampYs.any { ty ->
+            ty > parentLastLine.bottomRatio && ty < cand.line.topRatio
+        }
+        if (hasInterveningTimestamp) return false
+
+        val verticalGap = cand.line.topRatio - parentLastLine.bottomRatio
+        val maxQuoteGap = max(0.042f, parentLastLine.heightRatio * 2.4f)
+        if (verticalGap < 0f || verticalGap > maxQuoteGap) return false
+
+        if (!looksLikeQuoteBarText(cand.line.text)) return false
+
+        return when (parentSpeaker) {
+            MessageSpeaker.SELF -> {
+                // WeChat/IM quote bars under a SELF bubble are neutral gray (never green/blue SELF_TINT),
+                // positioned on the right side aligned with the parent bubble's right edge.
+                if (cand.line.pixelToneHint == PixelToneHint.SELF_TINT) return false
+                if (cand.line.leftRatio < 0.22f) return false
+                val rightAligned = cand.line.rightRatio >= 0.72f ||
+                    abs(cand.line.rightRatio - parentBubbleRight) <= 0.08f ||
+                    cand.line.centerXRatio >= 0.54f
+                val tintTransitionOrCompact = (parentHasSelfTint && cand.line.pixelToneHint != PixelToneHint.SELF_TINT) ||
+                    cand.line.heightRatio <= parentLastLine.heightRatio * 1.05f
+                rightAligned && tintTransitionOrCompact
+            }
+            MessageSpeaker.OTHER -> {
+                // Left-aligned quote bar under an OTHER bubble uses smaller font directly beneath the bubble
+                val leftAligned = abs(cand.line.leftRatio - parentBubbleLeft) <= 0.06f &&
+                    cand.line.centerXRatio <= 0.62f
+                val compactQuoteFont = cand.line.heightRatio <= parentLastLine.heightRatio * 0.96f
+                leftAligned && compactQuoteFont
+            }
+        }
+    }
+
+    internal fun looksLikeQuoteBarText(raw: String): Boolean {
+        val trimmed = raw.trim()
+        val match = quoteBarPrefixRegex.matchEntire(trimmed) ?: return false
+        val author = match.groupValues[1].trim()
+        val separator = match.groupValues[2]
+        val body = match.groupValues[3]
+        if (author.isEmpty()) return false
+        if (nonQuoteSchemeRegex.matches(author)) return false
+        // Exclude raw URLs such as "https://example.com/..."
+        if (separator == ":" && body.startsWith("//")) return false
+        return true
+    }
+
+    private fun isVoiceDurationToken(raw: String): Boolean {
+        return voiceDurationRegex.matches(raw.trim())
+    }
+
     private fun looksLikeGroupSenderName(current: ClassifiedLine, next: ClassifiedLine): Boolean {
         val text = current.text.trim()
         if (text.length !in 1..12) return false
         if (text in commonShortReplies) return false
+        if (isVoiceDurationToken(text)) return false
         if (text.any { it in "。！？?!，,；;：" }) return false
+        // A group sender nickname sits on the chat background (UNKNOWN), never inside an OTHER_TINT bubble
+        if (current.line.pixelToneHint == PixelToneHint.OTHER_TINT &&
+            next.line.pixelToneHint == PixelToneHint.OTHER_TINT
+        ) return false
         if (current.line.widthRatio > 0.30f) return false
 
         val verticalGap = next.line.topRatio - current.line.bottomRatio

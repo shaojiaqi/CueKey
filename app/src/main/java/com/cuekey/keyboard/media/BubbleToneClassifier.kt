@@ -1,0 +1,54 @@
+package com.cuekey.keyboard.media
+
+import kotlin.math.abs
+
+/**
+ * Pure Kotlin RGB/HSV bubble background classifier used by [OfflineScreenshotOcrEngine]
+ * to distinguish self-sent colored bubbles (WeChat light/dark green, Feishu/iMessage blue,
+ * WhatsApp dark green) from neutral white/dark-gray incoming bubbles while ignoring dark chat canvas.
+ */
+object BubbleToneClassifier {
+
+    fun classifyRgb(r: Int, g: Int, b: Int): PixelToneHint {
+        val maxC = maxOf(r, g, b)
+        val minC = minOf(r, g, b)
+        val chroma = maxC - minC
+        val saturation = if (maxC == 0) 0f else chroma.toFloat() / maxC.toFloat()
+
+        // WeChat light green (#95EC69), WeChat dark green (#49BF88 / #3EB575 / #2AAE67 / #286446),
+        // WhatsApp dark green (#005C4B)
+        val isGreenSelf = g == maxC && g >= 78 && (g - r) >= 16 && (g - b) >= 10 && saturation >= 0.22f
+
+        // Feishu / iMessage / QQ / Telegram light or dark blue self bubbles
+        val isBlueSelf = b == maxC && b >= 120 && (b - r) >= 18 && saturation >= 0.16f
+
+        if (isGreenSelf || isBlueSelf) {
+            return PixelToneHint.SELF_TINT
+        }
+
+        // Neutral light white (#F5F5F5-#FFFFFF) or dark-mode gray bubble (#242424-#585858),
+        // deliberately excluding pure dark chat canvas (#101010-#1B1B1B, luma < 32).
+        val maxDiff = maxOf(abs(r - g), abs(g - b), abs(r - b))
+        val luma = (0.299f * r + 0.587f * g + 0.114f * b).toInt()
+        val isNeutralBubble = maxDiff <= 12 && (luma >= 218 || luma in 32..88)
+
+        return if (isNeutralBubble) PixelToneHint.OTHER_TINT else PixelToneHint.UNKNOWN
+    }
+
+    fun aggregateVotes(samples: List<PixelToneHint>): PixelToneHint {
+        var selfVotes = 0
+        var otherVotes = 0
+        for (hint in samples) {
+            when (hint) {
+                PixelToneHint.SELF_TINT -> selfVotes++
+                PixelToneHint.OTHER_TINT -> otherVotes++
+                PixelToneHint.UNKNOWN -> Unit
+            }
+        }
+        return when {
+            selfVotes >= 2 && selfVotes > otherVotes -> PixelToneHint.SELF_TINT
+            otherVotes >= 2 && otherVotes > selfVotes -> PixelToneHint.OTHER_TINT
+            else -> PixelToneHint.UNKNOWN
+        }
+    }
+}

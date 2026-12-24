@@ -161,6 +161,11 @@
     <string name="ime_voice_too_short">Hold a bit longer to speak (at least 0.4s)</string>
     <string name="ime_voice_empty_result">No speech recognized, please try again</string>
     <string name="ime_voice_transcribing">Transcribing…</string>
+    <string name="ime_btn_symbols">\@#</string>
+    <string name="ime_symbol_space">Space</string>
+    <string name="ime_symbol_newline">Enter</string>
+    <string name="ime_symbol_inserted">Inserted "%1$s"</string>
+    <string name="ime_symbol_no_focus">Input field not focused</string>
     <string name="ime_btn_undo">Undo</string>
     <string name="ime_btn_clear_input">Clear</string>
     <string name="ime_btn_switch_kb">Switch</string>

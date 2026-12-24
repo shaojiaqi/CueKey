@@ -153,6 +153,11 @@
     <string name="ime_voice_too_short">按住时间太短，请按住说话（至少 0.4 秒）</string>
     <string name="ime_voice_empty_result">未识别到清晰文字，请靠近麦克风重试</string>
     <string name="ime_voice_transcribing">正在转写语音…</string>
+    <string name="ime_btn_symbols">\@符</string>
+    <string name="ime_symbol_space">空格</string>
+    <string name="ime_symbol_newline">换行</string>
+    <string name="ime_symbol_inserted">已输入「%1$s」</string>
+    <string name="ime_symbol_no_focus">当前输入框未聚焦</string>
     <string name="ime_btn_undo">撤销</string>
     <string name="ime_btn_clear_input">清空</string>
     <string name="ime_btn_switch_kb">切键盘</string>

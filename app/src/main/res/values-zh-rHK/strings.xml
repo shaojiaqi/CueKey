@@ -161,6 +161,11 @@
     <string name="ime_voice_too_short">撳住時間太短，請撳住講嘢（至少 0.4 秒）</string>
     <string name="ime_voice_empty_result">未識別到清晰文字，請貼近咪高峰重試</string>
     <string name="ime_voice_transcribing">正在轉寫語音…</string>
+    <string name="ime_btn_symbols">\@符</string>
+    <string name="ime_symbol_space">空格</string>
+    <string name="ime_symbol_newline">換行</string>
+    <string name="ime_symbol_inserted">已輸入「%1$s」</string>
+    <string name="ime_symbol_no_focus">目前輸入框未聚焦</string>
     <string name="ime_btn_undo">撤銷</string>
     <string name="ime_btn_clear_input">清空</string>
     <string name="ime_btn_switch_kb">切鍵盤</string>

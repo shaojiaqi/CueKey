@@ -134,6 +134,7 @@ class AiReplyInputMethodService : InputMethodService() {
     private var currentMode = KeyboardMode.REPLY
     private var replyPanelState = ReplyPanelState.IDLE
     private var coEditExpanded = false
+    private var symbolsBarExpanded = false
 
     // Shared header & mode views
     private var rootView: View? = null
@@ -226,11 +227,14 @@ class AiReplyInputMethodService : InputMethodService() {
     private lateinit var tvAskPlaceholder: TextView
     private lateinit var askAiMessagesContainer: LinearLayout
 
-    // Bottom voice & micro-edit bar
+    // Bottom voice, quick symbol strip & micro-edit bar
     private lateinit var voiceThumbBar: LinearLayout
     private lateinit var btnVoiceModeDirect: TextView
     private lateinit var btnVoiceModePolish: TextView
     private lateinit var btnHoldToTalk: TextView
+    private lateinit var quickSymbolBar: HorizontalScrollView
+    private lateinit var quickSymbolContainer: LinearLayout
+    private lateinit var btnToggleSymbols: TextView
     private lateinit var btnUndoCommit: TextView
     private lateinit var btnBackspace: TextView
     private lateinit var btnClearInput: TextView
@@ -277,6 +281,8 @@ class AiReplyInputMethodService : InputMethodService() {
         applyKeyboardMode(currentMode)
         applyReplyPanelState(replyPanelState)
         applyVoiceInputMode(voiceInputMode)
+        renderQuickSymbolBar()
+        setSymbolsBarExpanded(symbolsBarExpanded)
         refreshHeaderAndChips()
         renderAskAiHistory()
         if (lastJudge != null && replyPanelState == ReplyPanelState.RESULT) {
@@ -527,6 +533,9 @@ class AiReplyInputMethodService : InputMethodService() {
         btnVoiceModeDirect = view.findViewById(R.id.btnVoiceModeDirect)
         btnVoiceModePolish = view.findViewById(R.id.btnVoiceModePolish)
         btnHoldToTalk = view.findViewById(R.id.btnHoldToTalk)
+        quickSymbolBar = view.findViewById(R.id.quickSymbolBar)
+        quickSymbolContainer = view.findViewById(R.id.quickSymbolContainer)
+        btnToggleSymbols = view.findViewById(R.id.btnToggleSymbols)
         btnUndoCommit = view.findViewById(R.id.btnUndoCommit)
         btnBackspace = view.findViewById(R.id.btnBackspace)
         btnClearInput = view.findViewById(R.id.btnClearInput)
@@ -645,6 +654,12 @@ class AiReplyInputMethodService : InputMethodService() {
         btnHeroVoiceModePolish.setOnClickListener { applyVoiceInputMode(VoiceInputMode.POLISH) }
         setupHoldToTalkListener()
 
+        btnToggleSymbols.setOnClickListener { setSymbolsBarExpanded(!symbolsBarExpanded) }
+        btnToggleSymbols.setOnLongClickListener {
+            insertQuickSymbol("@", "@")
+            true
+        }
+
         btnUndoCommit.setOnClickListener { undoLastCommit() }
         btnClearInput.setOnClickListener {
             clearCurrentInputField()
@@ -721,6 +736,83 @@ class AiReplyInputMethodService : InputMethodService() {
         coEditDrawer.visibility = if (expanded && replyPanelState == ReplyPanelState.RESULT) View.VISIBLE else View.GONE
         val baseLabel = themedContext.getString(R.string.ime_btn_tune)
         btnToggleCoEdit.text = if (expanded) "$baseLabel ▴" else "$baseLabel ▾"
+    }
+
+    private fun setSymbolsBarExpanded(expanded: Boolean) {
+        symbolsBarExpanded = expanded
+        quickSymbolBar.visibility = if (expanded) View.VISIBLE else View.GONE
+        val colorOnPrimary = ThemeAndLocaleHelper.resolveColor(
+            themedContext, com.google.android.material.R.attr.colorOnPrimary
+        )
+        val colorPrimary = ThemeAndLocaleHelper.resolveColor(
+            themedContext, com.google.android.material.R.attr.colorPrimary
+        )
+        if (expanded) {
+            btnToggleSymbols.setBackgroundResource(R.drawable.bg_chip_selected)
+            btnToggleSymbols.setTextColor(colorOnPrimary)
+            quickSymbolBar.post { quickSymbolBar.scrollTo(0, 0) }
+        } else {
+            btnToggleSymbols.setBackgroundResource(R.drawable.bg_pill_action)
+            btnToggleSymbols.setTextColor(colorPrimary)
+        }
+    }
+
+    private fun renderQuickSymbolBar() {
+        quickSymbolContainer.removeAllViews()
+        val dp = themedContext.resources.displayMetrics.density
+        val colorOnPrimaryContainer = ThemeAndLocaleHelper.resolveColor(
+            themedContext, com.google.android.material.R.attr.colorOnPrimaryContainer
+        )
+        val colorOnSurface = ThemeAndLocaleHelper.resolveColor(
+            themedContext, com.google.android.material.R.attr.colorOnSurface
+        )
+
+        for (item in QuickSymbolCatalog.items) {
+            val displayLabel = when (item.kind) {
+                QuickSymbolKind.SPACE -> themedContext.getString(R.string.ime_symbol_space)
+                QuickSymbolKind.NEWLINE -> themedContext.getString(R.string.ime_symbol_newline)
+                QuickSymbolKind.LITERAL -> item.literalLabel ?: item.commitText
+            }
+            val isWideLabel = item.kind != QuickSymbolKind.LITERAL || displayLabel.length > 1
+            val keyView = TextView(themedContext).apply {
+                text = displayLabel
+                textSize = if (item.isPrimary) 14f else if (isWideLabel) 11.5f else 13.5f
+                gravity = Gravity.CENTER
+                minWidth = ((if (isWideLabel) 46 else 36) * dp).toInt()
+                setPadding((9 * dp).toInt(), 0, (9 * dp).toInt(), 0)
+                if (item.isPrimary) {
+                    setBackgroundResource(R.drawable.bg_chip_recommended)
+                    setTextColor(colorOnPrimaryContainer)
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                } else {
+                    setBackgroundResource(R.drawable.bg_pill_action)
+                    setTextColor(colorOnSurface)
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.MATCH_PARENT
+                ).apply { marginEnd = (4 * dp).toInt() }
+                setOnClickListener { insertQuickSymbol(item.commitText, displayLabel) }
+            }
+            quickSymbolContainer.addView(keyView)
+        }
+    }
+
+    private fun insertQuickSymbol(symbol: String, displayLabel: String) {
+        val ic = currentInputConnection
+        if (ic == null) {
+            setStatusBannerForActiveMode(themedContext.getString(R.string.ime_symbol_no_focus))
+            return
+        }
+        val (committed, preservedUndo) = QuickSymbolCatalog.commitPreservingUndoState(
+            symbol = symbol,
+            currentLastCommittedText = lastCommittedText,
+            commitText = { text, pos -> ic.commitText(text, pos) }
+        )
+        lastCommittedText = preservedUndo
+        if (committed) {
+            setStatusBannerForActiveMode(themedContext.getString(R.string.ime_symbol_inserted, displayLabel))
+        }
     }
 
     private fun applyVoiceInputMode(mode: VoiceInputMode) {
