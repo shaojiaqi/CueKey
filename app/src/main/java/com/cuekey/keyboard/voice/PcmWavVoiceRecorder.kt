@@ -8,7 +8,12 @@ import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
 
 sealed class VoiceRecordingResult {
-    data class Success(val wavBytes: ByteArray, val durationMs: Long, val energy: PcmSpeechEnergy) : VoiceRecordingResult()
+    data class Success(
+        val wavBytes: ByteArray,
+        val pcmBytes: ByteArray,
+        val durationMs: Long,
+        val energy: PcmSpeechEnergy
+    ) : VoiceRecordingResult()
     data class TooShort(val durationMs: Long) : VoiceRecordingResult()
     data class SilentAudio(val durationMs: Long, val energy: PcmSpeechEnergy) : VoiceRecordingResult()
     data class Error(val message: String) : VoiceRecordingResult()
@@ -144,7 +149,12 @@ class PcmWavVoiceRecorder {
         }
 
         val wavBytes = WavEncoder.encodePcm16MonoToWav(pcmBytes, SAMPLE_RATE)
-        return VoiceRecordingResult.Success(wavBytes = wavBytes, durationMs = elapsedMs, energy = energy)
+        return VoiceRecordingResult.Success(
+            wavBytes = wavBytes,
+            pcmBytes = pcmBytes,
+            durationMs = elapsedMs,
+            energy = energy
+        )
     }
 
     private fun stopInternal() {

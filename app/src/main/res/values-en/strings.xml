@@ -84,6 +84,26 @@
     <string name="support_dialog_scan_hint">Take a screenshot and open WeChat Scan → Album to scan this QR code.</string>
     <string name="support_btn_close">Close</string>
 
+    <!-- 3-Engine Voice Recognition (v2.2.0) -->
+    <string name="voice_engine_title">Voice Recognition Engine (3 Engines)</string>
+    <string name="voice_engine_cloud">Cloud ASR</string>
+    <string name="voice_engine_system">System Offline</string>
+    <string name="voice_engine_local_sherpa">Local SenseVoice</string>
+    <string name="voice_system_on_device_ok">Device supports Android 12+ on-device offline speech (0 MB · 0 tokens)</string>
+    <string name="voice_system_service_only">Standard system speech service available (non-API-31 on-device; may require network)</string>
+    <string name="voice_system_unavailable">System on-device speech is unavailable on this device. Use Local SenseVoice or Cloud ASR instead.</string>
+    <string name="voice_local_not_downloaded">Not downloaded · Quantized SenseVoice int8 (~155 MB, ZH/EN/YUE + punctuation, 0 tokens offline)</string>
+    <string name="voice_local_ready">Ready · Using %1$s (100%% on-device offline · 0 tokens)</string>
+    <string name="voice_local_btn_download">Download Offline Model</string>
+    <string name="voice_local_btn_cancel">Cancel Download</string>
+    <string name="voice_local_btn_test">Test Local Voice</string>
+    <string name="voice_local_btn_delete">Delete Model</string>
+    <string name="voice_local_extracting">Extracting model weights (keeping required files only)…</string>
+    <string name="voice_local_deleted">Local SenseVoice model deleted and space reclaimed</string>
+    <string name="ime_voice_local_model_missing">Please download the Local SenseVoice model in Models &amp; Voice first</string>
+    <string name="ime_voice_local_loading_model">Loading local voice model…</string>
+    <string name="ime_voice_local_decoding">Transcribing locally offline…</string>
+
     <!-- IME Top Bar & Modes -->
     <string name="ime_mode_reply">Reply</string>
     <string name="ime_mode_ask">Ask AI</string>

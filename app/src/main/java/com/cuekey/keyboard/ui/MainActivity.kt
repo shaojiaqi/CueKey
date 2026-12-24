@@ -45,12 +45,20 @@ import com.cuekey.keyboard.model.ScreenshotEngineMode
 import com.cuekey.keyboard.model.SelfProfile
 import com.cuekey.keyboard.model.ThemeMode
 import com.cuekey.keyboard.model.ToneStyle
+import com.cuekey.keyboard.model.VoiceEngineType
 import com.cuekey.keyboard.storage.SecurePrefsRepository
 import com.cuekey.keyboard.update.ApkUpdateDownloader
 import com.cuekey.keyboard.update.GitHubReleaseUpdater
 import com.cuekey.keyboard.update.ReleaseInfo
 import com.cuekey.keyboard.update.UpdateCheckResult
 import com.cuekey.keyboard.update.UpdateThrottle
+import com.cuekey.keyboard.voice.LocalAsrModelManager
+import com.cuekey.keyboard.voice.LocalSenseVoiceRecognizer
+import com.cuekey.keyboard.voice.ModelDownloadPhase
+import com.cuekey.keyboard.voice.PcmWavVoiceRecorder
+import com.cuekey.keyboard.voice.SystemVoiceAvailability
+import com.cuekey.keyboard.voice.SystemVoiceSupportStatus
+import com.cuekey.keyboard.voice.VoiceRecordingResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -68,11 +76,14 @@ class MainActivity : AppCompatActivity() {
     private val releaseUpdater = GitHubReleaseUpdater()
     private var selectedReplyLanguage: ReplyLanguage = ReplyLanguage.AUTO
     private var selectedScreenshotEngine: ScreenshotEngineMode = ScreenshotEngineMode.OFFLINE_OCR_FIRST
+    private var selectedVoiceEngine: VoiceEngineType = VoiceEngineType.CLOUD_ASR
     private var updatingHeightSeekBar = false
     private var currentProfileSubTab = ProfileSubTab.SELF
     private var discoveredUpdateRelease: ReleaseInfo? = null
     private var pendingInstallApkFile: File? = null
     private var activeDownloadJob: Job? = null
+    private var localAsrDownloadJob: Job? = null
+    private var localVoiceTestJob: Job? = null
 
     private val unknownSourcesPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -772,6 +783,24 @@ class MainActivity : AppCompatActivity() {
         binding.btnEngineCloudVl.setOnClickListener {
             updateScreenshotEngineButtons(ScreenshotEngineMode.ALWAYS_CLOUD_VL)
         }
+        binding.btnVoiceEngineCloud.setOnClickListener {
+            selectAndSaveVoiceEngine(VoiceEngineType.CLOUD_ASR)
+        }
+        binding.btnVoiceEngineSystem.setOnClickListener {
+            selectAndSaveVoiceEngine(VoiceEngineType.SYSTEM_ON_DEVICE)
+        }
+        binding.btnVoiceEngineLocal.setOnClickListener {
+            selectAndSaveVoiceEngine(VoiceEngineType.LOCAL_SHERPA_SENSEVOICE)
+        }
+        binding.btnDownloadLocalModel.setOnClickListener { startLocalSenseVoiceModelDownload() }
+        binding.btnCancelLocalModelDownload.setOnClickListener {
+            localAsrDownloadJob?.cancel()
+            localAsrDownloadJob = null
+            refreshLocalSherpaModelUi()
+            Toast.makeText(this, "已取消下载离线模型", Toast.LENGTH_SHORT).show()
+        }
+        binding.btnDeleteLocalModel.setOnClickListener { confirmDeleteLocalSenseVoiceModel() }
+        binding.btnTestLocalVoice.setOnClickListener { runLocalSenseVoiceQuickTest() }
         binding.btnAsrSenseVoice.setOnClickListener {
             binding.etAsrModel.setText(AiConfig.DEFAULT_ASR_MODEL)
             updateAsrPresetButtons(AiConfig.DEFAULT_ASR_MODEL)
@@ -819,6 +848,7 @@ class MainActivity : AppCompatActivity() {
         binding.switchDisableThinking.isChecked = config.disableThinking
         updateReplyLanguageButtons(config.replyLanguage)
         updateScreenshotEngineButtons(config.screenshotEngineMode)
+        updateVoiceEngineUi(config.voiceEngineType)
 
         binding.etApiKey.setText("")
         val hasKey = repository.hasApiKey()
@@ -855,7 +885,8 @@ class MainActivity : AppCompatActivity() {
             jevBaseUrl = binding.etJevBaseUrl.text.toString().trim(),
             jevModel = binding.etJevModel.text.toString().trim().ifEmpty { "systemone" },
             replyLanguage = selectedReplyLanguage,
-            screenshotEngineMode = selectedScreenshotEngine
+            screenshotEngineMode = selectedScreenshotEngine,
+            voiceEngineType = selectedVoiceEngine
         )
         repository.saveConfig(config)
 
@@ -898,6 +929,222 @@ class MainActivity : AppCompatActivity() {
                 (mode == ScreenshotEngineMode.ALWAYS_CLOUD_VL) to binding.btnEngineCloudVl
             )
         )
+    }
+
+    private fun selectAndSaveVoiceEngine(engine: VoiceEngineType) {
+        selectedVoiceEngine = engine
+        val current = repository.getConfig()
+        if (current.voiceEngineType != engine) {
+            repository.saveConfig(current.copy(voiceEngineType = engine))
+        }
+        updateVoiceEngineUi(engine)
+    }
+
+    private fun updateVoiceEngineUi(engine: VoiceEngineType) {
+        selectedVoiceEngine = engine
+        stylePillGroup(
+            listOf(
+                (engine == VoiceEngineType.CLOUD_ASR) to binding.btnVoiceEngineCloud,
+                (engine == VoiceEngineType.SYSTEM_ON_DEVICE) to binding.btnVoiceEngineSystem,
+                (engine == VoiceEngineType.LOCAL_SHERPA_SENSEVOICE) to binding.btnVoiceEngineLocal
+            )
+        )
+        binding.voiceCloudPanel.visibility = if (engine == VoiceEngineType.CLOUD_ASR) View.VISIBLE else View.GONE
+        binding.voiceSystemPanel.visibility = if (engine == VoiceEngineType.SYSTEM_ON_DEVICE) View.VISIBLE else View.GONE
+        binding.voiceLocalSherpaPanel.visibility = if (engine == VoiceEngineType.LOCAL_SHERPA_SENSEVOICE) View.VISIBLE else View.GONE
+
+        if (engine == VoiceEngineType.SYSTEM_ON_DEVICE) {
+            val status = SystemVoiceAvailability.probe(this)
+            val modelLabel = Build.MODEL.orEmpty().ifBlank { "当前设备" }
+            when (status) {
+                SystemVoiceSupportStatus.ON_DEVICE_AVAILABLE -> {
+                    binding.tvSystemVoiceStatus.text = "$modelLabel：${getString(R.string.voice_system_on_device_ok)}"
+                    binding.tvSystemVoiceStatus.setTextColor(ContextCompat.getColor(this, R.color.status_ok))
+                }
+                SystemVoiceSupportStatus.SYSTEM_SERVICE_ONLY -> {
+                    binding.tvSystemVoiceStatus.text = "$modelLabel：${getString(R.string.voice_system_service_only)}"
+                    binding.tvSystemVoiceStatus.setTextColor(ContextCompat.getColor(this, R.color.risk_mid_text))
+                }
+                SystemVoiceSupportStatus.UNAVAILABLE -> {
+                    binding.tvSystemVoiceStatus.text = getString(R.string.voice_system_unavailable)
+                    binding.tvSystemVoiceStatus.setTextColor(ContextCompat.getColor(this, R.color.status_err))
+                }
+            }
+        }
+        if (engine == VoiceEngineType.LOCAL_SHERPA_SENSEVOICE) {
+            refreshLocalSherpaModelUi()
+        }
+    }
+
+    private fun refreshLocalSherpaModelUi() {
+        val isDownloading = localAsrDownloadJob?.isActive == true
+        val ready = LocalAsrModelManager.isModelReady(applicationContext)
+        if (isDownloading) {
+            binding.pbLocalModelDownload.visibility = View.VISIBLE
+            binding.tvLocalModelProgress.visibility = View.VISIBLE
+            binding.btnDownloadLocalModel.isEnabled = false
+            binding.btnDownloadLocalModel.visibility = View.VISIBLE
+            binding.btnCancelLocalModelDownload.visibility = View.VISIBLE
+            binding.localModelReadyActions.visibility = View.GONE
+            return
+        }
+        binding.pbLocalModelDownload.visibility = View.GONE
+        binding.tvLocalModelProgress.visibility = View.GONE
+        binding.btnCancelLocalModelDownload.visibility = View.GONE
+        binding.btnDownloadLocalModel.isEnabled = true
+
+        if (ready) {
+            val sizeStr = LocalAsrModelManager.formattedInstalledSize(applicationContext)
+            binding.tvLocalModelStatus.text = getString(R.string.voice_local_ready, sizeStr)
+            binding.tvLocalModelStatus.setTextColor(ContextCompat.getColor(this, R.color.status_ok))
+            binding.btnDownloadLocalModel.visibility = View.GONE
+            binding.localModelReadyActions.visibility = View.VISIBLE
+        } else {
+            binding.tvLocalModelStatus.text = getString(R.string.voice_local_not_downloaded)
+            binding.tvLocalModelStatus.setTextColor(
+                ThemeAndLocaleHelper.resolveColor(this, com.google.android.material.R.attr.colorOnSurface)
+            )
+            binding.btnDownloadLocalModel.visibility = View.VISIBLE
+            binding.localModelReadyActions.visibility = View.GONE
+        }
+    }
+
+    private fun startLocalSenseVoiceModelDownload() {
+        if (localAsrDownloadJob?.isActive == true) return
+        val mirrorPrefix = repository.getConfig().updateMirrorPrefix
+        binding.pbLocalModelDownload.isIndeterminate = false
+        binding.pbLocalModelDownload.progress = 0
+        binding.tvLocalModelProgress.text = "正在连接下载 SenseVoice int8 (~155 MB)…"
+        binding.tvLocalVoiceTestResult.visibility = View.GONE
+
+        localAsrDownloadJob = lifecycleScope.launch {
+            refreshLocalSherpaModelUi()
+            try {
+                val res = LocalAsrModelManager.downloadAndInstallModel(
+                    context = applicationContext,
+                    mirrorPrefix = mirrorPrefix
+                ) { phase, downloaded, total, percent ->
+                    runOnUiThread {
+                        when (phase) {
+                            ModelDownloadPhase.DOWNLOADING -> {
+                                if (percent in 0..100) {
+                                    binding.pbLocalModelDownload.isIndeterminate = false
+                                    binding.pbLocalModelDownload.progress = percent
+                                    binding.tvLocalModelProgress.text =
+                                        "下载中：${ApkUpdateDownloader.formatBytes(downloaded)} / ${ApkUpdateDownloader.formatBytes(total)} ($percent%)"
+                                } else {
+                                    binding.pbLocalModelDownload.isIndeterminate = true
+                                    binding.tvLocalModelProgress.text =
+                                        "下载中：${ApkUpdateDownloader.formatBytes(downloaded)}…"
+                                }
+                            }
+                            ModelDownloadPhase.EXTRACTING -> {
+                                binding.pbLocalModelDownload.isIndeterminate = true
+                                binding.tvLocalModelProgress.text = getString(R.string.voice_local_extracting)
+                            }
+                            ModelDownloadPhase.READY -> {
+                                binding.pbLocalModelDownload.isIndeterminate = false
+                                binding.pbLocalModelDownload.progress = 100
+                            }
+                        }
+                    }
+                }
+                res.onSuccess {
+                    Toast.makeText(this@MainActivity, "本地 SenseVoice 离线模型已就绪！", Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    binding.tvLocalVoiceTestResult.visibility = View.VISIBLE
+                    binding.tvLocalVoiceTestResult.text = err.message ?: "下载失败"
+                    binding.tvLocalVoiceTestResult.setTextColor(ContextCompat.getColor(this@MainActivity, R.color.status_err))
+                    Toast.makeText(this@MainActivity, err.message ?: "下载失败", Toast.LENGTH_LONG).show()
+                }
+            } catch (_: CancellationException) {
+            } finally {
+                localAsrDownloadJob = null
+                refreshLocalSherpaModelUi()
+            }
+        }
+    }
+
+    private fun confirmDeleteLocalSenseVoiceModel() {
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.voice_local_btn_delete))
+            .setMessage("删除后可释放约 ${LocalAsrModelManager.formattedInstalledSize(applicationContext)} 空间，后续可随时重新下载。")
+            .setPositiveButton(getString(R.string.voice_local_btn_delete)) { _, _ ->
+                LocalAsrModelManager.deleteModel(applicationContext)
+                binding.tvLocalVoiceTestResult.visibility = View.GONE
+                refreshLocalSherpaModelUi()
+                Toast.makeText(this, getString(R.string.voice_local_deleted), Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun runLocalSenseVoiceQuickTest() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        if (localVoiceTestJob?.isActive == true) return
+        binding.btnTestLocalVoice.isEnabled = false
+        binding.tvLocalVoiceTestResult.visibility = View.VISIBLE
+        binding.tvLocalVoiceTestResult.setTextColor(
+            ThemeAndLocaleHelper.resolveColor(this, com.google.android.material.R.attr.colorPrimary)
+        )
+        binding.tvLocalVoiceTestResult.text = "请对着麦克风说一句话（录音 3 秒测试离线推理）…"
+
+        localVoiceTestJob = lifecycleScope.launch {
+            val recorder = PcmWavVoiceRecorder()
+            try {
+                val started = recorder.start()
+                if (started.isFailure) {
+                    binding.tvLocalVoiceTestResult.text = started.exceptionOrNull()?.message ?: "无法启动麦克风"
+                    return@launch
+                }
+                kotlinx.coroutines.delay(3000L)
+                when (val rec = recorder.stopAndEncodeWav()) {
+                    is VoiceRecordingResult.SilentAudio -> {
+                        binding.tvLocalVoiceTestResult.text =
+                            "未检测到清晰说话声（peak=${rec.energy.peakAmplitude}），请贴近麦克风重试"
+                    }
+                    is VoiceRecordingResult.TooShort -> {
+                        binding.tvLocalVoiceTestResult.text = "录音过短，请重试"
+                    }
+                    is VoiceRecordingResult.Error -> {
+                        binding.tvLocalVoiceTestResult.text = rec.message
+                    }
+                    is VoiceRecordingResult.Success -> {
+                        binding.tvLocalVoiceTestResult.text = getString(R.string.ime_voice_local_decoding)
+                        val asrRes = LocalSenseVoiceRecognizer.transcribePcm16(
+                            context = applicationContext,
+                            pcmBytes = rec.pcmBytes,
+                            cleanFillers = repository.getConfig().voiceAutoCleanFillers,
+                            onLoadingModel = {
+                                runOnUiThread {
+                                    binding.tvLocalVoiceTestResult.text = getString(R.string.ime_voice_local_loading_model)
+                                }
+                            }
+                        )
+                        asrRes.onSuccess { out ->
+                            val tag = if (out.coldLoaded) "冷加载+解码" else "热推理"
+                            binding.tvLocalVoiceTestResult.setTextColor(
+                                ContextCompat.getColor(this@MainActivity, R.color.status_ok)
+                            )
+                            binding.tvLocalVoiceTestResult.text =
+                                "离线识别成功（$tag ${out.elapsedMs}ms · 0 Token）：${out.text}"
+                        }.onFailure { err ->
+                            binding.tvLocalVoiceTestResult.setTextColor(
+                                ContextCompat.getColor(this@MainActivity, R.color.status_err)
+                            )
+                            binding.tvLocalVoiceTestResult.text = err.message ?: "本地推理失败"
+                        }
+                    }
+                }
+            } finally {
+                recorder.cancel()
+                binding.btnTestLocalVoice.isEnabled = true
+                localVoiceTestJob = null
+            }
+        }
     }
 
     private fun updateReplyLanguageButtons(lang: ReplyLanguage) {

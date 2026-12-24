@@ -52,6 +52,9 @@ class DebugConfigReceiver : BroadcastReceiver() {
         val replyLanguage = intent.getStringExtra("reply_language")?.let { raw ->
             runCatching { com.cuekey.keyboard.model.ReplyLanguage.valueOf(raw.uppercase()) }.getOrNull()
         } ?: current.replyLanguage
+        val voiceEngineType = intent.getStringExtra("voice_engine")?.let { raw ->
+            runCatching { com.cuekey.keyboard.model.VoiceEngineType.valueOf(raw.uppercase()) }.getOrNull()
+        } ?: current.voiceEngineType
 
         val updated = current.copy(
             baseUrl = baseUrl?.takeIf { it.isNotEmpty() } ?: current.baseUrl,
@@ -64,7 +67,8 @@ class DebugConfigReceiver : BroadcastReceiver() {
             themeMode = themeMode,
             colorPalette = colorPalette,
             appLanguage = appLanguage,
-            replyLanguage = replyLanguage
+            replyLanguage = replyLanguage,
+            voiceEngineType = voiceEngineType
         ).withNormalizedKeyboardHeight()
         repo.saveConfig(updated)
 
@@ -92,6 +96,49 @@ class DebugConfigReceiver : BroadcastReceiver() {
         intent.getStringExtra("debug_clipboard")?.let { clipText ->
             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             cm?.setPrimaryClip(ClipData.newPlainText("debug_test", clipText))
+        }
+
+        intent.getStringExtra("test_local_asr_wav")?.let { wavPath ->
+            val pending = goAsync()
+            Thread {
+                try {
+                    val file = java.io.File(wavPath)
+                    if (!file.exists()) {
+                        Log.e(TAG, "LOCAL_ASR_TEST missing wav file: $wavPath")
+                    } else {
+                        val samples = com.cuekey.keyboard.voice.WavEncoder.wavBytesToFloatArray(file.readBytes())
+                        kotlinx.coroutines.runBlocking {
+                            val coldStart = System.currentTimeMillis()
+                            val r1 = com.cuekey.keyboard.voice.LocalSenseVoiceRecognizer.transcribeFloatSamples(
+                                context = context.applicationContext,
+                                samples = samples,
+                                sampleRate = 16000,
+                                cleanFillers = true
+                            )
+                            val coldWall = System.currentTimeMillis() - coldStart
+                            val warmStart = System.currentTimeMillis()
+                            val r2 = com.cuekey.keyboard.voice.LocalSenseVoiceRecognizer.transcribeFloatSamples(
+                                context = context.applicationContext,
+                                samples = samples,
+                                sampleRate = 16000,
+                                cleanFillers = true
+                            )
+                            val warmWall = System.currentTimeMillis() - warmStart
+                            Log.i(
+                                TAG,
+                                "LOCAL_ASR_TEST coldSuccess=${r1.isSuccess} coldWallMs=$coldWall " +
+                                    "coldDecodeMs=${r1.getOrNull()?.elapsedMs} coldText=${r1.getOrNull()?.text ?: r1.exceptionOrNull()?.message} | " +
+                                    "warmSuccess=${r2.isSuccess} warmWallMs=$warmWall " +
+                                    "warmDecodeMs=${r2.getOrNull()?.elapsedMs} warmText=${r2.getOrNull()?.text ?: r2.exceptionOrNull()?.message}"
+                            )
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "LOCAL_ASR_TEST failed: ${e.message}", e)
+                } finally {
+                    pending.finish()
+                }
+            }.start()
         }
 
         // Security: never log the key or personal facts, only metadata

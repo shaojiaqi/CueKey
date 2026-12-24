@@ -280,6 +280,53 @@ object WavEncoder {
         return out.toByteArray()
     }
 
+    /**
+     * Converts 16-bit little-endian signed mono PCM bytes into normalized [-1.0f, 1.0f] Float32 samples
+     * required by Sherpa-ONNX OfflineStream.acceptWaveform().
+     */
+    fun pcm16LeToFloatArray(pcmBytes: ByteArray): FloatArray {
+        val sampleCount = pcmBytes.size / 2
+        val floats = FloatArray(sampleCount)
+        for (i in 0 until sampleCount) {
+            val lo = pcmBytes[i * 2].toInt() and 0xFF
+            val hi = pcmBytes[i * 2 + 1].toInt()
+            val sample = (hi shl 8) or lo
+            floats[i] = (sample / 32768.0f).coerceIn(-1.0f, 1.0f)
+        }
+        return floats
+    }
+
+    /**
+     * Parses a standard 16-bit mono WAV byte array (locating the "data" subchunk) into Float32 samples.
+     */
+    fun wavBytesToFloatArray(wavBytes: ByteArray): FloatArray {
+        if (wavBytes.size < HEADER_SIZE_BYTES) return pcm16LeToFloatArray(wavBytes)
+        val isRiff = wavBytes[0] == 'R'.code.toByte() &&
+            wavBytes[1] == 'I'.code.toByte() &&
+            wavBytes[2] == 'F'.code.toByte() &&
+            wavBytes[3] == 'F'.code.toByte()
+        if (!isRiff) return pcm16LeToFloatArray(wavBytes)
+        var offset = 12
+        while (offset + 8 <= wavBytes.size) {
+            val isData = wavBytes[offset] == 'd'.code.toByte() &&
+                wavBytes[offset + 1] == 'a'.code.toByte() &&
+                wavBytes[offset + 2] == 't'.code.toByte() &&
+                wavBytes[offset + 3] == 'a'.code.toByte()
+            val chunkSize = (wavBytes[offset + 4].toInt() and 0xFF) or
+                ((wavBytes[offset + 5].toInt() and 0xFF) shl 8) or
+                ((wavBytes[offset + 6].toInt() and 0xFF) shl 16) or
+                ((wavBytes[offset + 7].toInt() and 0xFF) shl 24)
+            offset += 8
+            if (isData) {
+                val end = (offset + chunkSize).coerceAtMost(wavBytes.size)
+                return pcm16LeToFloatArray(wavBytes.copyOfRange(offset, end))
+            }
+            if (chunkSize <= 0) break
+            offset += chunkSize
+        }
+        return pcm16LeToFloatArray(wavBytes.copyOfRange(HEADER_SIZE_BYTES, wavBytes.size))
+    }
+
     private fun writeIntLE(out: ByteArrayOutputStream, value: Int) {
         out.write(value and 0xFF)
         out.write((value shr 8) and 0xFF)

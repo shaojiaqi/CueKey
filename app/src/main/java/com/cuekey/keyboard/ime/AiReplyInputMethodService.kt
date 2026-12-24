@@ -59,10 +59,15 @@ import com.cuekey.keyboard.model.QuickRefineAction
 import com.cuekey.keyboard.model.ReplyCandidate
 import com.cuekey.keyboard.model.ReplyLanguage
 import com.cuekey.keyboard.model.ScreenshotEngineMode
+import com.cuekey.keyboard.model.VoiceEngineType
 import com.cuekey.keyboard.storage.SecurePrefsRepository
 import com.cuekey.keyboard.ui.MainActivity
 import com.cuekey.keyboard.ui.ThemeAndLocaleHelper
+import com.cuekey.keyboard.voice.LocalAsrModelManager
+import com.cuekey.keyboard.voice.LocalSenseVoiceRecognizer
 import com.cuekey.keyboard.voice.PcmWavVoiceRecorder
+import com.cuekey.keyboard.voice.SystemVoiceAvailability
+import com.cuekey.keyboard.voice.SystemVoiceSupportStatus
 import com.cuekey.keyboard.voice.VoiceActivityDetector
 import com.cuekey.keyboard.voice.VoiceRecordingResult
 import com.cuekey.keyboard.voice.VoiceStatusFormatter
@@ -1505,10 +1510,26 @@ class AiReplyInputMethodService : InputMethodService() {
         } else {
             ""
         }
-        if (repository.getApiKey().isNotBlank()) {
-            startCloudVoiceRecording(target, baseReplyForRefine)
-        } else {
-            startNativeSpeechRecognizer(target, baseReplyForRefine)
+        when (repository.getConfig().voiceEngineType) {
+            VoiceEngineType.LOCAL_SHERPA_SENSEVOICE -> {
+                if (!LocalAsrModelManager.isModelReady(applicationContext)) {
+                    val msg = themedContext.getString(R.string.ime_voice_local_model_missing)
+                    showVoiceWarning(msg, badge = "缺少模型")
+                    if (target == VoiceTarget.ASK_AI) showAskError(msg)
+                    return
+                }
+                startCloudVoiceRecording(target, baseReplyForRefine)
+            }
+            VoiceEngineType.SYSTEM_ON_DEVICE -> {
+                startNativeSpeechRecognizer(target, baseReplyForRefine)
+            }
+            VoiceEngineType.CLOUD_ASR -> {
+                if (repository.getApiKey().isNotBlank()) {
+                    startCloudVoiceRecording(target, baseReplyForRefine)
+                } else {
+                    startNativeSpeechRecognizer(target, baseReplyForRefine)
+                }
+            }
         }
     }
 
@@ -1518,7 +1539,7 @@ class AiReplyInputMethodService : InputMethodService() {
             val cancelThresholdPx = (if (view.id == R.id.btnHeroHoldToTalk) 96f else 72f) * density
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    // Prevent double-tap from aborting an in-flight cloud ASR transcription
+                    // Prevent double-tap from aborting an in-flight voice transcription
                     if (isTranscribingVoice) {
                         setStatusBannerForActiveMode(themedContext.getString(R.string.ime_voice_transcribing))
                         return@OnTouchListener true
@@ -1540,12 +1561,30 @@ class AiReplyInputMethodService : InputMethodService() {
                     } else {
                         VoiceTarget.DIRECT_DICTATION
                     }
-                    if (repository.getApiKey().isNotBlank()) {
-                        holdToTalkActive = true
-                        startCloudVoiceRecording(target, "")
-                    } else {
-                        holdToTalkActive = false
-                        startNativeSpeechRecognizer(target, "")
+                    when (repository.getConfig().voiceEngineType) {
+                        VoiceEngineType.LOCAL_SHERPA_SENSEVOICE -> {
+                            if (!LocalAsrModelManager.isModelReady(applicationContext)) {
+                                holdToTalkActive = false
+                                val msg = themedContext.getString(R.string.ime_voice_local_model_missing)
+                                showVoiceWarning(msg, badge = "缺少模型")
+                                return@OnTouchListener true
+                            }
+                            holdToTalkActive = true
+                            startCloudVoiceRecording(target, "")
+                        }
+                        VoiceEngineType.SYSTEM_ON_DEVICE -> {
+                            holdToTalkActive = false
+                            startNativeSpeechRecognizer(target, "")
+                        }
+                        VoiceEngineType.CLOUD_ASR -> {
+                            if (repository.getApiKey().isNotBlank()) {
+                                holdToTalkActive = true
+                                startCloudVoiceRecording(target, "")
+                            } else {
+                                holdToTalkActive = false
+                                startNativeSpeechRecognizer(target, "")
+                            }
+                        }
                     }
                     true
                 }
@@ -1667,7 +1706,17 @@ class AiReplyInputMethodService : InputMethodService() {
                 showVoiceWarning(recorded.message, badge = "录音失败")
             }
             is VoiceRecordingResult.Success -> {
-                val transcribingLabel = themedContext.getString(R.string.ime_voice_transcribing)
+                val activeEngine = repository.getConfig().voiceEngineType
+                val useLocalSherpa = activeEngine == VoiceEngineType.LOCAL_SHERPA_SENSEVOICE
+                val transcribingLabel = if (useLocalSherpa) {
+                    if (LocalSenseVoiceRecognizer.isLoaded) {
+                        themedContext.getString(R.string.ime_voice_local_decoding)
+                    } else {
+                        themedContext.getString(R.string.ime_voice_local_loading_model)
+                    }
+                } else {
+                    themedContext.getString(R.string.ime_voice_transcribing)
+                }
                 val uiBanner = VoiceStatusFormatter.transcribing(recorded.durationMs, transcribingLabel)
                 isTranscribingVoice = true
 
@@ -1686,9 +1735,13 @@ class AiReplyInputMethodService : InputMethodService() {
                     tvHeroVoiceTitle.setTextColor(colorPrimary)
                     tvHeroVoiceTitle.text = uiBanner.title
                     tvHeroVoiceSub.setTextColor(colorPrimary)
-                    tvHeroVoiceSub.text = uiBanner.subtitle
+                    tvHeroVoiceSub.text = if (useLocalSherpa) {
+                        "本地 SenseVoice 离线推理（0 Token）…"
+                    } else {
+                        uiBanner.subtitle
+                    }
                     tvHeroVoiceBadge.setTextColor(colorPrimary)
-                    tvHeroVoiceBadge.text = uiBanner.badge
+                    tvHeroVoiceBadge.text = if (useLocalSherpa) "离线 ASR" else uiBanner.badge
                 }
                 setStatusBannerForActiveMode(uiBanner.topBanner)
                 if (currentMode == KeyboardMode.ASK_AI) {
@@ -1702,8 +1755,29 @@ class AiReplyInputMethodService : InputMethodService() {
                     var keptCustomFeedback = false
                     try {
                         val config = repository.getConfig()
-                        val apiKey = repository.getApiKey()
-                        apiClient.transcribeAudio(recorded.wavBytes, config, apiKey)
+                        val transcribeResult: Result<String> = if (useLocalSherpa) {
+                            LocalSenseVoiceRecognizer.transcribePcm16(
+                                context = applicationContext,
+                                pcmBytes = recorded.pcmBytes,
+                                cleanFillers = config.voiceAutoCleanFillers,
+                                onLoadingModel = {
+                                    rootView?.post {
+                                        val loadLabel = themedContext.getString(R.string.ime_voice_local_loading_model)
+                                        tvHeroVoiceTitle.text = loadLabel
+                                        setStatusBannerForActiveMode(loadLabel)
+                                        if (currentMode == KeyboardMode.ASK_AI) {
+                                            setAskLoading(true, loadLabel)
+                                        } else {
+                                            setLoading(true, loadLabel)
+                                        }
+                                    }
+                                }
+                            ).map { it.text }
+                        } else {
+                            apiClient.transcribeAudio(recorded.wavBytes, config, repository.getApiKey())
+                        }
+
+                        transcribeResult
                             .onSuccess { text ->
                                 isTranscribingVoice = false
                                 if (currentMode == KeyboardMode.ASK_AI) setAskLoading(false) else setLoading(false)
@@ -1960,18 +2034,32 @@ class AiReplyInputMethodService : InputMethodService() {
     }
 
     private fun startNativeSpeechRecognizer(target: VoiceTarget, baseReplyForRefine: String) {
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            val msg = "未配置云端 API Key 且无系统语音服务，请先在「设置 → 模型与语音」配置密钥。"
-            if (target == VoiceTarget.ASK_AI) showAskError(msg) else showMessage(msg)
+        val (created, supportStatus) = SystemVoiceAvailability.createRecognizer(this)
+        if (created == null || supportStatus == SystemVoiceSupportStatus.UNAVAILABLE) {
+            val msg = themedContext.getString(R.string.voice_system_unavailable)
+            showVoiceWarning(msg, badge = "不支持")
+            if (target == VoiceTarget.ASK_AI) showAskError(msg)
             return
         }
         voiceTarget = target
         try {
-            if (speechRecognizer == null) speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
+            try {
+                speechRecognizer?.destroy()
+            } catch (_: Exception) {
+            }
+            speechRecognizer = created
+            val modeLabel = if (supportStatus == SystemVoiceSupportStatus.ON_DEVICE_AVAILABLE) {
+                "系统端侧离线聆听中…"
+            } else {
+                "系统语音聆听中…"
+            }
             speechRecognizer?.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
                     isListeningVoice = true
-                    btnHoldToTalk.text = "离线语音聆听中…"
+                    btnHoldToTalk.text = modeLabel
+                    tvHeroVoiceTitle.text = modeLabel
+                    tvHeroVoiceSub.text = "说完自动识别（0 Token）"
+                    setStatusBannerForActiveMode(modeLabel)
                 }
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(rmsdB: Float) {}
@@ -1983,30 +2071,43 @@ class AiReplyInputMethodService : InputMethodService() {
                 }
                 override fun onError(error: Int) {
                     isListeningVoice = false
-                    resetHoldToTalkVisual()
                     renderQuickRefineChips()
-                    setStatusBannerForActiveMode("未识别到清晰语音，请重试")
+                    showVoiceWarning("系统语音未识别到清晰说话声（code=$error），请重试", badge = "未识别")
                 }
                 override fun onResults(results: Bundle?) {
                     isListeningVoice = false
-                    resetHoldToTalkVisual()
                     renderQuickRefineChips()
-                    val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
-                    if (spoken.isNotEmpty()) onVoiceTranscribed(spoken, voiceTarget, baseReplyForRefine)
+                    val rawSpoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
+                    val spoken = if (repository.getConfig().voiceAutoCleanFillers) {
+                        com.cuekey.keyboard.voice.VoiceFillerCleaner.clean(rawSpoken)
+                    } else {
+                        rawSpoken
+                    }
+                    if (spoken.isNotEmpty()) {
+                        val kept = onVoiceTranscribed(spoken, voiceTarget, baseReplyForRefine)
+                        if (!kept) resetHoldToTalkVisual()
+                    } else {
+                        showVoiceWarning(themedContext.getString(R.string.ime_voice_empty_result), badge = "未识别")
+                    }
                 }
                 override fun onPartialResults(partialResults: Bundle?) {}
                 override fun onEvent(eventType: Int, params: Bundle?) {}
             })
+            val langTag = when (repository.getConfig().appLanguage) {
+                com.cuekey.keyboard.model.AppLanguage.EN -> "en-US"
+                com.cuekey.keyboard.model.AppLanguage.ZH_HK -> "yue-Hant-HK"
+                else -> "zh-CN"
+            }
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, langTag)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             }
             speechRecognizer?.startListening(intent)
         } catch (_: Exception) {
             isListeningVoice = false
-            resetHoldToTalkVisual()
-            showMessage("语音识别启动失败，请配置云端密钥或改用文字输入。")
+            showVoiceWarning("系统语音启动失败，请改用「本地 SenseVoice」或「云端 ASR」", badge = "启动失败")
         }
     }
 

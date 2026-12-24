@@ -4,14 +4,14 @@
 
 **先睇局勢，再畀有分寸嘅建議 —— 可插拔場景包、端側離線 OCR、跨語言語音潤色、BYOK 私隱可控嘅 Android AI 輸入法**
 
-[![Release](https://img.shields.io/github/v/release/shaojiaqi/CueKey?style=flat-square&color=4f6f44)](https://github.com/shaojiaqi/CueKey/releases/tag/v2.1.1)
+[![Release](https://img.shields.io/github/v/release/shaojiaqi/CueKey?style=flat-square&color=4f6f44)](https://github.com/shaojiaqi/CueKey/releases/tag/v2.2.0)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B%20(11%2B%20支援一鍵截圖)-3ddc84?style=flat-square&logo=android&logoColor=white)](#快速上手)
-[![Tests](https://img.shields.io/badge/單元測試-84%20全數通過-brightgreen?style=flat-square)](#原始碼建置指南)
+[![Tests](https://img.shields.io/badge/單元測試-88%20全數通過-brightgreen?style=flat-square)](#原始碼建置指南)
 
 [English](README.md) | [简体中文](README.zh-CN.md) | **繁體中文**
 
-[下載安裝包 (v2.1.1)](https://github.com/shaojiaqi/CueKey/releases/tag/v2.1.1) · [核心能力](#核心能力) · [實機截圖展示](#實機截圖展示) · [快速上手](#快速上手) · [私隱與安全承諾](#私隱與安全承諾)
+[下載安裝包 (v2.2.0)](https://github.com/shaojiaqi/CueKey/releases/tag/v2.2.0) · [核心能力](#核心能力) · [實機截圖展示](#實機截圖展示) · [快速上手](#快速上手) · [私隱與安全承諾](#私隱與安全承諾)
 
 </div>
 
@@ -52,7 +52,11 @@
 ### 4. 跨語言母語助手 + 黃金拇指大語音區 + 端側靜音過濾
 - **母語意譯 + 外語候選附母語回譯覆核**：自動辨識對方語言並於研判卡頂部以母語顯示 **「原意」意譯**；候選自動跟隨對方語言（支援手動切換 `自動 / 普 / 粵 / EN`），當回覆語種與介面母語不同時，每條候選下方自動附上淺灰母語回譯方便核對語氣分寸。**點選候選嚴格只會上屏目標外語正文，絕唔會混入回譯文字。**
 - **黃金拇指大語音區**：待機狀態採用緊湊 `56dp` 2×2 快捷卡 + 佔據下方黃金拇指區嘅 **特大「按住講嘢」主面板**（整合 `[直出 | 潤色]` 切換、即時音量 dB／條形指示與向上推取消）；進入研判結果或「問 AI」狀態時自動收攏為順手嘅 `50dp` 語音列。
-- **跨機型雲端語音直出與潤色**：唔依賴 Google 語音服務，採用 16kHz 單聲道記憶體 WAV + OpenAI 相容 `/v1/audio/transcriptions`（支援 `SenseVoiceSmall` 及 `Qwen3-ASR-1.7B`，可選輕度去口癖）。`[直出]` 放手即刻出字並支援一鍵撤銷；`[潤色]` 直接講出母語想法，一鍵潤色成地道目標語言（如英文或香港粵語）並附母語回譯。
+- **三引擎語音辨識自由切換（v2.2.0 · 真正 0 Token 全離線）**：
+  1. **雲端 ASR**（預設）：OpenAI 相容 `/v1/audio/transcriptions`（支援 `SenseVoiceSmall` 及 `Qwen3-ASR-1.7B`，可選輕度去口癖）。
+  2. **系統端側離線語音**：Android 12+ 原生 `SpeechRecognizer.createOnDeviceSpeechRecognizer`（0 體積、0 Token），即時偵測目前裝置支援度。
+  3. **本機 Sherpa-ONNX SenseVoice（按需下載、全機型通用）**：APK 保持輕巧（約 60 MB，絕不內建百兆模型），按需一鍵下載量化 `SenseVoice int8` 模型（約 155 MB，支援沿用 GitHub 加速前綴）至私有目錄並可隨時刪除釋放空間；**Pixel 8 實測熱推理僅 89ms**，全離線支援中／英／粵語自動辨識與標點、0 Token 消耗。
+- **語音直出與潤色**：`[直出]` 放手即刻出字並支援一鍵撤銷；`[潤色]` 直接講出母語想法，一鍵潤色成地道目標語言並附母語回譯。
 - **端側 20ms PCM 本機靜音過濾（VAD Guard）**：錄音結束即時於本機分析峰值振幅、整體 RMS 及 20ms 有效語音幀，自動攔截純靜音、極微弱底噪與誤觸，**零 ASR／LLM 額度浪費**並於面板清楚顯示原因（含 `peak` 診斷值，絕唔靜默無反應）。
 
 ### 5. Material You 日夜主題、三語介面與鍵盤內「問 AI」
@@ -114,7 +118,7 @@
 
 ## 快速上手
 
-1. **下載安裝**：前往 [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/tag/v2.1.1) 下載 `CueKey-v2.1.1.apk` 並安裝（支援 Android 8.0+，建議 Android 11+ 以使用可選一鍵記憶體截圖）。日後新版本可直接喺 **「外觀與系統 → 檢查更新」** 一鍵升級。
+1. **下載安裝**：前往 [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/tag/v2.2.0) 下載 `CueKey-v2.2.0.apk` 並安裝（支援 Android 8.0+，建議 Android 11+ 以使用可選一鍵記憶體截圖）。日後新版本可直接喺 **「外觀與系統 → 檢查更新」** 一鍵升級。
 2. **設定自帶 API Key（BYOK）**：
    - 開啟 **CueKey 分寸鍵盤** → **「模型與語音」** 頁 → 一鍵套用 **SiliconFlow 預設**（或填寫任意 OpenAI 相容 Base URL，如 `https://api.siliconflow.cn/v1`）。
    - 推薦 SiliconFlow 模型組合：

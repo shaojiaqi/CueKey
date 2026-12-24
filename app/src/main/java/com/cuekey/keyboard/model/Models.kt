@@ -92,6 +92,13 @@ enum class ScreenshotEngineMode(val label: String) {
     ALWAYS_CLOUD_VL("始终使用云端 VL")
 }
 
+@Serializable
+enum class VoiceEngineType {
+    CLOUD_ASR,
+    SYSTEM_ON_DEVICE,
+    LOCAL_SHERPA_SENSEVOICE
+}
+
 enum class JudgeTrack(val label: String) {
     TRACK_A_LLM("Track A · LLM"),
     TRACK_B_JEV("Track B · Jev")
@@ -377,6 +384,7 @@ data class AiConfig(
     val fallbackTextModel: String = "",
     val visionModel: String = DEFAULT_VISION_MODEL,
     val asrModel: String = DEFAULT_ASR_MODEL,
+    val voiceEngineType: VoiceEngineType = VoiceEngineType.CLOUD_ASR,
     val voiceAutoCleanFillers: Boolean = true,
     val disableThinking: Boolean = true,
     val enableJevTrackB: Boolean = false,

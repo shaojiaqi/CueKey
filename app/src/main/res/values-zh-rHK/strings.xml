@@ -84,6 +84,26 @@
     <string name="support_dialog_scan_hint">可以先系統截圖保存，再打開微信「掃一掃」揀返相簿圖片識別。</string>
     <string name="support_btn_close">關閉</string>
 
+    <!-- 3-Engine Voice Recognition (v2.2.0) -->
+    <string name="voice_engine_title">語音辨識引擎（三引擎自由切換）</string>
+    <string name="voice_engine_cloud">雲端 ASR</string>
+    <string name="voice_engine_system">系統端側離線</string>
+    <string name="voice_engine_local_sherpa">本機 SenseVoice</string>
+    <string name="voice_system_on_device_ok">目前裝置已支援 Android 12+ 端側離線語音（0 體積 · 0 Token）</string>
+    <string name="voice_system_service_only">目前裝置僅提供標準系統語音服務（非 API 31 端側介面，可能需連線）</string>
+    <string name="voice_system_unavailable">目前裝置唔支援系統端側語音，建議切換「本機 SenseVoice」或「雲端 ASR」</string>
+    <string name="voice_local_not_downloaded">未下載 · 量化 SenseVoice int8（約 155 MB，支援中/英/粵語 + 自動標點，0 Token 全離線）</string>
+    <string name="voice_local_ready">已就緒 · 佔用 %1$s（本機全離線 · 0 Token）</string>
+    <string name="voice_local_btn_download">下載離線模型</string>
+    <string name="voice_local_btn_cancel">取消下載</string>
+    <string name="voice_local_btn_test">測試本機語音</string>
+    <string name="voice_local_btn_delete">刪除釋放空間</string>
+    <string name="voice_local_extracting">正在解壓模型檔案（只保留必要權重）…</string>
+    <string name="voice_local_deleted">已刪除本機 SenseVoice 模型並釋放空間</string>
+    <string name="ime_voice_local_model_missing">請先喺「模型與語音」下載本機 SenseVoice 模型</string>
+    <string name="ime_voice_local_loading_model">正在載入本機語音模型…</string>
+    <string name="ime_voice_local_decoding">本機離線識別中…</string>
+
     <!-- IME Top Bar & Modes -->
     <string name="ime_mode_reply">覆訊息</string>
     <string name="ime_mode_ask">問AI</string>

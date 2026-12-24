@@ -4,14 +4,14 @@
 
 **Judge first, then reply — a pluggable Scenario-Pack Android AI keyboard with on-device offline OCR, cross-lingual voice polish, and BYOK privacy.**
 
-[![Release](https://img.shields.io/github/v/release/shaojiaqi/CueKey?style=flat-square&color=4f6f44)](https://github.com/shaojiaqi/CueKey/releases/tag/v2.1.1)
+[![Release](https://img.shields.io/github/v/release/shaojiaqi/CueKey?style=flat-square&color=4f6f44)](https://github.com/shaojiaqi/CueKey/releases/tag/v2.2.0)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B%20(11%2B%20One--Tap%20Capture)-3ddc84?style=flat-square&logo=android&logoColor=white)](#quick-start)
-[![Tests](https://img.shields.io/badge/Unit%20Tests-84%20Passing-brightgreen?style=flat-square)](#build-from-source)
+[![Tests](https://img.shields.io/badge/Unit%20Tests-88%20Passing-brightgreen?style=flat-square)](#build-from-source)
 
 **English** | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md)
 
-[Download APK (v2.1.1)](https://github.com/shaojiaqi/CueKey/releases/tag/v2.1.1) · [Features](#key-capabilities) · [Screenshots](#real-device-screenshots) · [Quick Start](#quick-start) · [Privacy Pledge](#privacy--security-pledge)
+[Download APK (v2.2.0)](https://github.com/shaojiaqi/CueKey/releases/tag/v2.2.0) · [Features](#key-capabilities) · [Screenshots](#real-device-screenshots) · [Quick Start](#quick-start) · [Privacy Pledge](#privacy--security-pledge)
 
 </div>
 
@@ -54,7 +54,11 @@ Most "AI reply keyboards" make the same four mistakes:
 ### 4. Cross-Lingual Communication & Golden-Thumb Voice Engine
 - **Native Gist + Back-Translation Verification**: Automatically detects the other party's language, shows a native-language **Meaning (Gist)** inside the Judge card, drafts idiomatic replies in the target language (`Auto / Mandarin / HK Cantonese / English`), and renders a light-gray native back-translation underneath. **Tapping a candidate strictly commits ONLY the target-language reply text — never the back-translation.**
 - **Ergonomic Voice-First State Machine**: Idle mode pairs compact `56dp` 2×2 action cards with a full-width golden-thumb **Press-to-Talk Hero Panel** (live dB & bar loudness meter, `[Direct | Polish]` toggle, slide up to cancel). In Result / Ask AI modes, it collapses smoothly to a comfortable `50dp` voice bar.
-- **Speak Native → Polish into Target Language**: Hold to talk in `[Direct]` mode for cross-device cloud ASR dictation (`/v1/audio/transcriptions`, supporting `SenseVoiceSmall` & `Qwen3-ASR-1.7B` with optional filler cleaning, no Google voice service required) — or switch to `[Polish]` to speak your rough thoughts in your native language and get polished target-language replies with back-translation.
+- **3-Engine Voice Recognition (v2.2.0 — 0-Token Offline Ready)**: Freely switch between:
+  1. **Cloud ASR** (default): OpenAI-compatible `/v1/audio/transcriptions` (`SenseVoiceSmall` / `Qwen3-ASR-1.7B`).
+  2. **System On-Device Speech**: Android 12+ `SpeechRecognizer.createOnDeviceSpeechRecognizer` (`0 MB`, `0 tokens`) with real-time device capability detection.
+  3. **Local Sherpa-ONNX SenseVoice (On-Demand Offline)**: Downloads quantized `SenseVoice int8` (~155 MB archive, never bloated into the APK) directly to app-private storage (`filesDir/asr_models/sensevoice/`), delivering **89ms warm offline inference on Pixel 8** with ZH/EN/Cantonese auto-detection, auto-punctuation, and one-tap model deletion.
+- **Speak Native → Polish into Target Language**: Hold to talk in `[Direct]` mode for instant dictation — or switch to `[Polish]` to speak your rough thoughts in your native language and get polished target-language replies with back-translation.
 - **Local 20ms-Frame PCM Silence / VAD Guard**: Analyzes peak amplitude, overall RMS, and 20ms voiced frames on-device before uploading. True silence, ultra-quiet floor noise, or accidental taps are blocked locally with **0 ASR / LLM tokens spent** and explicit diagnostic feedback.
 
 ### 5. Material You DayNight, Trilingual UI & Anywhere "Ask AI"
@@ -116,7 +120,7 @@ All screenshots were captured on a **Google Pixel 8** using desensitized sandbox
 
 ## Quick Start
 
-1. **Download & Install**: Grab `CueKey-v2.1.1.apk` from [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/tag/v2.1.1) and install on Android 8.0+ (Android 11+ recommended for optional One-Tap In-Memory Capture). Future updates can be downloaded and installed right inside **Appearance & System → Check for Updates**.
+1. **Download & Install**: Grab `CueKey-v2.2.0.apk` from [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/tag/v2.2.0) and install on Android 8.0+ (Android 11+ recommended for optional One-Tap In-Memory Capture). Future updates can be downloaded and installed right inside **Appearance & System → Check for Updates**.
 2. **Configure Your Own API Key (BYOK)**:
    - Open **CueKey** → **Models & Voice** tab → tap the SiliconFlow preset (or enter any OpenAI-compatible Base URL such as `https://api.siliconflow.cn/v1` or `https://api.openai.com/v1`).
    - Example SiliconFlow stack:

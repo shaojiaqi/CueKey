@@ -952,11 +952,13 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:text="语音识别模型（云端 ASR · 免切系统键盘）"
-                        android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="12sp" />
+                        android:layout_marginTop="14dp"
+                        android:text="@string/voice_engine_title"
+                        android:textColor="?attr/colorOnSurface"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
 
+                    <!-- 3-Engine Voice Selector -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -964,44 +966,224 @@
                         android:orientation="horizontal">
 
                         <TextView
-                            android:id="@+id/btnAsrSenseVoice"
+                            android:id="@+id/btnVoiceEngineCloud"
                             android:layout_width="0dp"
                             android:layout_height="34dp"
-                            android:layout_marginEnd="6dp"
-                            android:layout_weight="1"
+                            android:layout_marginEnd="5dp"
+                            android:layout_weight="0.9"
                             android:background="@drawable/bg_chip_selected"
+                            android:ellipsize="end"
                             android:gravity="center"
-                            android:text="SenseVoiceSmall"
+                            android:maxLines="1"
+                            android:paddingHorizontal="4dp"
+                            android:text="@string/voice_engine_cloud"
                             android:textColor="?attr/colorOnPrimary"
-                            android:textSize="12sp" />
+                            android:textSize="11.5sp" />
 
                         <TextView
-                            android:id="@+id/btnAsrQwen3"
+                            android:id="@+id/btnVoiceEngineSystem"
                             android:layout_width="0dp"
                             android:layout_height="34dp"
-                            android:layout_weight="1"
+                            android:layout_marginEnd="5dp"
+                            android:layout_weight="1.05"
                             android:background="@drawable/bg_chip_default"
+                            android:ellipsize="end"
                             android:gravity="center"
-                            android:text="Qwen3-ASR-1.7B"
+                            android:maxLines="1"
+                            android:paddingHorizontal="4dp"
+                            android:text="@string/voice_engine_system"
                             android:textColor="?attr/colorOnSurface"
-                            android:textSize="12sp" />
+                            android:textSize="11.5sp" />
+
+                        <TextView
+                            android:id="@+id/btnVoiceEngineLocal"
+                            android:layout_width="0dp"
+                            android:layout_height="34dp"
+                            android:layout_weight="1.15"
+                            android:background="@drawable/bg_chip_default"
+                            android:ellipsize="end"
+                            android:gravity="center"
+                            android:maxLines="1"
+                            android:paddingHorizontal="4dp"
+                            android:text="@string/voice_engine_local_sherpa"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="11.5sp" />
                     </LinearLayout>
 
-                    <EditText
-                        android:id="@+id/etAsrModel"
+                    <!-- Sub-panel 1: Cloud ASR -->
+                    <LinearLayout
+                        android:id="@+id/voiceCloudPanel"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:hint="FunAudioLLM/SenseVoiceSmall"
-                        android:inputType="text"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="14sp" />
+                        android:layout_marginTop="8dp"
+                        android:orientation="vertical">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/btnAsrSenseVoice"
+                                android:layout_width="0dp"
+                                android:layout_height="34dp"
+                                android:layout_marginEnd="6dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_chip_selected"
+                                android:gravity="center"
+                                android:text="SenseVoiceSmall"
+                                android:textColor="?attr/colorOnPrimary"
+                                android:textSize="12sp" />
+
+                            <TextView
+                                android:id="@+id/btnAsrQwen3"
+                                android:layout_width="0dp"
+                                android:layout_height="34dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_chip_default"
+                                android:gravity="center"
+                                android:text="Qwen3-ASR-1.7B"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+
+                        <EditText
+                            android:id="@+id/etAsrModel"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:hint="FunAudioLLM/SenseVoiceSmall"
+                            android:inputType="text"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="14sp" />
+                    </LinearLayout>
+
+                    <!-- Sub-panel 2: System On-Device Speech Status -->
+                    <LinearLayout
+                        android:id="@+id/voiceSystemPanel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_badge_neutral"
+                        android:orientation="vertical"
+                        android:padding="10dp"
+                        android:visibility="gone">
+
+                        <TextView
+                            android:id="@+id/tvSystemVoiceStatus"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="12.5sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <!-- Sub-panel 3: Local Sherpa-ONNX SenseVoice On-Demand Model Manager -->
+                    <LinearLayout
+                        android:id="@+id/voiceLocalSherpaPanel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_badge_neutral"
+                        android:orientation="vertical"
+                        android:padding="12dp"
+                        android:visibility="gone">
+
+                        <TextView
+                            android:id="@+id/tvLocalModelStatus"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/voice_local_not_downloaded"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="12.5sp"
+                            android:textStyle="bold" />
+
+                        <ProgressBar
+                            android:id="@+id/pbLocalModelDownload"
+                            style="@android:style/Widget.ProgressBar.Horizontal"
+                            android:layout_width="match_parent"
+                            android:layout_height="8dp"
+                            android:layout_marginTop="8dp"
+                            android:max="100"
+                            android:visibility="gone" />
+
+                        <TextView
+                            android:id="@+id/tvLocalModelProgress"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:textColor="?attr/colorPrimary"
+                            android:textSize="11.5sp"
+                            android:visibility="gone" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:orientation="horizontal">
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnDownloadLocalModel"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="@string/voice_local_btn_download"
+                                android:textSize="12.5sp" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnCancelLocalModelDownload"
+                                style="@style/Widget.Material3.Button.OutlinedButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="6dp"
+                                android:text="@string/voice_local_btn_cancel"
+                                android:textSize="12sp"
+                                android:visibility="gone" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/localModelReadyActions"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:orientation="horizontal"
+                            android:visibility="gone">
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnTestLocalVoice"
+                                style="@style/Widget.Material3.Button.TonalButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="6dp"
+                                android:layout_weight="1"
+                                android:text="@string/voice_local_btn_test"
+                                android:textSize="12sp" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnDeleteLocalModel"
+                                style="@style/Widget.Material3.Button.OutlinedButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="@string/voice_local_btn_delete"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/tvLocalVoiceTestResult"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:textSize="12sp"
+                            android:visibility="gone" />
+                    </LinearLayout>
 
                     <com.google.android.material.switchmaterial.SwitchMaterial
                         android:id="@+id/switchVoiceCleanFillers"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
+                        android:layout_marginTop="6dp"
                         android:checked="true"
                         android:text="语音轻度去口癖（去掉「嗯、呃、那个、就是说」等口水词）"
                         android:textColor="?attr/colorOnSurface"
