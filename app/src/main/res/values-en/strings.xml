@@ -55,6 +55,25 @@
     <string name="backup_btn_export">Export Backup</string>
     <string name="backup_btn_restore">Restore Backup</string>
 
+    <!-- In-App GitHub Releases Update -->
+    <string name="update_section_title">App Updates (GitHub Releases)</string>
+    <string name="update_current_version">Current version v%1$s</string>
+    <string name="update_btn_check">Check for Updates</string>
+    <string name="update_checking">Checking GitHub Releases…</string>
+    <string name="update_up_to_date">You are up to date (v%1$s)</string>
+    <string name="update_available_banner">New version v%1$s available · Tap to update</string>
+    <string name="update_available_title">Update Available: v%1$s</string>
+    <string name="update_mirror_label">GitHub Download Mirror Prefix (Optional)</string>
+    <string name="update_mirror_hint">Leave blank for direct GitHub download</string>
+    <string name="update_btn_save_mirror">Save Mirror</string>
+    <string name="update_mirror_saved">Download mirror prefix saved</string>
+    <string name="update_btn_download_install">Download &amp; Install</string>
+    <string name="update_btn_open_browser">Open Release in Browser</string>
+    <string name="update_btn_later">Later</string>
+    <string name="update_downloading_title">Downloading CueKey v%1$s</string>
+    <string name="update_btn_cancel_download">Cancel Download</string>
+    <string name="update_install_perm_needed">Please allow installing unknown apps; CueKey will resume installation upon return</string>
+
     <!-- IME Top Bar & Modes -->
     <string name="ime_mode_reply">Reply</string>
     <string name="ime_mode_ask">Ask AI</string>

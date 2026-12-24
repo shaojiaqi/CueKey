@@ -387,7 +387,8 @@ data class AiConfig(
     val keyboardHeightPercent: Int = DEFAULT_KEYBOARD_HEIGHT_PERCENT,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val colorPalette: ColorPalette = ColorPalette.DYNAMIC,
-    val appLanguage: AppLanguage = AppLanguage.ZH_CN
+    val appLanguage: AppLanguage = AppLanguage.ZH_CN,
+    val updateMirrorPrefix: String = ""
 ) {
     fun normalizedKeyboardHeightPercent(): Int = clampKeyboardHeightPercent(keyboardHeightPercent)
 

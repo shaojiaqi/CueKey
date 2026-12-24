@@ -55,6 +55,25 @@
     <string name="backup_btn_export">匯出本地備份</string>
     <string name="backup_btn_restore">還原本地備份</string>
 
+    <!-- In-App GitHub Releases Update -->
+    <string name="update_section_title">應用程式更新（GitHub Releases）</string>
+    <string name="update_current_version">目前版本 v%1$s</string>
+    <string name="update_btn_check">檢查更新</string>
+    <string name="update_checking">正在連線 GitHub 檢查最新版本…</string>
+    <string name="update_up_to_date">已經係最新版本（v%1$s）</string>
+    <string name="update_available_banner">發現新版本 v%1$s · 撳呢度更新</string>
+    <string name="update_available_title">發現新版本 v%1$s</string>
+    <string name="update_mirror_label">GitHub 下載加速前綴（可選，留空直連）</string>
+    <string name="update_mirror_hint">留空直連 GitHub，或填寫自訂鏡像前綴</string>
+    <string name="update_btn_save_mirror">儲存加速前綴</string>
+    <string name="update_mirror_saved">下載加速前綴已儲存</string>
+    <string name="update_btn_download_install">即刻下載安裝</string>
+    <string name="update_btn_open_browser">瀏覽器開啟 Release</string>
+    <string name="update_btn_later">遲啲先算</string>
+    <string name="update_downloading_title">正在下載 CueKey v%1$s</string>
+    <string name="update_btn_cancel_download">取消下載</string>
+    <string name="update_install_perm_needed">請先允許「安裝未知應用程式」權限，返回後會自動繼續安裝</string>
+
     <!-- IME Top Bar & Modes -->
     <string name="ime_mode_reply">覆訊息</string>
     <string name="ime_mode_ask">問AI</string>

@@ -4,14 +4,14 @@
 
 **Judge first, then reply — a pluggable Scenario-Pack Android AI keyboard with on-device offline OCR, cross-lingual voice polish, and BYOK privacy.**
 
-[![Release](https://img.shields.io/github/v/release/shaojiaqi/CueKey?style=flat-square&color=4f6f44)](https://github.com/shaojiaqi/CueKey/releases/tag/v2.0.2)
+[![Release](https://img.shields.io/github/v/release/shaojiaqi/CueKey?style=flat-square&color=4f6f44)](https://github.com/shaojiaqi/CueKey/releases/tag/v2.1.0)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B%20(11%2B%20One--Tap%20Capture)-3ddc84?style=flat-square&logo=android&logoColor=white)](#quick-start)
-[![Tests](https://img.shields.io/badge/Unit%20Tests-74%20Passing-brightgreen?style=flat-square)](#build-from-source)
+[![Tests](https://img.shields.io/badge/Unit%20Tests-81%20Passing-brightgreen?style=flat-square)](#build-from-source)
 
 **English** | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md)
 
-[Download APK (v2.0.2)](https://github.com/shaojiaqi/CueKey/releases/tag/v2.0.2) · [Features](#key-capabilities) · [Screenshots](#real-device-screenshots) · [Quick Start](#quick-start) · [Privacy Pledge](#privacy--security-pledge)
+[Download APK (v2.1.0)](https://github.com/shaojiaqi/CueKey/releases/tag/v2.1.0) · [Features](#key-capabilities) · [Screenshots](#real-device-screenshots) · [Quick Start](#quick-start) · [Privacy Pledge](#privacy--security-pledge)
 
 </div>
 
@@ -61,6 +61,7 @@ Most "AI reply keyboards" make the same four mistakes:
 - **Material 3 DayNight + Android 12+ Material You Dynamic Color**: Supports `System / Light / Dark` modes and `Material You Dynamic / Slate Blue / Warm Paper` palettes, synchronized live between the companion app and the IME.
 - **Native Trilingual UI**: Full localization in **Simplified Chinese (`zh-CN`)**, **Hong Kong Cantonese (`zh-HK`)**, and **English (`en`)**.
 - **Built-in "Ask AI" Multi-Turn Mode**: Toggle `Reply | Ask AI` on the keyboard top bar to query AI from your input box, voice, clipboard, or screenshot inside any app — responses stay strictly inside the keyboard panel until you choose Append, Replace, or Copy.
+- **In-App GitHub Releases Auto-Update (v2.1.0)**: Quietly checks `shaojiaqi/CueKey` Releases (throttled to 6 hours on launch, non-intrusive Home banner only when newer) or manually under **Appearance & System**, streams verified APKs (`PK\x03\x04` magic-byte check) into app-private `cacheDir/updates/` with optional custom mirror prefix, and invokes Android's native installer via `FileProvider`.
 
 ---
 
@@ -115,7 +116,7 @@ All screenshots were captured on a **Google Pixel 8** using desensitized sandbox
 
 ## Quick Start
 
-1. **Download & Install**: Grab `CueKey-v2.0.2.apk` from [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/tag/v2.0.2) and install on Android 8.0+ (Android 11+ recommended for optional One-Tap In-Memory Capture).
+1. **Download & Install**: Grab `CueKey-v2.1.0.apk` from [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/tag/v2.1.0) and install on Android 8.0+ (Android 11+ recommended for optional One-Tap In-Memory Capture). Future updates can be downloaded and installed right inside **Appearance & System → Check for Updates**.
 2. **Configure Your Own API Key (BYOK)**:
    - Open **CueKey** → **Models & Voice** tab → tap the SiliconFlow preset (or enter any OpenAI-compatible Base URL such as `https://api.siliconflow.cn/v1` or `https://api.openai.com/v1`).
    - Example SiliconFlow stack:

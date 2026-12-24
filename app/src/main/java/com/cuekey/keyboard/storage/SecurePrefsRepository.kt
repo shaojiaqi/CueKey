@@ -88,6 +88,13 @@ class SecurePrefsRepository(context: Context) {
         return updated
     }
 
+    fun getLastSilentUpdateCheckMs(): Long =
+        appPrefs.getLong(KEY_LAST_SILENT_UPDATE_CHECK_MS, 0L)
+
+    fun setLastSilentUpdateCheckMs(timestampMs: Long) {
+        appPrefs.edit().putLong(KEY_LAST_SILENT_UPDATE_CHECK_MS, timestampMs).apply()
+    }
+
     fun registerConfigChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
         appPrefs.registerOnSharedPreferenceChangeListener(listener)
     }
@@ -338,6 +345,7 @@ class SecurePrefsRepository(context: Context) {
         private const val KEY_PERSONAS = "persona_profiles_json"
         private const val KEY_ACTIVE_PERSONA_ID = "active_persona_id"
         private const val KEY_TONES = "tone_styles_json"
+        private const val KEY_LAST_SILENT_UPDATE_CHECK_MS = "last_silent_update_check_ms"
 
         private val profileJson = Json {
             ignoreUnknownKeys = true

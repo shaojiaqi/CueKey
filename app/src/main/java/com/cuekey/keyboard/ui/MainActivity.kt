@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.LayoutInflater
@@ -14,6 +15,7 @@ import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -43,7 +45,16 @@ import com.cuekey.keyboard.model.SelfProfile
 import com.cuekey.keyboard.model.ThemeMode
 import com.cuekey.keyboard.model.ToneStyle
 import com.cuekey.keyboard.storage.SecurePrefsRepository
+import com.cuekey.keyboard.update.ApkUpdateDownloader
+import com.cuekey.keyboard.update.GitHubReleaseUpdater
+import com.cuekey.keyboard.update.ReleaseInfo
+import com.cuekey.keyboard.update.UpdateCheckResult
+import com.cuekey.keyboard.update.UpdateThrottle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import java.io.File
 import java.util.UUID
 
 class MainActivity : AppCompatActivity() {
@@ -53,10 +64,28 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var repository: SecurePrefsRepository
     private val apiClient = AiApiClient()
+    private val releaseUpdater = GitHubReleaseUpdater()
     private var selectedReplyLanguage: ReplyLanguage = ReplyLanguage.AUTO
     private var selectedScreenshotEngine: ScreenshotEngineMode = ScreenshotEngineMode.OFFLINE_OCR_FIRST
     private var updatingHeightSeekBar = false
     private var currentProfileSubTab = ProfileSubTab.SELF
+    private var discoveredUpdateRelease: ReleaseInfo? = null
+    private var pendingInstallApkFile: File? = null
+    private var activeDownloadJob: Job? = null
+
+    private val unknownSourcesPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        val apk = pendingInstallApkFile
+        if (apk != null && apk.exists()) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()) {
+                pendingInstallApkFile = null
+                launchApkInstaller(apk)
+            } else {
+                Toast.makeText(this, getString(R.string.update_install_perm_needed), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     private val mediaPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -162,6 +191,12 @@ class MainActivity : AppCompatActivity() {
         setupProfilesTab()
         setupModelTab()
         setupAppearanceTab()
+
+        // Clean stale cached update APKs on startup and perform 6h-throttled silent release check
+        lifecycleScope.launch(Dispatchers.IO) {
+            ApkUpdateDownloader.cleanupCachedApks(applicationContext)
+        }
+        maybeRunSilentUpdateCheck()
 
         val initialTab = intent?.getStringExtra("tab")
         when (initialTab) {
@@ -906,9 +941,193 @@ class MainActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(seekBar: SeekBar?) {}
         })
 
+        binding.homeUpdateBanner.setOnClickListener {
+            discoveredUpdateRelease?.let { showUpdateAvailableDialog(it) }
+        }
         binding.btnExportFullBackup.setOnClickListener { showExportBackupDialog() }
         binding.btnRestoreFullBackup.setOnClickListener { showRestoreBackupDialog() }
+
+        binding.tvCurrentVersionBadge.text = "v${BuildConfig.VERSION_NAME}"
+        binding.btnCheckAppUpdate.setOnClickListener {
+            saveUpdateMirrorPrefixQuietly()
+            checkUpdates(silent = false)
+        }
+        binding.btnSaveUpdateMirror.setOnClickListener {
+            saveUpdateMirrorPrefixQuietly()
+            Toast.makeText(this, getString(R.string.update_mirror_saved), Toast.LENGTH_SHORT).show()
+        }
         loadAppearanceControls()
+    }
+
+    private fun saveUpdateMirrorPrefixQuietly() {
+        val prefix = binding.etUpdateMirrorPrefix.text?.toString()?.trim().orEmpty()
+        val current = repository.getConfig()
+        if (current.updateMirrorPrefix != prefix) {
+            repository.saveConfig(current.copy(updateMirrorPrefix = prefix))
+        }
+    }
+
+    private fun maybeRunSilentUpdateCheck() {
+        val now = System.currentTimeMillis()
+        if (!UpdateThrottle.shouldRunSilentCheck(repository.getLastSilentUpdateCheckMs(), now)) return
+        repository.setLastSilentUpdateCheckMs(now)
+        checkUpdates(silent = true)
+    }
+
+    private fun checkUpdates(silent: Boolean) {
+        if (!silent) {
+            binding.btnCheckAppUpdate.isEnabled = false
+            binding.tvUpdateStatus.text = getString(R.string.update_checking)
+        }
+        val mirrorPrefix = repository.getConfig().updateMirrorPrefix
+        lifecycleScope.launch {
+            val result = releaseUpdater.checkLatestRelease(
+                currentVersion = BuildConfig.VERSION_NAME,
+                mirrorPrefix = mirrorPrefix
+            )
+            if (!silent) {
+                binding.btnCheckAppUpdate.isEnabled = true
+            }
+            when (result) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    discoveredUpdateRelease = result.release
+                    binding.homeUpdateBanner.visibility = View.VISIBLE
+                    binding.tvHomeUpdateBanner.text =
+                        getString(R.string.update_available_banner, result.release.versionName)
+                    binding.tvUpdateStatus.text =
+                        getString(R.string.update_available_banner, result.release.versionName)
+                    if (!silent) {
+                        showUpdateAvailableDialog(result.release)
+                    }
+                }
+                is UpdateCheckResult.UpToDate -> {
+                    discoveredUpdateRelease = null
+                    binding.homeUpdateBanner.visibility = View.GONE
+                    val msg = getString(R.string.update_up_to_date, result.currentVersion)
+                    if (!silent) {
+                        binding.tvUpdateStatus.text = msg
+                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                    }
+                }
+                is UpdateCheckResult.Error -> {
+                    if (!silent) {
+                        binding.tvUpdateStatus.text = result.message
+                        Toast.makeText(this@MainActivity, result.message, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showUpdateAvailableDialog(release: ReleaseInfo) {
+        val sizeText = ApkUpdateDownloader.formatBytes(release.apkSizeBytes)
+        val notes = release.releaseNotes.ifBlank { release.apkName }.take(1200)
+        val message = buildString {
+            append("${release.apkName} ($sizeText)\n\n")
+            append(notes)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.update_available_title, release.versionName))
+            .setMessage(message)
+            .setPositiveButton(getString(R.string.update_btn_download_install)) { _, _ ->
+                startApkDownloadAndInstall(release)
+            }
+            .setNeutralButton(getString(R.string.update_btn_open_browser)) { _, _ ->
+                val url = release.htmlUrl.ifBlank { "https://github.com/shaojiaqi/CueKey/releases/latest" }
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            }
+            .setNegativeButton(getString(R.string.update_btn_later), null)
+            .show()
+    }
+
+    private fun startApkDownloadAndInstall(release: ReleaseInfo) {
+        activeDownloadJob?.cancel()
+        val dp = resources.displayMetrics.density
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((22 * dp).toInt(), (16 * dp).toInt(), (22 * dp).toInt(), (8 * dp).toInt())
+        }
+        val progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            isIndeterminate = false
+        }
+        val tvProgress = TextView(this).apply {
+            text = "0.0 MB / ${ApkUpdateDownloader.formatBytes(release.apkSizeBytes)} (0%)"
+            textSize = 13f
+            setPadding(0, (10 * dp).toInt(), 0, 0)
+        }
+        container.addView(progressBar)
+        container.addView(tvProgress)
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(getString(R.string.update_downloading_title, release.versionName))
+            .setView(container)
+            .setCancelable(false)
+            .setNegativeButton(getString(R.string.update_btn_cancel_download)) { _, _ ->
+                activeDownloadJob?.cancel()
+                binding.tvUpdateStatus.text = "已取消下载更新"
+            }
+            .create()
+        dialog.show()
+
+        activeDownloadJob = lifecycleScope.launch {
+            try {
+                val mirrorPrefix = repository.getConfig().updateMirrorPrefix
+                val effectiveUrl = GitHubReleaseUpdater.applyMirrorPrefix(release.apkDownloadUrl, mirrorPrefix)
+                val downloadResult = ApkUpdateDownloader.downloadApk(
+                    context = applicationContext,
+                    downloadUrl = effectiveUrl,
+                    assetName = release.apkName,
+                    expectedSizeBytes = release.apkSizeBytes
+                ) { downloaded, total, percent ->
+                    runOnUiThread {
+                        if (percent in 0..100) {
+                            progressBar.isIndeterminate = false
+                            progressBar.progress = percent
+                            tvProgress.text =
+                                "${ApkUpdateDownloader.formatBytes(downloaded)} / ${ApkUpdateDownloader.formatBytes(total)} ($percent%)"
+                        } else {
+                            progressBar.isIndeterminate = true
+                            tvProgress.text = "${ApkUpdateDownloader.formatBytes(downloaded)}…"
+                        }
+                    }
+                }
+                dialog.dismiss()
+                downloadResult
+                    .onSuccess { apkFile ->
+                        binding.tvUpdateStatus.text = "安装包已就绪，正在唤起系统安装器…"
+                        launchApkInstaller(apkFile)
+                    }
+                    .onFailure { err ->
+                        val msg = err.message ?: "下载失败，请稍后重试"
+                        binding.tvUpdateStatus.text = msg
+                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+                    }
+            } catch (_: CancellationException) {
+                if (dialog.isShowing) dialog.dismiss()
+            }
+        }
+    }
+
+    private fun launchApkInstaller(apkFile: File) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            pendingInstallApkFile = apkFile
+            Toast.makeText(this, getString(R.string.update_install_perm_needed), Toast.LENGTH_LONG).show()
+            val intent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:$packageName")
+            )
+            unknownSourcesPermissionLauncher.launch(intent)
+            return
+        }
+        try {
+            val installIntent = ApkUpdateDownloader.buildInstallIntent(this, apkFile)
+            startActivity(installIntent)
+        } catch (e: Exception) {
+            val msg = "无法唤起系统安装器：${e.message ?: "未知错误"}"
+            binding.tvUpdateStatus.text = msg
+            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun updateThemeMode(mode: ThemeMode) {
@@ -958,6 +1177,10 @@ class MainActivity : AppCompatActivity() {
             )
         )
         renderKeyboardHeightUi(config.normalizedKeyboardHeightPercent())
+        binding.tvCurrentVersionBadge.text = "v${BuildConfig.VERSION_NAME}"
+        if (binding.etUpdateMirrorPrefix.text?.toString().orEmpty() != config.updateMirrorPrefix) {
+            binding.etUpdateMirrorPrefix.setText(config.updateMirrorPrefix)
+        }
     }
 
     private fun applyAndSaveKeyboardHeight(percent: Int) {

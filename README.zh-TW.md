@@ -4,14 +4,14 @@
 
 **先睇局勢，再畀有分寸嘅建議 —— 可插拔場景包、端側離線 OCR、跨語言語音潤色、BYOK 私隱可控嘅 Android AI 輸入法**
 
-[![Release](https://img.shields.io/github/v/release/shaojiaqi/CueKey?style=flat-square&color=4f6f44)](https://github.com/shaojiaqi/CueKey/releases/tag/v2.0.2)
+[![Release](https://img.shields.io/github/v/release/shaojiaqi/CueKey?style=flat-square&color=4f6f44)](https://github.com/shaojiaqi/CueKey/releases/tag/v2.1.0)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B%20(11%2B%20支援一鍵截圖)-3ddc84?style=flat-square&logo=android&logoColor=white)](#快速上手)
-[![Tests](https://img.shields.io/badge/單元測試-74%20全數通過-brightgreen?style=flat-square)](#原始碼建置指南)
+[![Tests](https://img.shields.io/badge/單元測試-81%20全數通過-brightgreen?style=flat-square)](#原始碼建置指南)
 
 [English](README.md) | [简体中文](README.zh-CN.md) | **繁體中文**
 
-[下載安裝包 (v2.0.2)](https://github.com/shaojiaqi/CueKey/releases/tag/v2.0.2) · [核心能力](#核心能力) · [實機截圖展示](#實機截圖展示) · [快速上手](#快速上手) · [私隱與安全承諾](#私隱與安全承諾)
+[下載安裝包 (v2.1.0)](https://github.com/shaojiaqi/CueKey/releases/tag/v2.1.0) · [核心能力](#核心能力) · [實機截圖展示](#實機截圖展示) · [快速上手](#快速上手) · [私隱與安全承諾](#私隱與安全承諾)
 
 </div>
 
@@ -59,6 +59,7 @@
 - **Material 3 日夜自適應 + Android 12+ Material You 動態取色**：支援 `跟隨系統 / 淺色 / 深色` 與 `Material You 動態取色 / 石墨青灰 / 暖紙米灰` 三套配色，主 App 與鍵盤即時同步。
 - **原生三語介面**：完整支援 **香港粵語（`zh-rHK`）**、**簡體中文（`zh-rCN`）** 與 **English**；主 App 收斂為簡潔 4-Tab（`主頁` / `對象與場景` / `模型與語音` / `外觀與系統`）。
 - **鍵盤內「問 AI」多輪對話**：頂欄一鍵切換 `覆訊息 | 問AI`，隨時喺任何 App 內透過輸入框、語音、剪貼板或截圖直接問 AI；回答只顯示於鍵盤面板內絕唔發畀對方，滿意後可一鍵追加填入、替換輸入框或複製。
+- **GitHub Releases 應用程式內自動更新（v2.1.0）**：啟動時背景 6 小時節流靜默檢查（只有新版本時先喺主頁顯示輕巧提示條，絕唔強彈），或於「外觀與系統」頁一鍵檢查更新；串流下載至私有 `cacheDir/updates/`，校驗 APK 魔數（`PK\x03\x04`）後經 `FileProvider` 一鍵喚起系統覆蓋安裝，支援可選自訂下載加速前綴。
 
 ---
 
@@ -113,7 +114,7 @@
 
 ## 快速上手
 
-1. **下載安裝**：前往 [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/tag/v2.0.2) 下載 `CueKey-v2.0.2.apk` 並安裝（支援 Android 8.0+，建議 Android 11+ 以使用可選一鍵記憶體截圖）。
+1. **下載安裝**：前往 [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/tag/v2.1.0) 下載 `CueKey-v2.1.0.apk` 並安裝（支援 Android 8.0+，建議 Android 11+ 以使用可選一鍵記憶體截圖）。日後新版本可直接喺 **「外觀與系統 → 檢查更新」** 一鍵升級。
 2. **設定自帶 API Key（BYOK）**：
    - 開啟 **CueKey 分寸鍵盤** → **「模型與語音」** 頁 → 一鍵套用 **SiliconFlow 預設**（或填寫任意 OpenAI 相容 Base URL，如 `https://api.siliconflow.cn/v1`）。
    - 推薦 SiliconFlow 模型組合：
