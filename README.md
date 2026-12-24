@@ -7,11 +7,11 @@
 [![Release](https://img.shields.io/github/v/release/shaojiaqi/CueKey?style=flat-square&color=4f6f44)](https://github.com/shaojiaqi/CueKey/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B%20(11%2B%20One--Tap%20Capture)-3ddc84?style=flat-square&logo=android&logoColor=white)](#quick-start)
-[![Tests](https://img.shields.io/badge/Unit%20Tests-106%20Passing-brightgreen?style=flat-square)](#build-from-source)
+[![Tests](https://img.shields.io/badge/Unit%20Tests-112%20Passing-brightgreen?style=flat-square)](#build-from-source)
 
 **English** | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md)
 
-[Download APK (v2.2.4)](https://github.com/shaojiaqi/CueKey/releases/latest) · [Product Page](https://jiaqi.chat/cuekey/) · [Chinese Tech Handbook](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) · [Use Cases](#typical-use-cases) · [Capabilities](#capabilities-by-priority) · [Screenshots](#real-device-screenshots) · [Quick Start](#quick-start) · [Privacy Pledge](#privacy--security-pledge)
+[Download APK (v2.2.5)](https://github.com/shaojiaqi/CueKey/releases/latest) · [Product Page](https://jiaqi.chat/cuekey/) · [Chinese Tech Handbook](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) · [Use Cases](#typical-use-cases) · [Capabilities](#capabilities-by-priority) · [Screenshots](#real-device-screenshots) · [Quick Start](#quick-start) · [Privacy Pledge](#privacy--security-pledge)
 
 </div>
 
@@ -119,7 +119,7 @@ All screenshots were captured on a **Google Pixel 8** using desensitized sandbox
 
 ## Quick Start
 
-1. **Download & Install**: Grab `CueKey-v2.2.4.apk` (`~58.7 MB`) from [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/latest) and install on Android 8.0+ (Android 11+ recommended for optional One-Tap In-Memory Capture). Future releases can be installed directly via **Appearance & System → Check for Updates**.
+1. **Download & Install**: Grab `CueKey-v2.2.5.apk` (`~58.7 MB`) from [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/latest) and install on Android 8.0+ (Android 11+ recommended for optional One-Tap In-Memory Capture). Future releases can be installed directly via **Appearance & System → Check for Updates**.
 2. **Configure Your Own API Key (BYOK)**:
    - Open **CueKey** → **Models & Voice** tab → tap the SiliconFlow preset (or enter any OpenAI-compatible Base URL such as `https://api.siliconflow.cn/v1` or `https://api.openai.com/v1`).
    - Example SiliconFlow stack:

@@ -49,7 +49,8 @@ data class ParsedChatScreenshot(
     val totalCharCount: Int,
     val looksLikeImageHeavy: Boolean,
     val rawLineCount: Int,
-    val timestamps: List<String> = emptyList()
+    val timestamps: List<String> = emptyList(),
+    val isGroupChat: Boolean = false
 )
 
 /**
@@ -59,9 +60,13 @@ data class ParsedChatScreenshot(
 object ChatScreenshotLayoutParser {
 
     private const val STATUS_BAR_MAX_Y = 0.045f
-    private const val HEADER_MAX_Y = 0.135f
+    private const val HEADER_MAX_Y = 0.105f
+    private const val HEADER_CORE_MIN_Y = 0.045f
+    private const val HEADER_CORE_MAX_Y = 0.095f
     private const val BOTTOM_INPUT_MIN_Y = 0.88f
     const val IMAGE_HEAVY_CHAR_THRESHOLD = 12
+    const val IMAGE_PLACEHOLDER = "[图片]"
+    private const val TINY_IMAGE_HEIGHT_RATIO_TO_BODY = 0.50f
 
     private val timestampRegex = Regex(
         "^(?:" +
@@ -116,6 +121,14 @@ object ChatScreenshotLayoutParser {
     private val quoteBarPrefixRegex = Regex("^([^:：\\n]{1,22})([:：])\\s*(\\S.*)$")
     private val nonQuoteSchemeRegex = Regex("^(?:https?|ftp|mailto|tel|file|ssh|\\d{1,2})$", RegexOption.IGNORE_CASE)
     private val voiceDurationRegex = Regex("^\\d{1,3}\\s*[\"”'’″]+$")
+    private val headerFileStatusNoiseRegex = Regex(
+        "(?:(?:^|[^A-Za-z])\\d+(?:\\.\\d+)?\\s*(?:KB|MB|GB|TB)(?![A-Za-z])|未下载|已下载|已过期|下载中|正在下载|已失效|查看原图)",
+        RegexOption.IGNORE_CASE
+    )
+    private val standaloneFileCardStatusRegex = Regex(
+        "^(?:\\d+(?:\\.\\d+)?\\s*(?:KB|MB|GB|TB)(?:\\s*(?:未下载|已下载|已过期|下载中|正在下载|已失效))?|未下载|已下载|已过期|下载中|正在下载|已失效|查看原图)$",
+        RegexOption.IGNORE_CASE
+    )
 
     fun parse(rawLines: List<OcrTextLine>): ParsedChatScreenshot {
         val cleaned = rawLines
@@ -159,6 +172,7 @@ object ChatScreenshotLayoutParser {
             if (line.topRatio <= headerCutoffY) continue
             if (isSystemNotice(line)) continue
             if (isBottomChromeLine(line.text)) continue
+            if (isStandaloneFileCardStatus(line.text)) continue
             if (isChatTimestamp(line)) {
                 timestampLines.add(line)
             } else {
@@ -174,12 +188,16 @@ object ChatScreenshotLayoutParser {
         // 5. Reconcile wrapped trailing short lines inside multi-line right-aligned SELF bubbles
         //    (e.g., a short URL tail or short final line left-aligned inside a green bubble with centerX < 0.5)
         val timestampYs = timestampLines.map { it.topRatio }
-        val classified = reconcileSameBubbleContinuations(initialClassified, timestampYs)
+        val reconciled = reconcileSameBubbleContinuations(initialClassified, timestampYs)
+
+        // 5.5 Isolate dense tiny-font text inside chat image thumbnails so it never pollutes normal bubbles
+        val referenceBodyHeight = computeReferenceBodyHeight(chatLines)
+        val classified = collapseDenseTinyImageBlocks(reconciled, timestampYs, referenceBodyHeight)
 
         // 6. Merge multi-line bubbles, attach WeChat/IM quote bars, and detect optional group sender names
         val messages = mergeBubblesAndGroupSenders(classified, timestampYs)
 
-        // 6. Format structured transcript interleaving [时间: ...] anchors in exact chronological vertical order
+        // 7. Format structured transcript interleaving [时间: ...] anchors in exact chronological vertical order
         data class TimelineEntry(val topRatio: Float, val orderPriority: Int, val formatted: String)
         val timeline = mutableListOf<TimelineEntry>()
         for (ts in timestampLines) {
@@ -203,7 +221,9 @@ object ChatScreenshotLayoutParser {
             transcriptLines.add(entry.formatted)
         }
 
-        val totalChars = messages.sumOf { it.text.replace(Regex("\\s+"), "").length }
+        val totalChars = messages.sumOf { msg ->
+            if (msg.text == IMAGE_PLACEHOLDER) 0 else msg.text.replace(Regex("\\s+"), "").length
+        }
         return ParsedChatScreenshot(
             detectedContactName = detectedContactName,
             messages = messages,
@@ -211,13 +231,15 @@ object ChatScreenshotLayoutParser {
             totalCharCount = totalChars,
             looksLikeImageHeavy = totalChars < IMAGE_HEAVY_CHAR_THRESHOLD,
             rawLineCount = cleaned.size,
-            timestamps = timestampLines.map { it.text }
+            timestamps = timestampLines.map { it.text },
+            isGroupChat = headerResult.isGroupChat || messages.any { !it.senderName.isNullOrBlank() }
         )
     }
 
     private data class HeaderExtraction(
         val contactName: String?,
-        val cutoffY: Float
+        val cutoffY: Float,
+        val isGroupChat: Boolean = false
     )
 
     private fun extractHeaderContact(lines: List<OcrTextLine>): HeaderExtraction {
@@ -226,22 +248,28 @@ object ChatScreenshotLayoutParser {
             line.topRatio <= 0.22f && mockHeaderRegex.containsMatchIn(line.text)
         }
         if (mockHeader != null) {
-            val name = mockHeaderRegex.find(mockHeader.text)?.groupValues?.get(1)?.trim()
-                ?.let { cleanContactName(it) }
-            return HeaderExtraction(contactName = name, cutoffY = mockHeader.bottomRatio + 0.008f)
+            val rawGroup = mockHeaderRegex.find(mockHeader.text)?.groupValues?.get(1)?.trim()
+            val name = rawGroup?.let { cleanContactName(it) }
+            val isGroup = rawGroup != null && groupCountSuffixRegex.containsMatchIn(rawGroup)
+            return HeaderExtraction(contactName = name, cutoffY = mockHeader.bottomRatio + 0.008f, isGroupChat = isGroup)
         }
 
-        // Standard chat app top bar: 0.040 <= y <= 0.135
+        // Standard chat app top bar: 0.040 <= y <= HEADER_MAX_Y (0.105f), keeping chat content below out of header
         val headerBandLines = lines.filter { line ->
             line.topRatio in 0.040f..HEADER_MAX_Y &&
-                line.bottomRatio <= 0.155f
+                line.bottomRatio <= 0.120f
         }
+
+        val navEdgeAnchorY = headerBandLines
+            .filter { isHeaderEdgeRegion(it) || it.text in headerIgnoreTokens || isUnreadBadgeToken(it.text) }
+            .minOfOrNull { it.topRatio }
 
         val headerCandidates = headerBandLines.filter { line ->
             !timestampRegex.matches(line.text) &&
                 line.text !in headerIgnoreTokens &&
                 !isUnreadBadgeToken(line.text) &&
-                !isHeaderEdgeRegion(line)
+                !isHeaderEdgeRegion(line) &&
+                !isHeaderFileStatusNoise(line.text)
         }
 
         var bestLine: OcrTextLine? = null
@@ -251,7 +279,7 @@ object ChatScreenshotLayoutParser {
         for (line in headerCandidates) {
             val cleanedName = cleanContactName(line.text) ?: continue
             // Ignore obvious long sentences (chat messages that happen to sit high)
-            if (cleanedName.length > 22 || cleanedName.contains("。") || cleanedName.contains("？")) continue
+            if (cleanedName.length > 28 || cleanedName.contains("。") || cleanedName.contains("？")) continue
             var score = 10
             if (line.centerXRatio in 0.22f..0.78f) {
                 score += 40 // strongly prefer centered title body over edge badges/icons
@@ -259,8 +287,15 @@ object ChatScreenshotLayoutParser {
                 val centerProximity = ((0.30f - abs(line.centerXRatio - 0.50f)).coerceAtLeast(0f) * 40f).toInt()
                 score += centerProximity
             }
-            if (line.topRatio in 0.050f..0.115f) score += 15
-            if (cleanedName.length in 1..12) score += 10
+            if (line.topRatio in HEADER_CORE_MIN_Y..HEADER_CORE_MAX_Y) {
+                score += 20
+            } else {
+                score += 5
+            }
+            if (navEdgeAnchorY != null && abs(line.topRatio - navEdgeAnchorY) <= 0.018f) {
+                score += 8
+            }
+            if (cleanedName.length in 1..24) score += 10
             if (score > bestScore) {
                 bestScore = score
                 bestName = cleanedName
@@ -270,14 +305,27 @@ object ChatScreenshotLayoutParser {
 
         val cutoffY = if (bestLine != null) {
             val sameRowBottom = headerBandLines
-                .filter { abs(it.topRatio - bestLine.topRatio) <= 0.03f }
+                .filter { abs(it.topRatio - bestLine.topRatio) <= 0.025f }
                 .maxOfOrNull { it.bottomRatio } ?: bestLine.bottomRatio
             max(bestLine.bottomRatio, sameRowBottom) + 0.008f
         } else {
             0f
         }
 
-        return HeaderExtraction(contactName = bestName, cutoffY = cutoffY)
+        val isGroup = bestLine != null && groupCountSuffixRegex.containsMatchIn(bestLine.text)
+        return HeaderExtraction(contactName = bestName, cutoffY = cutoffY, isGroupChat = isGroup)
+    }
+
+    private fun isHeaderFileStatusNoise(raw: String): Boolean {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return false
+        return headerFileStatusNoiseRegex.containsMatchIn(trimmed)
+    }
+
+    private fun isStandaloneFileCardStatus(raw: String): Boolean {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return false
+        return standaloneFileCardStatusRegex.matches(trimmed)
     }
 
     private fun isUnreadBadgeToken(raw: String): Boolean {
@@ -296,14 +344,14 @@ object ChatScreenshotLayoutParser {
 
     private fun cleanContactName(raw: String): String? {
         var name = raw.trim()
-        if (isUnreadBadgeToken(name)) return null
+        if (isUnreadBadgeToken(name) || isHeaderFileStatusNoise(name)) return null
         name = leadingArrowRegex.replace(name, "")
         name = trailingMenuRegex.replace(name, "")
         name = groupCountSuffixRegex.replace(name, "")
         name = leadingUnreadBadgeRegex.replace(name, "")
         name = name.trim()
         if (name.isEmpty() || name in headerIgnoreTokens) return null
-        if (isUnreadBadgeToken(name)) return null
+        if (isUnreadBadgeToken(name) || isHeaderFileStatusNoise(name)) return null
         // Pure digits/symbols are not a contact name (e.g. unread badge "99+", "268", or time)
         if (name.matches(Regex("^[0-9+:：\\-/.%()（）\\[\\]]+$"))) return null
         return name
@@ -376,7 +424,8 @@ object ChatScreenshotLayoutParser {
     private data class ClassifiedLine(
         val line: OcrTextLine,
         val speaker: MessageSpeaker,
-        val text: String
+        val text: String,
+        val isImagePlaceholder: Boolean = false
     )
 
     private fun classifyLine(line: OcrTextLine, contactName: String?): ClassifiedLine {
@@ -480,6 +529,113 @@ object ChatScreenshotLayoutParser {
         return adjusted
     }
 
+    /**
+     * Estimates the normal chat bubble line height from body text lines while staying immune to
+     * dozens of tiny lines inside an embedded screenshot/image thumbnail.
+     */
+    private fun computeReferenceBodyHeight(chatLines: List<OcrTextLine>): Float {
+        if (chatLines.isEmpty()) return 0f
+        val normalBand = chatLines.filter { it.heightRatio in 0.010f..0.055f }
+        if (normalBand.isEmpty()) {
+            // Pure tiny-text screenshot: return a nominal phone bubble height so dense tiny clusters still isolate
+            return 0.016f
+        }
+        val tintedNormal = normalBand.filter { it.pixelToneHint != PixelToneHint.UNKNOWN }
+        val pool = if (tintedNormal.isNotEmpty()) tintedNormal else normalBand
+
+        val maxH = pool.maxOf { it.heightRatio }
+        val minH = pool.minOf { it.heightRatio }
+        val effectivePool = if (minH > 0f && maxH / minH >= 2.0f) {
+            val upper = pool.filter { it.heightRatio >= maxH * 0.60f }
+            if (upper.size >= 2) upper else pool
+        } else {
+            pool
+        }
+
+        val sortedHeights = effectivePool.map { it.heightRatio }.sorted()
+        return sortedHeights[sortedHeights.size / 2]
+    }
+
+    /**
+     * Detects dense clusters of tiny-height OCR lines (height < 0.50 * referenceBodyHeight) that come
+     * from embedded image thumbnails (e.g., dense code/document screenshots sent in chat) and collapses
+     * each cluster into a single `[图片]` placeholder so its small text never pollutes normal bubbles.
+     */
+    private fun collapseDenseTinyImageBlocks(
+        lines: List<ClassifiedLine>,
+        timestampYs: List<Float>,
+        referenceBodyHeight: Float
+    ): List<ClassifiedLine> {
+        if (lines.isEmpty() || referenceBodyHeight <= 0f) return lines
+        val tinyThreshold = referenceBodyHeight * TINY_IMAGE_HEIGHT_RATIO_TO_BODY
+        val maxClusterGap = max(0.030f, referenceBodyHeight * 2.2f)
+
+        val result = mutableListOf<ClassifiedLine>()
+        var i = 0
+        while (i < lines.size) {
+            val curr = lines[i]
+            if (curr.line.heightRatio >= tinyThreshold || isVoiceDurationToken(curr.text)) {
+                result.add(curr)
+                i++
+                continue
+            }
+
+            // Collect contiguous tiny lines forming a single embedded image thumbnail region
+            val cluster = mutableListOf(curr)
+            var clusterMinLeft = curr.line.leftRatio
+            var clusterMaxRight = curr.line.rightRatio
+            var lastBottom = curr.line.bottomRatio
+            var j = i + 1
+            while (j < lines.size) {
+                val cand = lines[j]
+                if (cand.line.heightRatio >= tinyThreshold) break
+                val hasTs = timestampYs.any { ty -> ty > lastBottom && ty < cand.line.topRatio }
+                if (hasTs) break
+                val gap = cand.line.topRatio - lastBottom
+                if (gap < -0.012f || gap > maxClusterGap) break
+                val horizontallyRelated = cand.speaker == curr.speaker ||
+                    (cand.line.leftRatio <= clusterMaxRight + 0.08f && cand.line.rightRatio >= clusterMinLeft - 0.08f)
+                if (!horizontallyRelated) break
+
+                cluster.add(cand)
+                clusterMinLeft = minOf(clusterMinLeft, cand.line.leftRatio)
+                clusterMaxRight = max(clusterMaxRight, cand.line.rightRatio)
+                lastBottom = max(lastBottom, cand.line.bottomRatio)
+                j++
+            }
+
+            val isDenseTinyBlock = cluster.size >= 2 ||
+                (curr.line.heightRatio < referenceBodyHeight * 0.35f &&
+                    curr.text.length >= 10 &&
+                    !looksLikeQuoteBarText(curr.text))
+
+            if (isDenseTinyBlock) {
+                val selfCount = cluster.count { it.speaker == MessageSpeaker.SELF }
+                val blockSpeaker = if (selfCount > cluster.size / 2) MessageSpeaker.SELF else MessageSpeaker.OTHER
+                val placeholderBox = OcrTextLine(
+                    text = IMAGE_PLACEHOLDER,
+                    leftRatio = clusterMinLeft,
+                    topRatio = cluster.first().line.topRatio,
+                    rightRatio = clusterMaxRight,
+                    bottomRatio = lastBottom,
+                    pixelToneHint = if (blockSpeaker == MessageSpeaker.SELF) PixelToneHint.SELF_TINT else PixelToneHint.OTHER_TINT
+                )
+                result.add(
+                    ClassifiedLine(
+                        line = placeholderBox,
+                        speaker = blockSpeaker,
+                        text = IMAGE_PLACEHOLDER,
+                        isImagePlaceholder = true
+                    )
+                )
+            } else {
+                result.addAll(cluster)
+            }
+            i = j
+        }
+        return result
+    }
+
     private fun mergeBubblesAndGroupSenders(
         lines: List<ClassifiedLine>,
         timestampYs: List<Float> = emptyList()
@@ -515,8 +671,19 @@ object ChatScreenshotLayoutParser {
             while (j < lines.size) {
                 val cand = lines[j]
                 if (cand.speaker != current.speaker) break
+                // Never merge an isolated image thumbnail placeholder with an adjacent text bubble
+                if (current.isImagePlaceholder || cand.isImagePlaceholder) break
                 // Never merge a standalone voice-duration bubble (e.g. `3"`) with an adjacent text bubble
                 if (isVoiceDurationToken(current.text) || isVoiceDurationToken(cand.text)) break
+                // Never swallow the next message's group sender nickname into the current bubble
+                val nextAfterCand = lines.getOrNull(j + 1)
+                if (current.speaker == MessageSpeaker.OTHER &&
+                    nextAfterCand != null &&
+                    nextAfterCand.speaker == MessageSpeaker.OTHER &&
+                    looksLikeGroupSenderName(cand, nextAfterCand)
+                ) {
+                    break
+                }
                 // Never merge across an intervening timestamp separator
                 val hasInterveningTimestamp = timestampYs.any { ty ->
                     ty > lastLine.bottomRatio && ty < cand.line.topRatio
@@ -537,6 +704,15 @@ object ChatScreenshotLayoutParser {
                         abs(cand.line.rightRatio - current.line.rightRatio) <= 0.085f
                 }
                 if (!sameAlignment) break
+
+                // Never merge a smaller background line (e.g. unparsed sender label) into a larger tinted bubble
+                if (current.speaker == MessageSpeaker.OTHER &&
+                    lastLine.pixelToneHint == PixelToneHint.UNKNOWN &&
+                    cand.line.pixelToneHint == PixelToneHint.OTHER_TINT &&
+                    lastLine.heightRatio <= cand.line.heightRatio * 0.88f
+                ) {
+                    break
+                }
 
                 sb.append(cand.text)
                 lastLine = cand.line
@@ -651,27 +827,42 @@ object ChatScreenshotLayoutParser {
     }
 
     private fun looksLikeGroupSenderName(current: ClassifiedLine, next: ClassifiedLine): Boolean {
+        if (current.isImagePlaceholder) return false
         val text = current.text.trim()
-        if (text.length !in 1..12) return false
+        if (text.length !in 1..28) return false
         if (text in commonShortReplies) return false
         if (isVoiceDurationToken(text)) return false
         if (text.any { it in "。！？?!，,；;：" }) return false
-        // A group sender nickname sits on the chat background (UNKNOWN), never inside an OTHER_TINT bubble
+
+        val hasEnterpriseAtSuffix = text.contains("@") && !text.startsWith("@") && !text.endsWith("@")
+
+        // A tinted bubble line (OTHER_TINT) sitting above an untinted background line (UNKNOWN) is the
+        // bottom of a bubble above the next message's nickname, NEVER a sender nickname itself.
         if (current.line.pixelToneHint == PixelToneHint.OTHER_TINT &&
+            next.line.pixelToneHint == PixelToneHint.UNKNOWN
+        ) return false
+
+        // A group sender nickname sits on the chat background (UNKNOWN), never inside an OTHER_TINT bubble
+        // (allow WeCom-style `Name@Company` even in light mode where canvas & bubble both read OTHER_TINT)
+        if (!hasEnterpriseAtSuffix &&
+            current.line.pixelToneHint == PixelToneHint.OTHER_TINT &&
             next.line.pixelToneHint == PixelToneHint.OTHER_TINT
         ) return false
-        if (current.line.widthRatio > 0.30f) return false
+        if (current.line.widthRatio > 0.55f) return false
 
         val verticalGap = next.line.topRatio - current.line.bottomRatio
-        if (verticalGap < 0f || verticalGap > 0.032f) return false
+        if (verticalGap < 0f || verticalGap > 0.036f) return false
 
-        // Sender nickname sits right above the bubble with similar left alignment and usually smaller height
+        // Sender nickname sits right above the bubble/image with similar left alignment and usually smaller height
         val leftDelta = abs(next.line.leftRatio - current.line.leftRatio)
-        if (leftDelta > 0.07f) return false
+        if (leftDelta > 0.08f) return false
 
-        val slightlySmallerOrShorter = current.line.heightRatio <= next.line.heightRatio * 0.92f ||
-            (current.line.widthRatio < next.line.widthRatio * 0.65f &&
-                current.line.pixelToneHint != next.line.pixelToneHint)
+        val backgroundToBubbleTransition = current.line.pixelToneHint == PixelToneHint.UNKNOWN &&
+            next.line.pixelToneHint == PixelToneHint.OTHER_TINT
+        val slightlySmallerOrShorter = next.isImagePlaceholder ||
+            (hasEnterpriseAtSuffix && current.line.heightRatio <= next.line.heightRatio * 0.98f) ||
+            current.line.heightRatio <= next.line.heightRatio * 0.92f ||
+            (current.line.widthRatio < next.line.widthRatio * 0.65f && backgroundToBubbleTransition)
         return slightlySmallerOrShorter
     }
 }
