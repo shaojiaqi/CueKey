@@ -176,9 +176,11 @@ class PcmWavVoiceRecorder {
 
     @SuppressLint("MissingPermission")
     private fun createAudioRecord(bufferSize: Int): AudioRecord? {
+        // Prefer MIC first: consistent hardware AGC & speech gain across Chinese OEM ROMs
+        // (VOICE_RECOGNITION disables AGC on many devices, causing low-gain speech to look near-silent).
         val sources = listOf(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION,
-            MediaRecorder.AudioSource.MIC
+            MediaRecorder.AudioSource.MIC,
+            MediaRecorder.AudioSource.VOICE_RECOGNITION
         )
         for (source in sources) {
             val rec = try {

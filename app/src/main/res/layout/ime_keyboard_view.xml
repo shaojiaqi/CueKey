@@ -246,22 +246,22 @@
                     android:visibility="gone" />
             </LinearLayout>
 
-            <!-- Staged Loading Banner with Stop -->
+            <!-- Prominent Staged Loading Banner with Spinner + Stop (Visible across Idle & Result!) -->
             <LinearLayout
                 android:id="@+id/loadingContainer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="5dp"
-                android:background="@drawable/bg_card"
+                android:background="@drawable/bg_chip_recommended"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingHorizontal="10dp"
-                android:paddingVertical="6dp"
+                android:paddingVertical="7dp"
                 android:visibility="gone">
 
                 <ProgressBar
-                    android:layout_width="15dp"
-                    android:layout_height="15dp"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
                     android:indeterminate="true" />
 
                 <TextView
@@ -273,18 +273,18 @@
                     android:ellipsize="end"
                     android:maxLines="1"
                     android:text="…"
-                    android:textColor="?attr/colorPrimary"
-                    android:textSize="11.5sp"
+                    android:textColor="?attr/colorOnPrimaryContainer"
+                    android:textSize="12.5sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/btnStopRequest"
                     android:layout_width="wrap_content"
-                    android:layout_height="24dp"
+                    android:layout_height="26dp"
                     android:layout_marginStart="6dp"
                     android:background="@drawable/bg_badge_risk_high"
                     android:gravity="center"
-                    android:paddingHorizontal="9dp"
+                    android:paddingHorizontal="10dp"
                     android:text="@string/ime_btn_stop"
                     android:textColor="@color/risk_high_text"
                     android:textSize="11sp"
@@ -624,15 +624,30 @@
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center"
-                        android:orientation="vertical">
+                        android:orientation="vertical"
+                        android:paddingHorizontal="8dp">
 
-                        <ImageView
-                            android:id="@+id/ivHeroMic"
-                            android:layout_width="30dp"
-                            android:layout_height="30dp"
-                            android:contentDescription="@string/ime_hold_to_talk_direct"
-                            android:src="@drawable/ic_mic_hero"
-                            android:tint="?attr/colorOnPrimaryContainer" />
+                        <FrameLayout
+                            android:layout_width="32dp"
+                            android:layout_height="32dp">
+
+                            <ImageView
+                                android:id="@+id/ivHeroMic"
+                                android:layout_width="30dp"
+                                android:layout_height="30dp"
+                                android:layout_gravity="center"
+                                android:contentDescription="@string/ime_hold_to_talk_direct"
+                                android:src="@drawable/ic_mic_hero"
+                                android:tint="?attr/colorOnPrimaryContainer" />
+
+                            <ProgressBar
+                                android:id="@+id/pbHeroVoiceLoading"
+                                android:layout_width="26dp"
+                                android:layout_height="26dp"
+                                android:layout_gravity="center"
+                                android:indeterminate="true"
+                                android:visibility="gone" />
+                        </FrameLayout>
 
                         <TextView
                             android:id="@+id/tvHeroVoiceTitle"
@@ -640,6 +655,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
                             android:ellipsize="end"
+                            android:gravity="center"
                             android:maxLines="1"
                             android:text="@string/ime_hold_to_talk_direct"
                             android:textColor="?attr/colorOnPrimaryContainer"
@@ -648,15 +664,16 @@
 
                         <TextView
                             android:id="@+id/tvHeroVoiceSub"
-                            android:layout_width="wrap_content"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:alpha="0.82"
+                            android:alpha="0.88"
                             android:ellipsize="end"
-                            android:maxLines="1"
+                            android:gravity="center"
+                            android:maxLines="2"
                             android:text="@string/ime_voice_hero_sub_direct"
                             android:textColor="?attr/colorOnPrimaryContainer"
-                            android:textSize="11sp" />
+                            android:textSize="11.5sp" />
                     </LinearLayout>
                 </LinearLayout>
             </LinearLayout>

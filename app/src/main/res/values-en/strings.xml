@@ -105,6 +105,9 @@
     <string name="ime_voice_hero_sub_polish">Slide up to cancel · Auto-polish + back-translation</string>
     <string name="ime_voice_vad_badge">Silence guard</string>
     <string name="ime_voice_silent_blocked">No clear speech detected (0 tokens used)</string>
+    <string name="ime_voice_silent_blocked_detail">Voice too quiet (peak=%1$d), speak closer to mic</string>
+    <string name="ime_voice_too_short">Hold a bit longer to speak (at least 0.4s)</string>
+    <string name="ime_voice_empty_result">No speech recognized, please try again</string>
     <string name="ime_voice_transcribing">Transcribing…</string>
     <string name="ime_btn_undo">Undo</string>
     <string name="ime_btn_clear_input">Clear</string>

@@ -25,10 +25,13 @@ data class PcmSpeechEnergy(
 object VoiceActivityDetector {
 
     const val FRAME_DURATION_MS = 20
-    const val DEFAULT_MIN_PEAK_AMPLITUDE = 650
-    const val DEFAULT_FRAME_RMS_THRESHOLD = 280.0
-    const val DEFAULT_MIN_OVERALL_RMS = 140.0
-    const val DEFAULT_MIN_VOICED_DURATION_MS = 100L
+    // Calibrated for cross-OEM Android microphones (including lower-gain ROMs without aggressive AGC):
+    // Blocks true all-zero silence, ultra-quiet floor noise, and brief single-tap clicks,
+    // while reliably passing soft / low-gain human speech.
+    const val DEFAULT_MIN_PEAK_AMPLITUDE = 180
+    const val DEFAULT_FRAME_RMS_THRESHOLD = 70.0
+    const val DEFAULT_MIN_OVERALL_RMS = 35.0
+    const val DEFAULT_MIN_VOICED_DURATION_MS = 60L
 
     /**
      * Analyzes 16-bit little-endian mono PCM bytes using 20ms frame RMS, overall RMS, and peak amplitude.
@@ -149,6 +152,89 @@ object VoiceActivityDetector {
             sb.append(if (i < activeCount) glyphs[i] else '▁')
         }
         return sb.toString()
+    }
+}
+
+/**
+ * Deterministic voice UI status state machine for unit-tested, never-silent user feedback.
+ */
+enum class VoiceUiStage {
+    IDLE,
+    RECORDING,
+    CANCELLING,
+    TRANSCRIBING,
+    WARNING_FEEDBACK,
+    DONE_FEEDBACK
+}
+
+data class VoiceUiBanner(
+    val stage: VoiceUiStage,
+    val title: String,
+    val subtitle: String,
+    val badge: String,
+    val topBanner: String,
+    val showSpinner: Boolean
+)
+
+object VoiceStatusFormatter {
+
+    fun recording(elapsedMs: Long, level01: Float, dbfs: Int): VoiceUiBanner {
+        val sec = String.format("%.1fs", (elapsedMs.coerceAtLeast(0L)) / 1000f)
+        val bars = VoiceActivityDetector.formatLevelBars(level01)
+        return VoiceUiBanner(
+            stage = VoiceUiStage.RECORDING,
+            title = "正在听 · $sec  $bars",
+            subtitle = "${dbfs} dB · 上滑取消",
+            badge = "REC $sec",
+            topBanner = "正在听 · $sec $bars（上滑取消）",
+            showSpinner = false
+        )
+    }
+
+    fun cancelling(elapsedMs: Long, cancelLabel: String): VoiceUiBanner {
+        val sec = String.format("%.1fs", (elapsedMs.coerceAtLeast(0L)) / 1000f)
+        return VoiceUiBanner(
+            stage = VoiceUiStage.CANCELLING,
+            title = cancelLabel,
+            subtitle = "● $sec",
+            badge = cancelLabel,
+            topBanner = cancelLabel,
+            showSpinner = false
+        )
+    }
+
+    fun transcribing(durationMs: Long, transcribingLabel: String): VoiceUiBanner {
+        val sec = String.format("%.1fs", (durationMs.coerceAtLeast(0L)) / 1000f)
+        return VoiceUiBanner(
+            stage = VoiceUiStage.TRANSCRIBING,
+            title = transcribingLabel,
+            subtitle = "已录 $sec · 云端语音转写中，请稍候…",
+            badge = "处理中…",
+            topBanner = "$transcribingLabel（$sec）",
+            showSpinner = true
+        )
+    }
+
+    fun warningFeedback(idleTitle: String, reason: String, badge: String = "未识别"): VoiceUiBanner {
+        return VoiceUiBanner(
+            stage = VoiceUiStage.WARNING_FEEDBACK,
+            title = idleTitle,
+            subtitle = reason,
+            badge = badge,
+            topBanner = reason,
+            showSpinner = false
+        )
+    }
+
+    fun doneFeedback(idleTitle: String, detail: String, badge: String = "已上屏"): VoiceUiBanner {
+        return VoiceUiBanner(
+            stage = VoiceUiStage.DONE_FEEDBACK,
+            title = idleTitle,
+            subtitle = detail,
+            badge = badge,
+            topBanner = detail,
+            showSpinner = false
+        )
     }
 }
 

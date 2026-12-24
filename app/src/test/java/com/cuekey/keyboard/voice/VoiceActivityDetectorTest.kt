@@ -26,23 +26,43 @@ class VoiceActivityDetectorTest {
     }
 
     @Test
-    fun blocksLowAmplitudeWhiteNoisePcm() {
-        // Simulate quiet room mic self-noise / gentle AC hum: peak <= 220
+    fun blocksUltraQuietRoomFloorNoisePcm() {
+        // True quiet-room mic floor noise: peak <= 80
         val rng = Random(42)
         val samples = ShortArray(sampleRate) {
-            rng.nextInt(-220, 221).toShort()
+            rng.nextInt(-80, 81).toShort()
         }
         val pcm = shortsToPcm16LE(samples)
         val energy = VoiceActivityDetector.analyzePcmSpeechEnergy(pcm, sampleRate)
 
-        assertTrue("Noise peak should stay under 250", energy.peakAmplitude <= 250)
+        assertTrue("Noise peak should stay under 100", energy.peakAmplitude <= 100)
         assertEquals(0L, energy.voicedDurationMs)
-        assertFalse("Low-amplitude white noise must be blocked locally", energy.hasEffectiveSpeech)
+        assertFalse("Ultra-quiet room floor noise must be blocked locally", energy.hasEffectiveSpeech)
+    }
+
+    @Test
+    fun allowsLowGainOemHumanSpeechWaveform() {
+        // Simulate lower-gain Chinese OEM mic (e.g. peak ~260..320, frame RMS ~180..220)
+        // Must PASS so real human speech is never misclassified as silence!
+        val totalSamples = (sampleRate * 700) / 1000
+        val start = (sampleRate * 100) / 1000
+        val end = (sampleRate * 550) / 1000
+        val samples = ShortArray(totalSamples)
+        for (i in start until end) {
+            val angle = 2.0 * PI * 280.0 * i / sampleRate
+            samples[i] = (sin(angle) * 280.0).roundToInt().toShort()
+        }
+        val pcm = shortsToPcm16LE(samples)
+        val energy = VoiceActivityDetector.analyzePcmSpeechEnergy(pcm, sampleRate)
+
+        assertTrue("Low-gain OEM speech peak should be around 280", energy.peakAmplitude in 250..310)
+        assertTrue("Low-gain OEM speech voiced duration should be >= 400ms", energy.voicedDurationMs >= 400L)
+        assertTrue("Low-gain OEM human speech must PASS local VAD", energy.hasEffectiveSpeech)
     }
 
     @Test
     fun blocksShortTransientClickUnderVoicedDurationThreshold() {
-        // 1000ms recording containing only a single 40ms loud desk tap (peak 6000) -> 2 frames < 5 frames (100ms)
+        // 1000ms recording containing only a single 40ms loud desk tap (peak 6000) -> 2 frames < 3 frames (60ms)
         val samples = ShortArray(sampleRate)
         val tapSamples = (sampleRate * 40) / 1000 // 40ms
         for (i in 0 until tapSamples) {
@@ -53,13 +73,12 @@ class VoiceActivityDetectorTest {
         val energy = VoiceActivityDetector.analyzePcmSpeechEnergy(pcm, sampleRate)
 
         assertTrue("Transient tap should have high peak", energy.peakAmplitude >= 5500)
-        assertTrue("Voiced duration should stay under 100ms threshold", energy.voicedDurationMs < 100L)
+        assertTrue("Voiced duration should stay under 60ms threshold", energy.voicedDurationMs < 60L)
         assertFalse("Single transient click/tap must be blocked", energy.hasEffectiveSpeech)
     }
 
     @Test
     fun allowsNormalHumanSpeechWaveform() {
-        // 800ms recording: 100ms leading silence + 500ms 300Hz human-speech-like sine wave (amp 3500) + 200ms silence
         val totalSamples = (sampleRate * 800) / 1000
         val start = (sampleRate * 100) / 1000
         val end = (sampleRate * 600) / 1000
@@ -78,30 +97,29 @@ class VoiceActivityDetectorTest {
 
     @Test
     fun respectsExactBoundaryThresholds() {
-        // Construct exact 100ms (5 frames) sine wave whose RMS & peak sit right above vs just below thresholds
-        val totalSamples = (sampleRate * 100) / 1000 // 5 frames = 100ms
-        // For sine wave: peak = A, RMS = A / sqrt(2) ≈ 0.7071 * A
-        // At A = 700 -> peak=700 (>= 650), RMS ≈ 495 (>= 280 & >= 140), voiced=100ms (>= 100ms) => PASS
+        // 60ms = 3 frames of 20ms
+        val totalSamples = (sampleRate * 60) / 1000
+        // Sine amplitude 200 -> peak=200 (>= 180), RMS ≈ 141 (>= 70 & >= 35), voiced=60ms (>= 60ms) => PASS
         val passingSamples = ShortArray(totalSamples) { i ->
-            (sin(2.0 * PI * 250.0 * i / sampleRate) * 700.0).roundToInt().toShort()
+            (sin(2.0 * PI * 250.0 * i / sampleRate) * 200.0).roundToInt().toShort()
         }
         val passing = VoiceActivityDetector.analyzePcmSpeechEnergy(shortsToPcm16LE(passingSamples), sampleRate)
-        assertTrue("Signal just above all thresholds should pass", passing.hasEffectiveSpeech)
+        assertTrue("Signal just above all relaxed thresholds should pass", passing.hasEffectiveSpeech)
 
-        // At A = 600 -> peak=600 (< 650) => BLOCK even though RMS ≈ 424
+        // Amplitude 150 -> peak=150 (< 180) => BLOCK
         val lowPeakSamples = ShortArray(totalSamples) { i ->
-            (sin(2.0 * PI * 250.0 * i / sampleRate) * 600.0).roundToInt().toShort()
+            (sin(2.0 * PI * 250.0 * i / sampleRate) * 150.0).roundToInt().toShort()
         }
         val lowPeak = VoiceActivityDetector.analyzePcmSpeechEnergy(shortsToPcm16LE(lowPeakSamples), sampleRate)
         assertFalse("Signal below minPeakAmplitude must be blocked", lowPeak.hasEffectiveSpeech)
 
-        // Only 80ms (4 frames) at A = 1200 -> voiced=80ms (< 100ms) => BLOCK
-        val shortSamples = ShortArray((sampleRate * 80) / 1000) { i ->
+        // Only 40ms (2 frames) at amplitude 1200 -> voiced=40ms (< 60ms) => BLOCK
+        val shortSamples = ShortArray((sampleRate * 40) / 1000) { i ->
             (sin(2.0 * PI * 250.0 * i / sampleRate) * 1200.0).roundToInt().toShort()
         }
         val tooShortVoiced = VoiceActivityDetector.analyzePcmSpeechEnergy(shortsToPcm16LE(shortSamples), sampleRate)
-        assertEquals(80L, tooShortVoiced.voicedDurationMs)
-        assertFalse("80ms voiced duration below 100ms boundary must be blocked", tooShortVoiced.hasEffectiveSpeech)
+        assertEquals(40L, tooShortVoiced.voicedDurationMs)
+        assertFalse("40ms voiced duration below 60ms boundary must be blocked", tooShortVoiced.hasEffectiveSpeech)
     }
 
     @Test
@@ -119,6 +137,43 @@ class VoiceActivityDetectorTest {
         assertTrue("Loud speech level should be high (> 0.7), got $loudLevel", loudLevel > 0.7f)
         assertTrue("Loud speech dBFS should be > -20, got $loudDb", loudDb > -20)
         assertTrue("Level bars should show strong activity", VoiceActivityDetector.formatLevelBars(loudLevel).contains("█"))
+    }
+
+    @Test
+    fun voiceStatusFormatterProducesVisibleTransitionsForEveryStage() {
+        val rec = VoiceStatusFormatter.recording(elapsedMs = 1400L, level01 = 0.6f, dbfs = -22)
+        assertEquals(VoiceUiStage.RECORDING, rec.stage)
+        assertTrue(rec.title.contains("1.4s"))
+        assertTrue(rec.subtitle.contains("-22 dB"))
+        assertFalse(rec.showSpinner)
+
+        val cancel = VoiceStatusFormatter.cancelling(elapsedMs = 1400L, cancelLabel = "松手取消录音")
+        assertEquals(VoiceUiStage.CANCELLING, cancel.stage)
+        assertEquals("松手取消录音", cancel.title)
+
+        val trans = VoiceStatusFormatter.transcribing(durationMs = 2100L, transcribingLabel = "正在转写语音…")
+        assertEquals(VoiceUiStage.TRANSCRIBING, trans.stage)
+        assertTrue(trans.showSpinner)
+        assertTrue(trans.topBanner.contains("正在转写语音"))
+        assertTrue(trans.subtitle.contains("2.1s"))
+
+        val warn = VoiceStatusFormatter.warningFeedback(
+            idleTitle = "按住说话 · 直出文字",
+            reason = "声音太小未识别（peak=12），请贴近麦克风重试",
+            badge = "声音太小"
+        )
+        assertEquals(VoiceUiStage.WARNING_FEEDBACK, warn.stage)
+        assertFalse(warn.showSpinner)
+        assertTrue(warn.subtitle.contains("peak=12"))
+        assertEquals("声音太小", warn.badge)
+
+        val done = VoiceStatusFormatter.doneFeedback(
+            idleTitle = "按住说话 · 直出文字",
+            detail = "已上屏（可撤销）：晚上一起吃饭吗"
+        )
+        assertEquals(VoiceUiStage.DONE_FEEDBACK, done.stage)
+        assertEquals("已上屏", done.badge)
+        assertTrue(done.subtitle.contains("晚上一起吃饭吗"))
     }
 
     private fun shortsToPcm16LE(samples: ShortArray): ByteArray {

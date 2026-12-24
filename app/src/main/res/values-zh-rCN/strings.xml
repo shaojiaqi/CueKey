@@ -97,6 +97,9 @@
     <string name="ime_voice_hero_sub_polish">上滑取消 · 自动润色并附母语回译</string>
     <string name="ime_voice_vad_badge">端侧静音保护</string>
     <string name="ime_voice_silent_blocked">未检测到有效说话声（未消耗额度）</string>
+    <string name="ime_voice_silent_blocked_detail">声音太小未识别（peak=%1$d），请贴近麦克风重试</string>
+    <string name="ime_voice_too_short">按住时间太短，请按住说话（至少 0.4 秒）</string>
+    <string name="ime_voice_empty_result">未识别到清晰文字，请靠近麦克风重试</string>
     <string name="ime_voice_transcribing">正在转写语音…</string>
     <string name="ime_btn_undo">撤销</string>
     <string name="ime_btn_clear_input">清空</string>
