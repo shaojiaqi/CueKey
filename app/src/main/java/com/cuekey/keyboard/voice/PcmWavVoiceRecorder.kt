@@ -8,8 +8,9 @@ import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
 
 sealed class VoiceRecordingResult {
-    data class Success(val wavBytes: ByteArray, val durationMs: Long) : VoiceRecordingResult()
+    data class Success(val wavBytes: ByteArray, val durationMs: Long, val energy: PcmSpeechEnergy) : VoiceRecordingResult()
     data class TooShort(val durationMs: Long) : VoiceRecordingResult()
+    data class SilentAudio(val durationMs: Long, val energy: PcmSpeechEnergy) : VoiceRecordingResult()
     data class Error(val message: String) : VoiceRecordingResult()
 }
 
@@ -39,7 +40,9 @@ class PcmWavVoiceRecorder {
         get() = recording.get()
 
     @SuppressLint("MissingPermission")
-    fun start(onElapsedMs: (Long) -> Unit = {}): Result<Unit> {
+    fun start(
+        onProgress: (elapsedMs: Long, level01: Float, dbfs: Int) -> Unit = { _, _, _ -> }
+    ): Result<Unit> {
         if (recording.get()) {
             return Result.failure(IllegalStateException("正在录音中"))
         }
@@ -70,6 +73,8 @@ class PcmWavVoiceRecorder {
             val thread = Thread({
                 val chunk = ByteArray(2048)
                 var lastReportMs = 0L
+                var smoothedLevel = 0f
+                var latestDbfs = -60
                 while (recording.get()) {
                     val read = try {
                         recorder.read(chunk, 0, chunk.size)
@@ -77,6 +82,9 @@ class PcmWavVoiceRecorder {
                         -1
                     }
                     if (read > 0) {
+                        val (chunkLevel, chunkDbfs) = VoiceActivityDetector.computeChunkLevel(chunk, read)
+                        smoothedLevel = (smoothedLevel * 0.45f + chunkLevel * 0.55f).coerceIn(0f, 1f)
+                        latestDbfs = chunkDbfs
                         synchronized(pcmLock) {
                             if (pcmBuffer.size() + read <= MAX_PCM_BYTES) {
                                 pcmBuffer.write(chunk, 0, read)
@@ -86,9 +94,9 @@ class PcmWavVoiceRecorder {
                         }
                     }
                     val elapsed = (System.currentTimeMillis() - startTimeMs).coerceAtLeast(0L)
-                    if (elapsed - lastReportMs >= 100L) {
+                    if (elapsed - lastReportMs >= 80L) {
                         lastReportMs = elapsed
-                        onElapsedMs(elapsed)
+                        onProgress(elapsed, smoothedLevel, latestDbfs)
                     }
                     if (elapsed >= MAX_DURATION_MS) {
                         recording.set(false)
@@ -130,8 +138,13 @@ class PcmWavVoiceRecorder {
             return VoiceRecordingResult.TooShort(elapsedMs)
         }
 
+        val energy = VoiceActivityDetector.analyzePcmSpeechEnergy(pcmBytes, SAMPLE_RATE)
+        if (!energy.hasEffectiveSpeech) {
+            return VoiceRecordingResult.SilentAudio(durationMs = elapsedMs, energy = energy)
+        }
+
         val wavBytes = WavEncoder.encodePcm16MonoToWav(pcmBytes, SAMPLE_RATE)
-        return VoiceRecordingResult.Success(wavBytes = wavBytes, durationMs = elapsedMs)
+        return VoiceRecordingResult.Success(wavBytes = wavBytes, durationMs = elapsedMs, energy = energy)
     }
 
     private fun stopInternal() {

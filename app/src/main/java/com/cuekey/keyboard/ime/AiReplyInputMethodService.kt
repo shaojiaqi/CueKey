@@ -23,6 +23,7 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -61,6 +62,7 @@ import com.cuekey.keyboard.storage.SecurePrefsRepository
 import com.cuekey.keyboard.ui.MainActivity
 import com.cuekey.keyboard.ui.ThemeAndLocaleHelper
 import com.cuekey.keyboard.voice.PcmWavVoiceRecorder
+import com.cuekey.keyboard.voice.VoiceActivityDetector
 import com.cuekey.keyboard.voice.VoiceRecordingResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -149,7 +151,7 @@ class AiReplyInputMethodService : InputMethodService() {
     private lateinit var pickerScenarioList: LinearLayout
     private lateinit var pickerPersonaList: LinearLayout
 
-    // Idle 2x2 grid views
+    // Idle 2x2 grid + giant press-to-talk hero views
     private lateinit var idleActionGrid: LinearLayout
     private lateinit var idleFollowUpsScroll: HorizontalScrollView
     private lateinit var idleFollowUpsContainer: LinearLayout
@@ -159,6 +161,14 @@ class AiReplyInputMethodService : InputMethodService() {
     private lateinit var btnIdleAppendClip: TextView
     private lateinit var cardIdleDraft: LinearLayout
     private lateinit var cardIdleIcebreaker: LinearLayout
+    private lateinit var idleVoiceHeroCard: LinearLayout
+    private lateinit var btnHeroVoiceModeDirect: TextView
+    private lateinit var btnHeroVoiceModePolish: TextView
+    private lateinit var tvHeroVoiceBadge: TextView
+    private lateinit var btnHeroHoldToTalk: LinearLayout
+    private lateinit var ivHeroMic: ImageView
+    private lateinit var tvHeroVoiceTitle: TextView
+    private lateinit var tvHeroVoiceSub: TextView
 
     // Result state & co-edit drawer views
     private lateinit var resultPanelContainer: LinearLayout
@@ -206,6 +216,7 @@ class AiReplyInputMethodService : InputMethodService() {
     private lateinit var askAiMessagesContainer: LinearLayout
 
     // Bottom voice & micro-edit bar
+    private lateinit var voiceThumbBar: LinearLayout
     private lateinit var btnVoiceModeDirect: TextView
     private lateinit var btnVoiceModePolish: TextView
     private lateinit var btnHoldToTalk: TextView
@@ -448,6 +459,14 @@ class AiReplyInputMethodService : InputMethodService() {
         btnIdleAppendClip = view.findViewById(R.id.btnIdleAppendClip)
         cardIdleDraft = view.findViewById(R.id.cardIdleDraft)
         cardIdleIcebreaker = view.findViewById(R.id.cardIdleIcebreaker)
+        idleVoiceHeroCard = view.findViewById(R.id.idleVoiceHeroCard)
+        btnHeroVoiceModeDirect = view.findViewById(R.id.btnHeroVoiceModeDirect)
+        btnHeroVoiceModePolish = view.findViewById(R.id.btnHeroVoiceModePolish)
+        tvHeroVoiceBadge = view.findViewById(R.id.tvHeroVoiceBadge)
+        btnHeroHoldToTalk = view.findViewById(R.id.btnHeroHoldToTalk)
+        ivHeroMic = view.findViewById(R.id.ivHeroMic)
+        tvHeroVoiceTitle = view.findViewById(R.id.tvHeroVoiceTitle)
+        tvHeroVoiceSub = view.findViewById(R.id.tvHeroVoiceSub)
 
         resultPanelContainer = view.findViewById(R.id.resultPanelContainer)
         coEditDrawer = view.findViewById(R.id.coEditDrawer)
@@ -492,6 +511,7 @@ class AiReplyInputMethodService : InputMethodService() {
         tvAskPlaceholder = view.findViewById(R.id.tvAskPlaceholder)
         askAiMessagesContainer = view.findViewById(R.id.askAiMessagesContainer)
 
+        voiceThumbBar = view.findViewById(R.id.voiceThumbBar)
         btnVoiceModeDirect = view.findViewById(R.id.btnVoiceModeDirect)
         btnVoiceModePolish = view.findViewById(R.id.btnVoiceModePolish)
         btnHoldToTalk = view.findViewById(R.id.btnHoldToTalk)
@@ -600,9 +620,11 @@ class AiReplyInputMethodService : InputMethodService() {
             tvAskHeaderStatus.text = "已停止当前回答"
         }
 
-        // Bottom Voice mode toggle + Hold-to-Talk + Micro-edit bar
+        // Bottom Voice mode toggle + Idle Hero Voice toggle + Hold-to-Talk + Micro-edit bar
         btnVoiceModeDirect.setOnClickListener { applyVoiceInputMode(VoiceInputMode.DIRECT) }
         btnVoiceModePolish.setOnClickListener { applyVoiceInputMode(VoiceInputMode.POLISH) }
+        btnHeroVoiceModeDirect.setOnClickListener { applyVoiceInputMode(VoiceInputMode.DIRECT) }
+        btnHeroVoiceModePolish.setOnClickListener { applyVoiceInputMode(VoiceInputMode.POLISH) }
         setupHoldToTalkListener()
 
         btnUndoCommit.setOnClickListener { undoLastCommit() }
@@ -651,6 +673,7 @@ class AiReplyInputMethodService : InputMethodService() {
             btnModeReply.setTextColor(colorVariant)
             renderAskAiHistory()
         }
+        syncVoiceBarVisibility()
     }
 
     private fun applyReplyPanelState(state: ReplyPanelState) {
@@ -663,6 +686,16 @@ class AiReplyInputMethodService : InputMethodService() {
         if (isIdle) {
             setCoEditExpanded(false)
         }
+        syncVoiceBarVisibility()
+    }
+
+    /**
+     * In Reply Idle state, the giant Idle Hero Voice Panel owns the golden thumb zone (compact voiceThumbBar hidden).
+     * In Result or AskAI states, voiceThumbBar expands to a comfortable 50dp strip while main space goes to content.
+     */
+    private fun syncVoiceBarVisibility() {
+        val showCompactVoiceBar = currentMode == KeyboardMode.ASK_AI || replyPanelState == ReplyPanelState.RESULT
+        voiceThumbBar.visibility = if (showCompactVoiceBar) View.VISIBLE else View.GONE
     }
 
     private fun setCoEditExpanded(expanded: Boolean) {
@@ -681,11 +714,21 @@ class AiReplyInputMethodService : InputMethodService() {
             btnVoiceModeDirect.setTextColor(colorOnPrimary)
             btnVoiceModePolish.background = null
             btnVoiceModePolish.setTextColor(colorVariant)
+
+            btnHeroVoiceModeDirect.setBackgroundResource(R.drawable.bg_chip_selected)
+            btnHeroVoiceModeDirect.setTextColor(colorOnPrimary)
+            btnHeroVoiceModePolish.background = null
+            btnHeroVoiceModePolish.setTextColor(colorVariant)
         } else {
             btnVoiceModePolish.setBackgroundResource(R.drawable.bg_chip_selected)
             btnVoiceModePolish.setTextColor(colorOnPrimary)
             btnVoiceModeDirect.background = null
             btnVoiceModeDirect.setTextColor(colorVariant)
+
+            btnHeroVoiceModePolish.setBackgroundResource(R.drawable.bg_chip_selected)
+            btnHeroVoiceModePolish.setTextColor(colorOnPrimary)
+            btnHeroVoiceModeDirect.background = null
+            btnHeroVoiceModeDirect.setTextColor(colorVariant)
         }
         resetHoldToTalkVisual()
     }
@@ -1457,14 +1500,14 @@ class AiReplyInputMethodService : InputMethodService() {
 
     private fun setupHoldToTalkListener() {
         val cancelThresholdPx = 64f * themedContext.resources.displayMetrics.density
-        btnHoldToTalk.setOnTouchListener { view, event ->
+        val listener = View.OnTouchListener { view, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     view.isPressed = true
                     if (!hasRecordAudioPermission()) {
                         val msg = "尚未授予麦克风权限，请点「设置」授予麦克风权限。"
                         if (currentMode == KeyboardMode.ASK_AI) showAskError(msg) else showMessage(msg)
-                        return@setOnTouchListener true
+                        return@OnTouchListener true
                     }
                     holdToTalkDownY = event.y
                     holdToTalkCancelling = false
@@ -1487,7 +1530,7 @@ class AiReplyInputMethodService : InputMethodService() {
                         val isCancelling = (holdToTalkDownY - event.y) > cancelThresholdPx
                         if (isCancelling != holdToTalkCancelling) {
                             holdToTalkCancelling = isCancelling
-                            updateHoldToTalkVisual(elapsedMs = null)
+                            updateHoldToTalkVisual(elapsedMs = null, level01 = 0f, dbfs = -60)
                         }
                     }
                     true
@@ -1505,6 +1548,8 @@ class AiReplyInputMethodService : InputMethodService() {
                 else -> false
             }
         }
+        btnHoldToTalk.setOnTouchListener(listener)
+        btnHeroHoldToTalk.setOnTouchListener(listener)
     }
 
     private fun hasRecordAudioPermission(): Boolean {
@@ -1517,17 +1562,20 @@ class AiReplyInputMethodService : InputMethodService() {
         pendingVoiceRefineBase = baseReplyForRefine
         voiceTranscribeJob?.cancel()
 
-        val startResult = voiceRecorder.start { elapsedMs ->
+        val startResult = voiceRecorder.start { elapsedMs, level01, dbfs ->
             rootView?.post {
                 if (!isRecordingCloudVoice) return@post
                 val secStr = String.format("%.1fs", elapsedMs / 1000f)
+                val bars = VoiceActivityDetector.formatLevelBars(level01)
                 when (voiceTarget) {
-                    VoiceTarget.DIRECT_DICTATION, VoiceTarget.POLISH_VOICE -> updateHoldToTalkVisual(elapsedMs)
+                    VoiceTarget.DIRECT_DICTATION, VoiceTarget.POLISH_VOICE -> {
+                        updateHoldToTalkVisual(elapsedMs, level01, dbfs)
+                    }
                     VoiceTarget.ASK_AI -> {
                         btnAskVoice.text = "● $secStr"
-                        tvAskHeaderStatus.text = "正在听 · $secStr（再点发问）"
+                        tvAskHeaderStatus.text = "正在听 · $secStr $bars（再点发问）"
                     }
-                    VoiceTarget.REFINE_REPLY -> tvContextBanner.text = "正在听 · $secStr（再点完成）"
+                    VoiceTarget.REFINE_REPLY -> tvContextBanner.text = "正在听 · $secStr $bars（再点完成）"
                 }
             }
         }
@@ -1544,7 +1592,7 @@ class AiReplyInputMethodService : InputMethodService() {
         isRecordingCloudVoice = true
         when (target) {
             VoiceTarget.DIRECT_DICTATION, VoiceTarget.POLISH_VOICE -> {
-                updateHoldToTalkVisual(0L)
+                updateHoldToTalkVisual(0L, 0f, -60)
                 setStatusBannerForActiveMode("正在听 · 0.0s（上滑取消）")
             }
             VoiceTarget.ASK_AI -> {
@@ -1577,19 +1625,36 @@ class AiReplyInputMethodService : InputMethodService() {
                 resetHoldToTalkVisual()
                 setStatusBannerForActiveMode("说话时间太短，请按住说话（至少 0.4 秒）")
             }
+            is VoiceRecordingResult.SilentAudio -> {
+                // Local VAD silence guard: block zero-speech audio on-device with 0 ASR / LLM token cost
+                resetHoldToTalkVisual()
+                setStatusBannerForActiveMode(themedContext.getString(R.string.ime_voice_silent_blocked))
+            }
             is VoiceRecordingResult.Error -> {
                 resetHoldToTalkVisual()
                 setStatusBannerForActiveMode(recorded.message)
             }
             is VoiceRecordingResult.Success -> {
+                val transcribingText = themedContext.getString(R.string.ime_voice_transcribing)
                 if (target == VoiceTarget.DIRECT_DICTATION || target == VoiceTarget.POLISH_VOICE) {
-                    btnHoldToTalk.setBackgroundResource(R.drawable.bg_pill_action)
-                    btnHoldToTalk.setTextColor(
-                        ThemeAndLocaleHelper.resolveColor(themedContext, com.google.android.material.R.attr.colorPrimary)
+                    val colorPrimary = ThemeAndLocaleHelper.resolveColor(
+                        themedContext,
+                        com.google.android.material.R.attr.colorPrimary
                     )
-                    btnHoldToTalk.text = "正在转写语音…"
+                    btnHoldToTalk.setBackgroundResource(R.drawable.bg_pill_action)
+                    btnHoldToTalk.setTextColor(colorPrimary)
+                    btnHoldToTalk.text = transcribingText
+
+                    idleVoiceHeroCard.setBackgroundResource(R.drawable.bg_card)
+                    ivHeroMic.setColorFilter(colorPrimary)
+                    tvHeroVoiceTitle.setTextColor(colorPrimary)
+                    tvHeroVoiceTitle.text = transcribingText
+                    tvHeroVoiceSub.setTextColor(colorPrimary)
+                    tvHeroVoiceSub.text = "${recorded.durationMs / 1000f}s · ASR"
+                    tvHeroVoiceBadge.setTextColor(colorPrimary)
+                    tvHeroVoiceBadge.text = "ASR…"
                 }
-                setStatusBannerForActiveMode("正在云端转写语音…")
+                setStatusBannerForActiveMode(transcribingText)
 
                 voiceTranscribeJob?.cancel()
                 voiceTranscribeJob = serviceScope.launch {
@@ -1686,32 +1751,73 @@ class AiReplyInputMethodService : InputMethodService() {
         }
     }
 
-    private fun updateHoldToTalkVisual(elapsedMs: Long?) {
+    private fun updateHoldToTalkVisual(elapsedMs: Long?, level01: Float, dbfs: Int) {
+        val bars = VoiceActivityDetector.formatLevelBars(level01)
+        val secLabel = if (elapsedMs != null) String.format("%.1fs", elapsedMs / 1000f) else "…"
         if (holdToTalkCancelling) {
+            val cancelColor = ContextCompat.getColor(themedContext, R.color.risk_high_text)
+            val cancelLabel = themedContext.getString(R.string.ime_hold_release_cancel)
             btnHoldToTalk.setBackgroundResource(R.drawable.bg_badge_risk_high)
-            btnHoldToTalk.setTextColor(ContextCompat.getColor(themedContext, R.color.risk_high_text))
-            btnHoldToTalk.text = themedContext.getString(R.string.ime_hold_release_cancel)
-            setStatusBannerForActiveMode("松手即可取消本次录音")
+            btnHoldToTalk.setTextColor(cancelColor)
+            btnHoldToTalk.text = cancelLabel
+
+            idleVoiceHeroCard.setBackgroundResource(R.drawable.bg_voice_hero_cancel)
+            ivHeroMic.setColorFilter(cancelColor)
+            tvHeroVoiceTitle.setTextColor(cancelColor)
+            tvHeroVoiceTitle.text = cancelLabel
+            tvHeroVoiceSub.setTextColor(cancelColor)
+            tvHeroVoiceSub.text = "● $secLabel"
+            tvHeroVoiceBadge.setTextColor(cancelColor)
+            tvHeroVoiceBadge.text = cancelLabel
+            setStatusBannerForActiveMode(cancelLabel)
         } else {
-            btnHoldToTalk.setBackgroundResource(R.drawable.bg_pill_primary)
-            btnHoldToTalk.setTextColor(
-                ThemeAndLocaleHelper.resolveColor(themedContext, com.google.android.material.R.attr.colorOnPrimary)
+            val onPrimary = ThemeAndLocaleHelper.resolveColor(
+                themedContext,
+                com.google.android.material.R.attr.colorOnPrimary
             )
-            val secLabel = if (elapsedMs != null) String.format("%.1fs", elapsedMs / 1000f) else "…"
-            btnHoldToTalk.text = "正在听 · $secLabel（上滑取消）"
+            btnHoldToTalk.setBackgroundResource(R.drawable.bg_pill_primary)
+            btnHoldToTalk.setTextColor(onPrimary)
+            btnHoldToTalk.text = "● $secLabel  $bars（上滑取消）"
+
+            idleVoiceHeroCard.setBackgroundResource(R.drawable.bg_voice_hero_recording)
+            ivHeroMic.setColorFilter(onPrimary)
+            tvHeroVoiceTitle.setTextColor(onPrimary)
+            tvHeroVoiceTitle.text = "● $secLabel  $bars"
+            tvHeroVoiceSub.setTextColor(onPrimary)
+            tvHeroVoiceSub.text = "${dbfs} dB · 上滑取消"
+            tvHeroVoiceBadge.setTextColor(onPrimary)
+            tvHeroVoiceBadge.text = "REC $secLabel"
         }
     }
 
     private fun resetHoldToTalkVisual() {
-        btnHoldToTalk.setBackgroundResource(R.drawable.bg_chip_recommended)
-        btnHoldToTalk.setTextColor(
-            ThemeAndLocaleHelper.resolveColor(themedContext, com.google.android.material.R.attr.colorOnPrimaryContainer)
+        val onPrimaryContainer = ThemeAndLocaleHelper.resolveColor(
+            themedContext,
+            com.google.android.material.R.attr.colorOnPrimaryContainer
         )
-        btnHoldToTalk.text = if (voiceInputMode == VoiceInputMode.POLISH) {
+        val titleText = if (voiceInputMode == VoiceInputMode.POLISH) {
             themedContext.getString(R.string.ime_hold_to_talk_polish)
         } else {
             themedContext.getString(R.string.ime_hold_to_talk_direct)
         }
+        val subText = if (voiceInputMode == VoiceInputMode.POLISH) {
+            themedContext.getString(R.string.ime_voice_hero_sub_polish)
+        } else {
+            themedContext.getString(R.string.ime_voice_hero_sub_direct)
+        }
+
+        btnHoldToTalk.setBackgroundResource(R.drawable.bg_chip_recommended)
+        btnHoldToTalk.setTextColor(onPrimaryContainer)
+        btnHoldToTalk.text = titleText
+
+        idleVoiceHeroCard.setBackgroundResource(R.drawable.bg_voice_hero_idle)
+        ivHeroMic.setColorFilter(onPrimaryContainer)
+        tvHeroVoiceTitle.setTextColor(onPrimaryContainer)
+        tvHeroVoiceTitle.text = titleText
+        tvHeroVoiceSub.setTextColor(onPrimaryContainer)
+        tvHeroVoiceSub.text = subText
+        tvHeroVoiceBadge.setTextColor(onPrimaryContainer)
+        tvHeroVoiceBadge.text = themedContext.getString(R.string.ime_voice_vad_badge)
     }
 
     private fun setStatusBannerForActiveMode(msg: String) {

@@ -93,6 +93,11 @@
     <string name="ime_hold_to_talk_direct">按住说话 · 直出文字</string>
     <string name="ime_hold_to_talk_polish">按住说母语 · 润色成目标语</string>
     <string name="ime_hold_release_cancel">松手取消录音</string>
+    <string name="ime_voice_hero_sub_direct">上滑取消 · 松手即刻上屏</string>
+    <string name="ime_voice_hero_sub_polish">上滑取消 · 自动润色并附母语回译</string>
+    <string name="ime_voice_vad_badge">端侧静音保护</string>
+    <string name="ime_voice_silent_blocked">未检测到有效说话声（未消耗额度）</string>
+    <string name="ime_voice_transcribing">正在转写语音…</string>
     <string name="ime_btn_undo">撤销</string>
     <string name="ime_btn_clear_input">清空</string>
     <string name="ime_btn_switch_kb">切键盘</string>

@@ -101,6 +101,11 @@
     <string name="ime_hold_to_talk_direct">Hold to Talk · Direct</string>
     <string name="ime_hold_to_talk_polish">Hold to Speak · Polish Reply</string>
     <string name="ime_hold_release_cancel">Release to cancel</string>
+    <string name="ime_voice_hero_sub_direct">Slide up to cancel · Release to insert</string>
+    <string name="ime_voice_hero_sub_polish">Slide up to cancel · Auto-polish + back-translation</string>
+    <string name="ime_voice_vad_badge">Silence guard</string>
+    <string name="ime_voice_silent_blocked">No clear speech detected (0 tokens used)</string>
+    <string name="ime_voice_transcribing">Transcribing…</string>
     <string name="ime_btn_undo">Undo</string>
     <string name="ime_btn_clear_input">Clear</string>
     <string name="ime_btn_switch_kb">Switch</string>

@@ -1,6 +1,156 @@
 package com.cuekey.keyboard.voice
 
 import java.io.ByteArrayOutputStream
+import kotlin.math.abs
+import kotlin.math.log10
+import kotlin.math.sqrt
+
+/**
+ * Pure-Kotlin local PCM speech energy & Voice Activity Detection (VAD) summary.
+ * Prevents silent / pure-noise recordings from ever consuming cloud ASR or LLM tokens.
+ */
+data class PcmSpeechEnergy(
+    val peakAmplitude: Int,
+    val rms: Double,
+    val totalDurationMs: Long,
+    val voicedDurationMs: Long,
+    val voicedFrameCount: Int,
+    val totalFrameCount: Int,
+    val hasEffectiveSpeech: Boolean
+)
+
+/**
+ * Pure-Kotlin 16-bit mono PCM energy analyzer & local silence filter.
+ */
+object VoiceActivityDetector {
+
+    const val FRAME_DURATION_MS = 20
+    const val DEFAULT_MIN_PEAK_AMPLITUDE = 650
+    const val DEFAULT_FRAME_RMS_THRESHOLD = 280.0
+    const val DEFAULT_MIN_OVERALL_RMS = 140.0
+    const val DEFAULT_MIN_VOICED_DURATION_MS = 100L
+
+    /**
+     * Analyzes 16-bit little-endian mono PCM bytes using 20ms frame RMS, overall RMS, and peak amplitude.
+     */
+    fun analyzePcmSpeechEnergy(
+        pcmBytes: ByteArray,
+        sampleRate: Int = WavEncoder.DEFAULT_SAMPLE_RATE,
+        minPeakAmplitude: Int = DEFAULT_MIN_PEAK_AMPLITUDE,
+        frameRmsThreshold: Double = DEFAULT_FRAME_RMS_THRESHOLD,
+        minOverallRms: Double = DEFAULT_MIN_OVERALL_RMS,
+        minVoicedDurationMs: Long = DEFAULT_MIN_VOICED_DURATION_MS
+    ): PcmSpeechEnergy {
+        val sampleCount = pcmBytes.size / 2
+        if (sampleCount <= 0 || sampleRate <= 0) {
+            return PcmSpeechEnergy(
+                peakAmplitude = 0,
+                rms = 0.0,
+                totalDurationMs = 0L,
+                voicedDurationMs = 0L,
+                voicedFrameCount = 0,
+                totalFrameCount = 0,
+                hasEffectiveSpeech = false
+            )
+        }
+
+        val samplesPerFrame = ((sampleRate * FRAME_DURATION_MS) / 1000).coerceAtLeast(1)
+        var peak = 0
+        var totalSumSquares = 0.0
+        var frameSumSquares = 0.0
+        var frameSampleCount = 0
+        var voicedFrameCount = 0
+        var totalFrameCount = 0
+
+        for (i in 0 until sampleCount) {
+            val lo = pcmBytes[i * 2].toInt() and 0xFF
+            val hi = pcmBytes[i * 2 + 1].toInt()
+            val sample = (hi shl 8) or lo
+            val absSample = abs(sample)
+            if (absSample > peak) peak = absSample
+
+            val d = sample.toDouble()
+            val sq = d * d
+            totalSumSquares += sq
+            frameSumSquares += sq
+            frameSampleCount++
+
+            if (frameSampleCount == samplesPerFrame) {
+                totalFrameCount++
+                val frameRms = sqrt(frameSumSquares / frameSampleCount)
+                if (frameRms >= frameRmsThreshold) {
+                    voicedFrameCount++
+                }
+                frameSumSquares = 0.0
+                frameSampleCount = 0
+            }
+        }
+
+        // Trailing partial frame (count if at least half a frame)
+        if (frameSampleCount >= samplesPerFrame / 2) {
+            totalFrameCount++
+            val frameRms = sqrt(frameSumSquares / frameSampleCount)
+            if (frameRms >= frameRmsThreshold) {
+                voicedFrameCount++
+            }
+        }
+
+        val overallRms = sqrt(totalSumSquares / sampleCount)
+        val totalDurationMs = (sampleCount.toLong() * 1000L) / sampleRate.toLong()
+        val voicedDurationMs = voicedFrameCount.toLong() * FRAME_DURATION_MS.toLong()
+
+        val hasSpeech = peak >= minPeakAmplitude &&
+            overallRms >= minOverallRms &&
+            voicedDurationMs >= minVoicedDurationMs
+
+        return PcmSpeechEnergy(
+            peakAmplitude = peak,
+            rms = overallRms,
+            totalDurationMs = totalDurationMs,
+            voicedDurationMs = voicedDurationMs,
+            voicedFrameCount = voicedFrameCount,
+            totalFrameCount = totalFrameCount,
+            hasEffectiveSpeech = hasSpeech
+        )
+    }
+
+    /**
+     * Computes instantaneous normalized loudness (0f..1f) and dBFS (-60..0) for live recording meter feedback.
+     */
+    fun computeChunkLevel(pcmBytes: ByteArray, validLength: Int = pcmBytes.size): Pair<Float, Int> {
+        val sampleCount = (validLength.coerceAtMost(pcmBytes.size)) / 2
+        if (sampleCount <= 0) return 0f to -60
+        var sumSq = 0.0
+        for (i in 0 until sampleCount) {
+            val lo = pcmBytes[i * 2].toInt() and 0xFF
+            val hi = pcmBytes[i * 2 + 1].toInt()
+            val s = ((hi shl 8) or lo).toDouble()
+            sumSq += s * s
+        }
+        val rms = sqrt(sumSq / sampleCount)
+        val dbfs = if (rms < 1.0) {
+            -60
+        } else {
+            (20.0 * log10(rms / 32768.0)).toInt().coerceIn(-60, 0)
+        }
+        val level01 = ((dbfs + 52f) / 40f).coerceIn(0f, 1f)
+        return level01 to dbfs
+    }
+
+    /**
+     * Renders a crisp 5-step ASCII loudness meter (e.g. "▂▄▆██") for compact voice status badges.
+     */
+    fun formatLevelBars(level01: Float): String {
+        val clamped = level01.coerceIn(0f, 1f)
+        val activeCount = (clamped * 5f + 0.35f).toInt().coerceIn(0, 5)
+        val glyphs = charArrayOf('▂', '▃', '▅', '▆', '█')
+        val sb = StringBuilder(5)
+        for (i in 0 until 5) {
+            sb.append(if (i < activeCount) glyphs[i] else '▁')
+        }
+        return sb.toString()
+    }
+}
 
 /**
  * Pure-Kotlin WAV encoder wrapping 16kHz 16-bit mono PCM bytes with a standard 44-byte RIFF/WAVE header.

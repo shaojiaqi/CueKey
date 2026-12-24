@@ -101,6 +101,11 @@
     <string name="ime_hold_to_talk_direct">按住講嘢 · 直接出字</string>
     <string name="ime_hold_to_talk_polish">按住講母語 · 語音潤色</string>
     <string name="ime_hold_release_cancel">放手取消錄音</string>
+    <string name="ime_voice_hero_sub_direct">向上推取消 · 放手即刻出字</string>
+    <string name="ime_voice_hero_sub_polish">向上推取消 · 自動潤色並附母語回譯</string>
+    <string name="ime_voice_vad_badge">端側靜音保護</string>
+    <string name="ime_voice_silent_blocked">未偵測到有效講話聲（未消耗額度）</string>
+    <string name="ime_voice_transcribing">正在轉寫語音…</string>
     <string name="ime_btn_undo">撤銷</string>
     <string name="ime_btn_clear_input">清空</string>
     <string name="ime_btn_switch_kb">切鍵盤</string>
