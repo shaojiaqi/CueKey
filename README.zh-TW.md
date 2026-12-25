@@ -7,11 +7,11 @@
 [![Release](https://img.shields.io/github/v/release/shaojiaqi/CueKey?style=flat-square&color=4f6f44)](https://github.com/shaojiaqi/CueKey/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B%20(11%2B%20支援一鍵截圖)-3ddc84?style=flat-square&logo=android&logoColor=white)](#快速上手)
-[![Tests](https://img.shields.io/badge/單元測試-133%20全數通過-brightgreen?style=flat-square)](#原始碼建置指南)
+[![Tests](https://img.shields.io/badge/單元測試-143%20全數通過-brightgreen?style=flat-square)](#原始碼建置指南)
 
 [English](README.md) | [简体中文](README.zh-CN.md) | **繁體中文**
 
-[下載安裝包 (v2.3.1)](https://github.com/shaojiaqi/CueKey/releases/latest) · [5 分鐘上手指南](https://jiaqi.chat/cuekey/guide/) · [場景包 JSON 規範](docs/SCENARIO_PACK_SPEC.md) · [產品介紹頁](https://jiaqi.chat/cuekey/) · [中文技術手冊](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) · [適用場景](#典型適用場景) · [能力分級](#能力按輕重緩急分級) · [實機截圖展示](#實機截圖展示) · [快速上手](#快速上手) · [私隱與安全承諾](#私隱與安全承諾)
+[下載安裝包 (v2.3.2)](https://github.com/shaojiaqi/CueKey/releases/latest) · [5 分鐘上手指南](https://jiaqi.chat/cuekey/guide/) · [場景包 JSON 規範](docs/SCENARIO_PACK_SPEC.md) · [產品介紹頁](https://jiaqi.chat/cuekey/) · [中文技術手冊](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) · [適用場景](#典型適用場景) · [能力分級](#能力按輕重緩急分級) · [實機截圖展示](#實機截圖展示) · [快速上手](#快速上手) · [私隱與安全承諾](#私隱與安全承諾)
 
 </div>
 
@@ -41,6 +41,7 @@
   - **249 ms 本機離線 OCR ＋ 可選一鍵記憶體截圖**：內建 Google ML Kit 中文離線 OCR（Pixel 8 溫啟動實測 249 ms，純文字對話截圖零視覺 Token、圖片唔出裝置）；Android 11+ 可按需開啟克制嘅無障礙記憶體截圖（`canRetrieveWindowContent="false"`、`canTakeScreenshot="true"`），零寫入相簿；遇到純圖片或貼圖先按需點「用 VL 睇圖」重用同一幀記憶體截圖。
   - **深色模式多行氣泡與引用條準確歸屬**：結合 RGB／飽和度氣泡底色採樣（覆蓋微信淺／深綠 `#95EC69`/`#49BF88`/`#3EB575`/`#2AAE67`/`#286446`、藍氣泡與深灰對方氣泡）、同氣泡短尾行垂直鄰接繼承、右對齊深灰引用條歸併（摺疊為 `（引用：...）`）以及獨立語音時長氣泡隔離。
   - **繁體書面普通話、粵語與上海話準確區分**：Stage 1 研判明確認定繁體書寫嘅普通話／國語（如「這樣、給我、嗎、解釋」）歸類為 `ZH_CN` 並隱藏冗餘「原意：」列，準確區分粵語口語（`ZH_HK`）與上海話／吳語口語（`ZH_SH`），`自動` 模式下識別對方講滬語會自動跟覆地道上海話。
+  - **換人自動解綁防串台、舊截圖三檔阻斷與「可不回」分寸提示（v2.3.2）**：離線 OCR 識別到頂部標題欄暱稱換人且未建檔時，自動解綁返「通用（不綁對象）」模式、突出 `+建檔` 引導，並雙重阻斷將新人資訊寫污舊檔案；相簿讀圖改為三檔新鮮度護欄（`<= 3 分鐘` 無告警、`3–15 分鐘` 狀態列輕提醒、`> 15 分鐘` 於解碼／OCR／LLM 前預設阻斷並提供「仍要讀取舊圖」二次確認卡）；當局勢屬「隨口客套 ＋ 適度留白降溫」且對方末句已屬自然收尾時，研判卡補充「本輪也可直接不回，留白結束」提示並完整保留候選供按需選用。
   - **5 分鐘研判快取／主備容錯／即時時鐘錨點**：「換一批」重用研判省時省額度；主／備文字模型遇 `429/5xx/逾時` 自動容錯切換；OCR 保留對話時間戳並注入裝置即時日期同時段，跨日時間詞準確換算。
 - **可匯入匯出場景包（`schemaVersion = 1`）、連續多輪微調與已確認記憶**：
   - 內建 6 套資料驅動場景包，首次開箱預設落到 **`☕ 日常朋友·通用`**（`☕ 日常朋友·通用`、`💘 戀愛社交`、`💼 職場溝通`、`🥗 營養師諮詢`、`⚖️ 律師合規`、`🤖 AI 提問助手`）；支援非核心欄位安全缺省容錯、直白中文報錯、直接貼上 JSON 文字／剪貼板／`.json` 檔案匯入，附完整規範文件 [`docs/SCENARIO_PACK_SPEC.md`](docs/SCENARIO_PACK_SPEC.md)（含大模型一鍵產生提示詞）與 [`community-packs/`](community-packs/) 脫敏垂直範例（外貿跟單、客服安撫）。
@@ -123,7 +124,7 @@
 
 > 想睇圖文精排版一步步配通？直接閱讀 **[5 分鐘上手指南](https://jiaqi.chat/cuekey/guide/)**；更多介紹同完整技術細節可查閱 [產品介紹頁](https://jiaqi.chat/cuekey/) 同 [中文技術手冊](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045)。
 
-1. **下載安裝**：前往 [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/latest) 下載最新 `CueKey-v2.3.1.apk`（約 `58.9 MB`）並安裝（支援 Android 8.0+，建議 Android 11+ 以使用可選一鍵記憶體截圖）。日後新版本可直接喺 **「外觀與系統 → 檢查更新」** 一鍵升級。
+1. **下載安裝**：前往 [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/latest) 下載最新 `CueKey-v2.3.2.apk`（約 `58.9 MB`）並安裝（支援 Android 8.0+，建議 Android 11+ 以使用可選一鍵記憶體截圖）。日後新版本可直接喺 **「外觀與系統 → 檢查更新」** 一鍵升級。
 2. **設定自帶 API Key（BYOK）**：
    - 開啟 **CueKey 分寸鍵盤** → **「模型與語音」** 頁 → 一鍵套用 **SiliconFlow 預設**（或填寫任意 OpenAI 相容 Base URL，如 `https://api.siliconflow.cn/v1`）。
    - 推薦 SiliconFlow 模型組合：
@@ -155,7 +156,7 @@
 ```sh
 ./gradlew testDebugUnitTest assembleDebug
 ```
-執行 **133 項全數通過嘅單元測試**（另有 6 項需設定 `SILICONFLOW_API_KEY` 嘅即時聯調測試預設跳過，總計 139 項），建置成品位於 `app/build/outputs/apk/debug/app-debug.apk`（約 58.9 MB，內含離線 ML Kit 中文 OCR 模型及 Sherpa-ONNX 推理函式庫，SenseVoice ~155 MB 與 WenetSpeech-Wu ~111 MB 權重均按需下載、唔內建進安裝包）。
+執行 **143 項全數通過嘅單元測試**（另有 6 項需設定 `SILICONFLOW_API_KEY` 嘅即時聯調測試預設跳過，總計 149 項），建置成品位於 `app/build/outputs/apk/debug/app-debug.apk`（約 58.9 MB，內含離線 ML Kit 中文 OCR 模型及 Sherpa-ONNX 推理函式庫，SenseVoice ~155 MB 與 WenetSpeech-Wu ~111 MB 權重均按需下載、唔內建進安裝包）。
 
 ### 透過 ADB 安裝與授權
 ```sh

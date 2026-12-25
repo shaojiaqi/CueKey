@@ -7,11 +7,11 @@
 [![Release](https://img.shields.io/github/v/release/shaojiaqi/CueKey?style=flat-square&color=4f6f44)](https://github.com/shaojiaqi/CueKey/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B%20(11%2B%20支持一键截屏)-3ddc84?style=flat-square&logo=android&logoColor=white)](#快速上手)
-[![Tests](https://img.shields.io/badge/单元测试-133%20全部通过-brightgreen?style=flat-square)](#源码构建指南)
+[![Tests](https://img.shields.io/badge/单元测试-143%20全部通过-brightgreen?style=flat-square)](#源码构建指南)
 
 [English](README.md) | **简体中文** | [繁體中文](README.zh-TW.md)
 
-[下载安装包 (v2.3.1)](https://github.com/shaojiaqi/CueKey/releases/latest) · [5 分钟上手指南](https://jiaqi.chat/cuekey/guide/) · [场景包 JSON 规范](docs/SCENARIO_PACK_SPEC.md) · [产品介绍页](https://jiaqi.chat/cuekey/) · [中文技术手册](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) · [适用场景](#典型适用场景) · [能力分级](#能力按轻重缓急分级) · [真机实测截图](#真机实测截图) · [快速上手](#快速上手) · [隐私与安全承诺](#隐私与安全承诺)
+[下载安装包 (v2.3.2)](https://github.com/shaojiaqi/CueKey/releases/latest) · [5 分钟上手指南](https://jiaqi.chat/cuekey/guide/) · [场景包 JSON 规范](docs/SCENARIO_PACK_SPEC.md) · [产品介绍页](https://jiaqi.chat/cuekey/) · [中文技术手册](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) · [适用场景](#典型适用场景) · [能力分级](#能力按轻重缓急分级) · [真机实测截图](#真机实测截图) · [快速上手](#快速上手) · [隐私与安全承诺](#隐私与安全承诺)
 
 </div>
 
@@ -41,6 +41,7 @@
   - **249 ms 本地离线 OCR + 可选一键内存截屏**：内置 Google ML Kit 中文离线 OCR（Pixel 8 温启动实测 249 ms，纯文字聊天截图零视觉 Token、不出设备）；Android 11+ 可按需开启极克制的无障碍内存截屏（`canRetrieveWindowContent="false"`、`canTakeScreenshot="true"`），零相册写入；遇到纯图片/表情包再按需点「用 VL 看图」复用同一帧内存截图。
   - **深色模式多行气泡与引用条准确归属**：结合 RGB/饱和度气泡底色采样（覆盖微信浅/深绿 `#95EC69`/`#49BF88`/`#3EB575`/`#2AAE67`/`#286446`、蓝气泡与深灰对方气泡）、同气泡短末行垂直邻接继承、右对齐深灰引用条归并（折叠为 `（引用：...）`）以及独立语音时长气泡隔离。
   - **繁体书面普通话、粤语与上海话准确区分**：Stage 1 研判明确将繁体字书写的普通话/国语（如「這樣、給我、嗎、解釋」）归类为 `ZH_CN` 并隐藏冗余「原意：」条，准确区分粤语口语（`ZH_HK`）与上海话/吴语口语（`ZH_SH`），`自动` 模式下识别到对方说沪语自动跟回地道上海话。
+  - **换人自动解绑防串台、旧截图三档阻断与「可不回」分寸提示（v2.3.2）**：离线 OCR 识别到顶部标题栏昵称换人且未建档时，自动解绑回「通用（不绑对象）」模式、突出 `+建档` 引导，并双重阻断把新人信息写脏到旧档案；相册读图改为三档新鲜度护栏（`<= 3 分钟` 无告警、`3–15 分钟` 状态栏轻提醒、`> 15 分钟` 在解码/OCR/LLM 前默认阻断并提供「仍要读取旧图」二次确认卡）；当局势为「随口客套 + 适度留白降温」且对方末句已属自然收尾时，研判卡补充「本轮也可直接不回，留白结束」提示并完整保留候选供按需选用。
   - **5 分钟研判缓存 / 主备容灾 / 实时时钟锚点**：「换一批」复用研判省时省额度；主/备文本模型遇 `429/5xx/超时` 自动切换；OCR 保留聊天时间戳并注入设备当前日期/时段，跨天时间词准确换算。
 - **可导入导出场景包（`schemaVersion = 1`）、连续多轮微调与已确认记忆**：
   - 内置 6 套数据驱动场景包，首次开箱默认即落到 **`☕ 日常朋友·通用`**（`☕ 日常朋友·通用`、`💘 恋爱社交`、`💼 职场沟通`、`🥗 营养师咨询`、`⚖️ 律师合规`、`🤖 AI 提问助手`）；支持非核心字段安全缺省容错、直白中文报错、直接粘贴 JSON 文本 / 剪贴板 / `.json` 文件导入，附完整规范文档 [`docs/SCENARIO_PACK_SPEC.md`](docs/SCENARIO_PACK_SPEC.md)（含大模型一键生成提示词）与 [`community-packs/`](community-packs/) 脱敏垂直样例（外贸跟单、客服安抚）。
@@ -123,7 +124,7 @@
 
 > 想看图文精排版一步步配通？直接阅读 **[5 分钟上手指南](https://jiaqi.chat/cuekey/guide/)**；更多介绍与完整技术细节可查阅 [产品介绍页](https://jiaqi.chat/cuekey/) 与 [中文技术手册](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045)。
 
-1. **下载安装**：前往 [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/latest) 下载最新 `CueKey-v2.3.1.apk`（约 `58.9 MB`）并安装（支持 Android 8.0+，推荐 Android 11+ 以使用可选一键内存截屏）。后续版本可直接在 **「外观与系统 → 检查更新」** 中一键升级。
+1. **下载安装**：前往 [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/latest) 下载最新 `CueKey-v2.3.2.apk`（约 `58.9 MB`）并安装（支持 Android 8.0+，推荐 Android 11+ 以使用可选一键内存截屏）。后续版本可直接在 **「外观与系统 → 检查更新」** 中一键升级。
 2. **配置自有 API Key（BYOK）**：
    - 打开 **CueKey 分寸键盘** → **「模型与语音」** 页 → 一键填入 **硅基流动预设**（或填写任意 OpenAI 兼容 Base URL，如 `https://api.siliconflow.cn/v1`）。
    - 推荐硅基流动模型组合：
@@ -155,7 +156,7 @@
 ```sh
 ./gradlew testDebugUnitTest assembleDebug
 ```
-运行 **133 项全部通过的单元测试**（另有 6 项需配置 `SILICONFLOW_API_KEY` 的实时联调测试默认跳过，总计 139 项），编译产物位于 `app/build/outputs/apk/debug/app-debug.apk`（约 58.9 MB，内含离线 ML Kit 中文 OCR 模型与 Sherpa-ONNX 推理库，SenseVoice ~155 MB 与 WenetSpeech-Wu ~111 MB 权重均按需下载、不内置进安装包）。
+运行 **143 项全部通过的单元测试**（另有 6 项需配置 `SILICONFLOW_API_KEY` 的实时联调测试默认跳过，总计 149 项），编译产物位于 `app/build/outputs/apk/debug/app-debug.apk`（约 58.9 MB，内含离线 ML Kit 中文 OCR 模型与 Sherpa-ONNX 推理库，SenseVoice ~155 MB 与 WenetSpeech-Wu ~111 MB 权重均按需下载、不内置进安装包）。
 
 ### 通过 ADB 安装与授权
 ```sh

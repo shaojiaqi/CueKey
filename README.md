@@ -7,11 +7,11 @@
 [![Release](https://img.shields.io/github/v/release/shaojiaqi/CueKey?style=flat-square&color=4f6f44)](https://github.com/shaojiaqi/CueKey/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B%20(11%2B%20One--Tap%20Capture)-3ddc84?style=flat-square&logo=android&logoColor=white)](#quick-start)
-[![Tests](https://img.shields.io/badge/Unit%20Tests-133%20Passing-brightgreen?style=flat-square)](#build-from-source)
+[![Tests](https://img.shields.io/badge/Unit%20Tests-143%20Passing-brightgreen?style=flat-square)](#build-from-source)
 
 **English** | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md)
 
-[Download APK (v2.3.1)](https://github.com/shaojiaqi/CueKey/releases/latest) · [5-Min Guide](https://jiaqi.chat/en/cuekey/guide/) · [ScenarioPack Spec](docs/SCENARIO_PACK_SPEC.md) · [Product Page](https://jiaqi.chat/cuekey/) · [Chinese Tech Handbook](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) · [Use Cases](#typical-use-cases) · [Capabilities](#capabilities-by-priority) · [Screenshots](#real-device-screenshots) · [Quick Start](#quick-start) · [Privacy Pledge](#privacy--security-pledge)
+[Download APK (v2.3.2)](https://github.com/shaojiaqi/CueKey/releases/latest) · [5-Min Guide](https://jiaqi.chat/en/cuekey/guide/) · [ScenarioPack Spec](docs/SCENARIO_PACK_SPEC.md) · [Product Page](https://jiaqi.chat/cuekey/) · [Chinese Tech Handbook](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) · [Use Cases](#typical-use-cases) · [Capabilities](#capabilities-by-priority) · [Screenshots](#real-device-screenshots) · [Quick Start](#quick-start) · [Privacy Pledge](#privacy--security-pledge)
 
 </div>
 
@@ -41,6 +41,7 @@
   - **249 ms On-Device Offline OCR**: Bundled ML Kit Chinese OCR (`com.google.mlkit:text-recognition-chinese:16.0.1`) runs locally without Google Play Services; pure-text chat screenshots never leave your phone. Optional Android 11+ **One-Tap In-Memory Capture** (`canRetrieveWindowContent="false"`, `canTakeScreenshot="true"`) hides the keyboard, captures in memory with zero gallery writes, and falls back to on-demand Cloud VL only for image-heavy screens.
   - **Dark-Mode Bubble & Quote-Bar Attribution**: Combines RGB/chroma bubble sampling (`#2AAE67` / `#3EB575` / `#49BF88` dark green, blue, and dark gray), vertical same-bubble continuation merging (fixing short trailing lines with `centerX < 0.5`), attached reply quote-bar folding (`（引用：...）`), and standalone voice-bubble isolation.
   - **Traditional Mandarin, Cantonese & Shanghainese Distinction**: Stage 1 Judge classifies Traditional-script Mandarin (`這樣/給我/嗎/解釋`) as `ZH_CN` rather than mislabeling it as `ZH_HK`, distinguishes genuine Cantonese (`ZH_HK`) and Shanghainese / Wu dialect (`ZH_SH`), auto-follows `ZH_SH` in `Auto` mode, and suppresses redundant "Meaning" banners when both sides share Mandarin.
+  - **Anti-Mixup Auto-Unbind, 3-Tier Stale Screenshot Guard & Optional No-Reply Hint (v2.3.2)**: When OCR detects a top-bar contact header that does not match any saved persona, CueKey automatically unbinds back to **Generic**, highlights **`+Profile`**, and blocks dirty fact writes into the previous contact's profile. Gallery screenshots use 3-tier freshness thresholds (`<= 3 min` silent fresh; `3–15 min` mild notice; `> 15 min` blocked before decoding/OCR/LLM with an explicit **"Read Old Anyway"** confirmation card). When Stage 1 judges casual politeness + cool-down pacing on a natural closing reply, the judge card adds a calm **"本轮也可直接不回，留白结束"** strategy hint while keeping all candidate replies available.
   - **5-Minute Judge Cache, Failover & Real-Time Clock Anchor**: Preserves OCR timestamps and injects local date/time-of-day for accurate cross-day wording; reuses Stage 1 cache on batch refreshes; auto-fails over primary/fallback text models on `429` / `5xx` / timeout.
 - **Pluggable `ScenarioPack` (`schemaVersion = 1`), Multi-Turn Refinement & Confirmed Memory**:
   - 6 built-in data-driven packs defaulting out-of-the-box to **`☕ Daily Friends · General`** (`☕ Daily Friends`, `💘 Dating`, `💼 Workplace`, `🥗 Nutritionist`, `⚖️ Legal`, `🤖 AI Prompt`), with editable tones, guardrails, local FAQ snippets, safe-default tolerant JSON import (direct paste, clipboard, or `.json` file with friendly Chinese errors), and [`docs/SCENARIO_PACK_SPEC.md`](docs/SCENARIO_PACK_SPEC.md) + sanitized vertical packs under [`community-packs/`](community-packs/) (`foreign-trade-followup.json`, `customer-care-deescalation.json`).
@@ -123,7 +124,7 @@ All screenshots were captured on a **Google Pixel 8** using desensitized sandbox
 
 > Prefer an illustrated step-by-step walkthrough? Read the **[5-Min Guide](https://jiaqi.chat/en/cuekey/guide/)** on [jiaqi.chat](https://jiaqi.chat/cuekey/), or check the [Chinese Tech Handbook](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) for full technical details.
 
-1. **Download & Install**: Grab `CueKey-v2.3.1.apk` (`~58.9 MB`) from [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/latest) and install on Android 8.0+ (Android 11+ recommended for optional One-Tap In-Memory Capture). Future releases can be installed directly via **Appearance & System → Check for Updates**.
+1. **Download & Install**: Grab `CueKey-v2.3.2.apk` (`~58.9 MB`) from [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/latest) and install on Android 8.0+ (Android 11+ recommended for optional One-Tap In-Memory Capture). Future releases can be installed directly via **Appearance & System → Check for Updates**.
 2. **Configure Your Own API Key (BYOK)**:
    - Open **CueKey** → **Models & Voice** tab → tap the SiliconFlow preset (or enter any OpenAI-compatible Base URL such as `https://api.siliconflow.cn/v1` or `https://api.openai.com/v1`).
    - Example SiliconFlow stack:
@@ -155,7 +156,7 @@ All screenshots were captured on a **Google Pixel 8** using desensitized sandbox
 ```sh
 ./gradlew testDebugUnitTest assembleDebug
 ```
-Runs **133 passing unit tests** (plus 6 live-API tests skipped unless `SILICONFLOW_API_KEY` is set; 139 total) and emits `app/build/outputs/apk/debug/app-debug.apk` (~58.9 MB, bundling offline ML Kit Chinese OCR models and Sherpa-ONNX native libraries while keeping both SenseVoice ~155 MB and WenetSpeech-Wu ~111 MB weights strictly on-demand).
+Runs **143 passing unit tests** (plus 6 live-API tests skipped unless `SILICONFLOW_API_KEY` is set; 149 total) and emits `app/build/outputs/apk/debug/app-debug.apk` (~58.9 MB, bundling offline ML Kit Chinese OCR models and Sherpa-ONNX native libraries while keeping both SenseVoice ~155 MB and WenetSpeech-Wu ~111 MB weights strictly on-demand).
 
 ### Install via ADB
 ```sh
