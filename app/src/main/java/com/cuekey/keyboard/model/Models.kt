@@ -138,22 +138,26 @@ enum class AssistMode(val label: String) {
  */
 @Serializable
 data class JudgeSchema(
-    val intents: List<String>,
-    val riskLabel: String = "翻车风险",
-    val riskDescription: String = "0 极稳妥，9 极高翻车风险",
-    val pacingOptions: List<String>,
+    val intents: List<String> = emptyList(),
+    val riskLabel: String = "分寸风险",
+    val riskDescription: String = "0 极稳妥，9 极高风险",
+    val pacingOptions: List<String> = DEFAULT_PACING_OPTIONS,
     val cautionThreshold: Int = 7,
     val cautionHint: String = "高风险或低投入信号，建议暂缓回复或礼貌结束"
-)
+) {
+    companion object {
+        val DEFAULT_PACING_OPTIONS = listOf("顺势推进", "平缓接话", "适度留白")
+    }
+}
 
 /**
  * One-tap co-editing quick-refine action bound to a ScenarioPack.
  */
 @Serializable
 data class QuickRefineAction(
-    val id: String,
-    val label: String,
-    val instruction: String,
+    val id: String = "",
+    val label: String = "",
+    val instruction: String = "",
     val splitIntoTwo: Boolean = false
 )
 
@@ -162,9 +166,9 @@ data class QuickRefineAction(
  */
 @Serializable
 data class EntityFieldDef(
-    val key: String,
-    val label: String,
-    val hint: String
+    val key: String = "",
+    val label: String = "",
+    val hint: String = ""
 )
 
 /**
@@ -172,15 +176,16 @@ data class EntityFieldDef(
  */
 @Serializable
 data class ScenarioPack(
-    val id: String,
-    val name: String,
-    val icon: String,
-    val description: String,
+    val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
+    val id: String = "",
+    val name: String = "",
+    val icon: String = DEFAULT_ICON,
+    val description: String = "",
     val defaultLanguage: ReplyLanguage = ReplyLanguage.AUTO,
     val boundPackages: List<String> = emptyList(),
-    val judgeSchema: JudgeSchema,
-    val tones: List<ToneStyle>,
-    val quickRefines: List<QuickRefineAction>,
+    val judgeSchema: JudgeSchema = JudgeSchema(),
+    val tones: List<ToneStyle> = emptyList(),
+    val quickRefines: List<QuickRefineAction> = emptyList(),
     val guardrails: List<String> = emptyList(),
     val entityFields: List<EntityFieldDef> = emptyList(),
     val knowledgeSnippets: List<String> = emptyList(),
@@ -197,6 +202,11 @@ data class ScenarioPack(
     }
 
     fun shortTitle(): String = "$icon $name"
+
+    companion object {
+        const val CURRENT_SCHEMA_VERSION = 1
+        const val DEFAULT_ICON = "💬"
+    }
 }
 
 /**
@@ -256,7 +266,7 @@ data class PipelineResponse(
     val activeTone: String,
     val candidates: List<ReplyCandidate>,
     val visionTranscript: String? = null,
-    val scenarioPackId: String = "dating",
+    val scenarioPackId: String = "friends",
     val fallbackUsedNotice: String? = null
 )
 
@@ -265,9 +275,9 @@ data class PipelineResponse(
  */
 @Serializable
 data class ToneStyle(
-    val id: String,
-    val name: String,
-    val guidance: String
+    val id: String = "",
+    val name: String = "",
+    val guidance: String = ""
 ) {
     companion object {
         val DEFAULT_NAMES = listOf(
@@ -342,7 +352,7 @@ data class PersonaProfile(
     val relationshipStage: String,
     val preferencesAndTaboos: String,
     val myPositioning: String,
-    val scenarioId: String = "dating",
+    val scenarioId: String = "friends",
     val extraFields: Map<String, String> = emptyMap()
 ) {
     fun fingerprint(): String {
@@ -407,6 +417,7 @@ data class AiConfig(
     val voiceEngineType: VoiceEngineType = VoiceEngineType.CLOUD_ASR,
     val localAsrModelType: LocalAsrModelType = LocalAsrModelType.SENSEVOICE_MULTI,
     val voiceAutoCleanFillers: Boolean = true,
+    val voiceHotwordsAndReplacements: String = "",
     val disableThinking: Boolean = true,
     val enableJevTrackB: Boolean = false,
     val jevBaseUrl: String = "",

@@ -97,7 +97,7 @@ object BuiltInScenarioPacks {
 
     val friends: ScenarioPack = ScenarioPack(
         id = ID_FRIENDS,
-        name = "日常朋友",
+        name = "日常朋友·通用",
         icon = "☕",
         description = "适用于熟人闲聊、吐槽解压、约饭聚会与体面婉拒，保持松弛真实、不端着。",
         defaultLanguage = ReplyLanguage.AUTO,
@@ -285,7 +285,7 @@ object BuiltInScenarioPacks {
         builtIn = true
     )
 
-    fun all(): List<ScenarioPack> = listOf(dating, workplace, friends, nutritionist, lawyer, aiPrompt)
+    fun all(): List<ScenarioPack> = listOf(friends, dating, workplace, nutritionist, lawyer, aiPrompt)
 
     fun byId(id: String): ScenarioPack? = all().firstOrNull { it.id == id }
 }

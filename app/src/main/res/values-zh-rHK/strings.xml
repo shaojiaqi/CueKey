@@ -196,4 +196,38 @@
     <string name="ime_ask_append">追加填入</string>
     <string name="ime_ask_replace">替換輸入框</string>
     <string name="ime_ask_copy">複製</string>
+
+    <!-- V2.3.0 Daily Feel, Numeric Input, Multi-Turn Refine, Voice Typo-Fix & Diagnostics -->
+    <string name="ime_btn_typo_fix">執錯字</string>
+    <string name="ime_typo_fixing">正在快速校對錯別字…</string>
+    <string name="ime_typo_fixed_done">已完成執錯字（撳撤銷可還原原句）</string>
+    <string name="ime_typo_no_change">未發現明顯錯別字</string>
+    <string name="ime_typo_undone">已撤銷糾錯，還原原句</string>
+    <string name="ime_numeric_pad_title">極簡數字輸入（自動感應）</string>
+    <string name="ime_numeric_back_ai">返回 AI</string>
+    <string name="ime_numeric_done">完成</string>
+    <string name="ime_btn_numbers_toggle">123</string>
+    <string name="ime_btn_refine_undo">↩ 上一版</string>
+    <string name="ime_btn_tuning_locked">微調中</string>
+    <string name="voice_hotwords_label">個人常用詞 &amp; 易錯替換表（&lt;1ms 本地替換）</string>
+    <string name="voice_hotwords_desc">支援自由詞（如 CueKey, Odoo, Orca）同替換規則（如 分詞=分寸、庫key=CueKey），全引擎直出 0 延遲生效並隨本地備份保存。</string>
+    <string name="voice_hotwords_hint">CueKey, Odoo, Orca, 分詞=分寸, 庫key=CueKey</string>
+    <string name="pack_import_dialog_title">匯入 ScenarioPack JSON</string>
+    <string name="pack_import_option_paste">直接貼上 JSON 文字匯入</string>
+    <string name="pack_import_option_clipboard">由剪貼板一鍵匯入</string>
+    <string name="pack_import_option_file">由本地 .json 檔案匯入</string>
+    <string name="pack_import_paste_hint">貼上完整場景包 JSON（支援直接貼上大模型輸出嘅程式碼區塊）</string>
+    <string name="pack_import_btn_confirm">匯入</string>
+    <string name="pack_import_btn_from_clipboard">讀剪貼板匯入</string>
+    <string name="diag_section_title">診斷與用量（純本地 · 零第三方 SDK）</string>
+    <string name="diag_empty_summary">暫無調用記錄 · 只喺本地環形緩衝保留最近 40 條元數據（唔含任何聊天原文同密鑰）。</string>
+    <string name="diag_summary_format">近 %1$d 條記錄 · 成功 %2$d / 失敗 %3$d · 平均耗時 %4$dms\n累計 Token：%5$d · 研判快取命中 %6$d 次 · 自動降級 %7$d 次</string>
+    <string name="diag_temp_debug_switch">臨時排障模式（只留記憶體 · 15 分鐘自動關閉）</string>
+    <string name="diag_temp_debug_enabled">已開啟臨時排障模式（15 分鐘後或切換背景自動清空）</string>
+    <string name="diag_privacy_note">預設零聊天正文落盤；只記錄耗時、模型、Token 同錯誤碼等元數據。</string>
+    <string name="diag_privacy_note_debug_on">排障模式生效中（剩餘約 %1$d 分鐘）：只喺記憶體保留脫敏結構同摘要，絕唔落盤。</string>
+    <string name="diag_btn_copy_report">一鍵複製脫敏診斷報告</string>
+    <string name="diag_btn_clear">清空記錄</string>
+    <string name="diag_copied_toast">已複製脫敏診斷報告（已自動遮罩密鑰同敏感連結）</string>
+    <string name="diag_cleared_toast">已清空本地診斷記錄</string>
 </resources>

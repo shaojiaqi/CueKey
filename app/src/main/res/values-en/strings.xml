@@ -196,4 +196,38 @@
     <string name="ime_ask_append">Append</string>
     <string name="ime_ask_replace">Replace</string>
     <string name="ime_ask_copy">Copy</string>
+
+    <!-- V2.3.0 Daily Feel, Numeric Input, Multi-Turn Refine, Voice Typo-Fix & Diagnostics -->
+    <string name="ime_btn_typo_fix">Fix Typos</string>
+    <string name="ime_typo_fixing">Fixing voice typos…</string>
+    <string name="ime_typo_fixed_done">Typos fixed (tap Undo to restore original)</string>
+    <string name="ime_typo_no_change">No obvious typos found</string>
+    <string name="ime_typo_undone">Restored original text</string>
+    <string name="ime_numeric_pad_title">Minimal Numeric Pad (Auto)</string>
+    <string name="ime_numeric_back_ai">Back to AI</string>
+    <string name="ime_numeric_done">Done</string>
+    <string name="ime_btn_numbers_toggle">123</string>
+    <string name="ime_btn_refine_undo">↩ Prev</string>
+    <string name="ime_btn_tuning_locked">Tuning</string>
+    <string name="voice_hotwords_label">Personal Hotwords &amp; Replacement Rules (&lt;1ms local)</string>
+    <string name="voice_hotwords_desc">Supports free vocabulary (CueKey, Odoo, Orca) and rules (wrong=right). Runs locally across all voice engines and backs up without keys.</string>
+    <string name="voice_hotwords_hint">CueKey, Odoo, Orca, wrong=right</string>
+    <string name="pack_import_dialog_title">Import ScenarioPack JSON</string>
+    <string name="pack_import_option_paste">Paste JSON Text</string>
+    <string name="pack_import_option_clipboard">Import from Clipboard</string>
+    <string name="pack_import_option_file">Import from .json File</string>
+    <string name="pack_import_paste_hint">Paste ScenarioPack JSON (Markdown code fences are stripped automatically)</string>
+    <string name="pack_import_btn_confirm">Import</string>
+    <string name="pack_import_btn_from_clipboard">From Clipboard</string>
+    <string name="diag_section_title">Diagnostics &amp; Usage (Local · Zero SDK)</string>
+    <string name="diag_empty_summary">No call records yet · Local ring buffer keeps latest 40 metadata entries (zero chat text or keys).</string>
+    <string name="diag_summary_format">Last %1$d calls · %2$d OK / %3$d Fail · Avg %4$dms\nTokens: %5$d · Judge Cache Hits: %6$d · Fallbacks: %7$d</string>
+    <string name="diag_temp_debug_switch">Temp Debug Mode (RAM-only · auto-off in 15 min)</string>
+    <string name="diag_temp_debug_enabled">Temp Debug Mode enabled (clears in 15 min or on background)</string>
+    <string name="diag_privacy_note">Default: zero chat text persisted; metadata only (latency, model, tokens, status).</string>
+    <string name="diag_privacy_note_debug_on">Debug mode active (~%1$d min left): sanitized traces kept in RAM only, never persisted.</string>
+    <string name="diag_btn_copy_report">Copy Sanitized Report</string>
+    <string name="diag_btn_clear">Clear</string>
+    <string name="diag_copied_toast">Sanitized diagnostic report copied (keys &amp; sensitive URLs masked)</string>
+    <string name="diag_cleared_toast">Local diagnostic logs cleared</string>
 </resources>

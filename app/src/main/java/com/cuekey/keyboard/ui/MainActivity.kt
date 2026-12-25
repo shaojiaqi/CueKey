@@ -3,6 +3,7 @@ package com.cuekey.keyboard.ui
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -32,12 +33,17 @@ import com.cuekey.keyboard.R
 import com.cuekey.keyboard.capture.ScreenCaptureAccessibilityService
 import com.cuekey.keyboard.core.AiApiClient
 import com.cuekey.keyboard.core.KeyboardHeightCalculator
+import com.cuekey.keyboard.core.ObservabilityHub
+import com.cuekey.keyboard.core.ObservabilityStore
 import com.cuekey.keyboard.core.ScenarioPackCodec
+import com.cuekey.keyboard.core.TelemetryEntryType
+import com.cuekey.keyboard.core.TelemetryEvent
 import com.cuekey.keyboard.databinding.ActivityMainBinding
 import com.cuekey.keyboard.media.MediaPermissionState
 import com.cuekey.keyboard.media.ScreenshotReader
 import com.cuekey.keyboard.model.AiConfig
 import com.cuekey.keyboard.model.AppLanguage
+import com.cuekey.keyboard.model.BuiltInScenarioPacks
 import com.cuekey.keyboard.model.ColorPalette
 import com.cuekey.keyboard.model.LocalAsrModelType
 import com.cuekey.keyboard.model.PersonaProfile
@@ -76,6 +82,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var repository: SecurePrefsRepository
+    private lateinit var observability: ObservabilityStore
     private val apiClient = AiApiClient()
     private val releaseUpdater = GitHubReleaseUpdater()
     private var selectedReplyLanguage: ReplyLanguage = ReplyLanguage.AUTO
@@ -183,6 +190,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         repository = SecurePrefsRepository(applicationContext)
+        observability = ObservabilityHub.get(applicationContext)
         val initialConfig = repository.getConfig()
         ThemeAndLocaleHelper.applyActivityTheme(this, initialConfig)
         ThemeAndLocaleHelper.applyAppLanguage(initialConfig.appLanguage)
@@ -255,6 +263,13 @@ class MainActivity : AppCompatActivity() {
         loadSelfProfileForm()
         renderPersonasList()
         renderTonesList()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND && ::observability.isInitialized) {
+            observability.onAppBackgrounded()
+        }
     }
 
     private fun setupNavigation() {
@@ -552,7 +567,9 @@ class MainActivity : AppCompatActivity() {
                     name = name,
                     relationshipStage = etStage.text.toString().trim().ifEmpty { "普通朋友" },
                     preferencesAndTaboos = etTaboos.text.toString().trim().ifEmpty { "无特殊雷区" },
-                    myPositioning = etPos.text.toString().trim().ifEmpty { "真诚自然" }
+                    myPositioning = etPos.text.toString().trim().ifEmpty { "真诚自然" },
+                    scenarioId = existing?.scenarioId ?: BuiltInScenarioPacks.ID_FRIENDS,
+                    extraFields = existing?.extraFields ?: emptyMap()
                 )
                 val list = repository.getPersonas().toMutableList()
                 val idx = list.indexOfFirst { it.id == updated.id }
@@ -625,16 +642,48 @@ class MainActivity : AppCompatActivity() {
 
     private fun showImportPackDialog() {
         AlertDialog.Builder(this)
-            .setTitle("导入 ScenarioPack JSON")
-            .setItems(arrayOf("从剪贴板导入 JSON", "从本地 .json 文件导入")) { _, which ->
-                if (which == 0) {
-                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    val raw = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
-                    importScenarioPackFromRawJson(raw)
-                } else {
-                    importPackFileLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+            .setTitle(getString(R.string.pack_import_dialog_title))
+            .setItems(
+                arrayOf(
+                    getString(R.string.pack_import_option_paste),
+                    getString(R.string.pack_import_option_clipboard),
+                    getString(R.string.pack_import_option_file)
+                )
+            ) { _, which ->
+                when (which) {
+                    0 -> showPastePackJsonDialog()
+                    1 -> {
+                        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        val raw = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+                        importScenarioPackFromRawJson(raw)
+                    }
+                    else -> importPackFileLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                 }
             }
+            .show()
+    }
+
+    private fun showPastePackJsonDialog() {
+        val input = EditText(this).apply {
+            hint = getString(R.string.pack_import_paste_hint)
+            minLines = 7
+            maxLines = 14
+            gravity = android.view.Gravity.TOP or android.view.Gravity.START
+            setPadding(44, 28, 44, 20)
+            textSize = 12.5f
+        }
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.pack_import_option_paste))
+            .setView(input)
+            .setPositiveButton(getString(R.string.pack_import_btn_confirm)) { _, _ ->
+                importScenarioPackFromRawJson(input.text.toString())
+            }
+            .setNeutralButton(getString(R.string.pack_import_btn_from_clipboard)) { _, _ ->
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                val raw = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+                importScenarioPackFromRawJson(raw)
+            }
+            .setNegativeButton("取消", null)
             .show()
     }
 
@@ -862,6 +911,7 @@ class MainActivity : AppCompatActivity() {
         binding.etAsrModel.setText(asr)
         updateAsrPresetButtons(asr)
         binding.switchVoiceCleanFillers.isChecked = config.voiceAutoCleanFillers
+        binding.etVoiceHotwords.setText(config.voiceHotwordsAndReplacements)
         binding.switchDisableThinking.isChecked = config.disableThinking
         selectedLocalAsrModel = config.localAsrModelType
         updateReplyLanguageButtons(config.replyLanguage)
@@ -898,6 +948,7 @@ class MainActivity : AppCompatActivity() {
             asrModel = binding.etAsrModel.text.toString().trim()
                 .ifEmpty { AiConfig.DEFAULT_ASR_MODEL },
             voiceAutoCleanFillers = binding.switchVoiceCleanFillers.isChecked,
+            voiceHotwordsAndReplacements = binding.etVoiceHotwords.text.toString().trim(),
             disableThinking = binding.switchDisableThinking.isChecked,
             enableJevTrackB = binding.switchEnableJev.isChecked,
             jevBaseUrl = binding.etJevBaseUrl.text.toString().trim(),
@@ -1299,6 +1350,33 @@ class MainActivity : AppCompatActivity() {
         binding.btnExportFullBackup.setOnClickListener { showExportBackupDialog() }
         binding.btnRestoreFullBackup.setOnClickListener { showRestoreBackupDialog() }
 
+        binding.switchTempDebugMode.setOnCheckedChangeListener { _, isChecked ->
+            if (isChecked) {
+                observability.enableTemporaryDebugMode()
+                Toast.makeText(this, getString(R.string.diag_temp_debug_enabled), Toast.LENGTH_SHORT).show()
+            } else {
+                observability.disableTemporaryDebugMode()
+            }
+            refreshDiagnosticsCard()
+        }
+        binding.btnCopyDiagReport.setOnClickListener {
+            val device = "${Build.MANUFACTURER} ${Build.MODEL} / Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
+            val report = observability.buildSanitizedDiagnosticReport(
+                appVersion = BuildConfig.VERSION_NAME,
+                deviceSummary = device,
+                activeScenarioPackId = repository.getActiveScenarioPackId(),
+                config = repository.getConfig()
+            )
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("cuekey_diagnostic_report", report))
+            Toast.makeText(this, getString(R.string.diag_copied_toast), Toast.LENGTH_SHORT).show()
+        }
+        binding.btnClearDiagLogs.setOnClickListener {
+            observability.clearEvents()
+            refreshDiagnosticsCard()
+            Toast.makeText(this, getString(R.string.diag_cleared_toast), Toast.LENGTH_SHORT).show()
+        }
+
         binding.tvCurrentVersionBadge.text = "v${BuildConfig.VERSION_NAME}"
         binding.btnCheckAppUpdate.setOnClickListener {
             saveUpdateMirrorPrefixQuietly()
@@ -1377,10 +1455,24 @@ class MainActivity : AppCompatActivity() {
             binding.tvUpdateStatus.text = getString(R.string.update_checking)
         }
         val mirrorPrefix = repository.getConfig().updateMirrorPrefix
+        val updateStartMs = System.currentTimeMillis()
         lifecycleScope.launch {
             val result = releaseUpdater.checkLatestRelease(
                 currentVersion = BuildConfig.VERSION_NAME,
                 mirrorPrefix = mirrorPrefix
+            )
+            val elapsedMs = (System.currentTimeMillis() - updateStartMs).coerceAtLeast(0L)
+            observability.record(
+                TelemetryEvent(
+                    timestampMs = System.currentTimeMillis(),
+                    entryType = TelemetryEntryType.UPDATE,
+                    durationMs = elapsedMs,
+                    model = "github-releases",
+                    scenarioPackId = repository.getActiveScenarioPackId(),
+                    httpStatus = if (result is UpdateCheckResult.Error) null else 200,
+                    success = result !is UpdateCheckResult.Error,
+                    errorSummary = (result as? UpdateCheckResult.Error)?.message.orEmpty()
+                )
             )
             if (!silent) {
                 binding.btnCheckAppUpdate.isEnabled = true
@@ -1582,6 +1674,51 @@ class MainActivity : AppCompatActivity() {
         binding.tvCurrentVersionBadge.text = "v${BuildConfig.VERSION_NAME}"
         if (binding.etUpdateMirrorPrefix.text?.toString().orEmpty() != config.updateMirrorPrefix) {
             binding.etUpdateMirrorPrefix.setText(config.updateMirrorPrefix)
+        }
+        refreshDiagnosticsCard()
+    }
+
+    private fun refreshDiagnosticsCard() {
+        val summary = observability.summarize()
+        val debugActive = observability.isDebugModeActive()
+        binding.switchTempDebugMode.setOnCheckedChangeListener(null)
+        binding.switchTempDebugMode.isChecked = debugActive
+        binding.switchTempDebugMode.setOnCheckedChangeListener { _, isChecked ->
+            if (isChecked) {
+                observability.enableTemporaryDebugMode()
+                Toast.makeText(this, getString(R.string.diag_temp_debug_enabled), Toast.LENGTH_SHORT).show()
+            } else {
+                observability.disableTemporaryDebugMode()
+            }
+            refreshDiagnosticsCard()
+        }
+
+        if (summary.totalEvents == 0) {
+            binding.tvDiagSummary.text = getString(R.string.diag_empty_summary)
+        } else {
+            val totalTokens = summary.totalPromptTokens + summary.totalCompletionTokens
+            val errPart = if (summary.recentErrors.isNotEmpty()) {
+                "\n最近失败：${summary.recentErrors.last()}"
+            } else {
+                ""
+            }
+            binding.tvDiagSummary.text = getString(
+                R.string.diag_summary_format,
+                summary.totalEvents,
+                summary.successCount,
+                summary.failureCount,
+                summary.avgDurationMs,
+                totalTokens,
+                summary.cacheHitCount,
+                summary.fallbackCount
+            ) + errPart
+        }
+
+        if (debugActive) {
+            val remMin = ((observability.debugModeRemainingMs() + 59_999L) / 60_000L).coerceAtLeast(1L)
+            binding.tvDiagPrivacyNote.text = getString(R.string.diag_privacy_note_debug_on, remMin)
+        } else {
+            binding.tvDiagPrivacyNote.text = getString(R.string.diag_privacy_note)
         }
     }
 

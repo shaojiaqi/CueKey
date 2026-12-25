@@ -257,7 +257,7 @@ class SecurePrefsRepository(context: Context) {
 
     fun getActiveScenarioPackId(): String {
         return appPrefs.getString(KEY_ACTIVE_SCENARIO_ID, null)
-            ?: BuiltInScenarioPacks.ID_DATING
+            ?: BuiltInScenarioPacks.ID_FRIENDS
     }
 
     fun setActiveScenarioPackId(id: String) {

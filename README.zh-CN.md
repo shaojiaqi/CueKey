@@ -7,11 +7,11 @@
 [![Release](https://img.shields.io/github/v/release/shaojiaqi/CueKey?style=flat-square&color=4f6f44)](https://github.com/shaojiaqi/CueKey/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B%20(11%2B%20支持一键截屏)-3ddc84?style=flat-square&logo=android&logoColor=white)](#快速上手)
-[![Tests](https://img.shields.io/badge/单元测试-112%20全部通过-brightgreen?style=flat-square)](#源码构建指南)
+[![Tests](https://img.shields.io/badge/单元测试-132%20全部通过-brightgreen?style=flat-square)](#源码构建指南)
 
 [English](README.md) | **简体中文** | [繁體中文](README.zh-TW.md)
 
-[下载安装包 (v2.2.5)](https://github.com/shaojiaqi/CueKey/releases/latest) · [产品介绍页](https://jiaqi.chat/cuekey/) · [中文技术手册](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) · [适用场景](#典型适用场景) · [能力分级](#能力按轻重缓急分级) · [真机实测截图](#真机实测截图) · [快速上手](#快速上手) · [隐私与安全承诺](#隐私与安全承诺)
+[下载安装包 (v2.3.0)](https://github.com/shaojiaqi/CueKey/releases/latest) · [场景包 JSON 规范](docs/SCENARIO_PACK_SPEC.md) · [产品介绍页](https://jiaqi.chat/cuekey/) · [中文技术手册](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) · [适用场景](#典型适用场景) · [能力分级](#能力按轻重缓急分级) · [真机实测截图](#真机实测截图) · [快速上手](#快速上手) · [隐私与安全承诺](#隐私与安全承诺)
 
 </div>
 
@@ -42,26 +42,28 @@
   - **深色模式多行气泡与引用条准确归属**：结合 RGB/饱和度气泡底色采样（覆盖微信浅/深绿 `#95EC69`/`#49BF88`/`#3EB575`/`#2AAE67`/`#286446`、蓝气泡与深灰对方气泡）、同气泡短末行垂直邻接继承、右对齐深灰引用条归并（折叠为 `（引用：...）`）以及独立语音时长气泡隔离。
   - **繁体书面普通话、粤语与上海话准确区分**：Stage 1 研判明确将繁体字书写的普通话/国语（如「這樣、給我、嗎、解釋」）归类为 `ZH_CN` 并隐藏冗余「原意：」条，准确区分粤语口语（`ZH_HK`）与上海话/吴语口语（`ZH_SH`），`自动` 模式下识别到对方说沪语自动跟回地道上海话。
   - **5 分钟研判缓存 / 主备容灾 / 实时时钟锚点**：「换一批」复用研判省时省额度；主/备文本模型遇 `429/5xx/超时` 自动切换；OCR 保留聊天时间戳并注入设备当前日期/时段，跨天时间词准确换算。
-- **可导入导出场景包与已确认记忆**：
-  - 内置 6 套数据驱动场景包（`💘 恋爱社交`、`💼 职场沟通`、`☕ 日常朋友`、`🥗 营养师咨询`、`⚖️ 律师合规`、`🤖 AI 提问助手`），支持复制自定义、单包 JSON 导入/导出与单手微调（「拆成两句」分段上屏）。
+- **可导入导出场景包（`schemaVersion = 1`）、连续多轮微调与已确认记忆**：
+  - 内置 6 套数据驱动场景包，首次开箱默认即落到 **`☕ 日常朋友·通用`**（`☕ 日常朋友·通用`、`💘 恋爱社交`、`💼 职场沟通`、`🥗 营养师咨询`、`⚖️ 律师合规`、`🤖 AI 提问助手`）；支持非核心字段安全缺省容错、直白中文报错、直接粘贴 JSON 文本 / 剪贴板 / `.json` 文件导入，附完整规范文档 [`docs/SCENARIO_PACK_SPEC.md`](docs/SCENARIO_PACK_SPEC.md)（含大模型一键生成提示词）与 [`community-packs/`](community-packs/) 脱敏垂直样例（外贸跟单、客服安抚）。
+  - **连续多轮微调 + `↩ 上一版` 本地瞬时回退**：点击任意候选卡上的「微调」即锁定该卡为基准，累积最近 5 轮修改要求防模型失忆，「提要求改」支持连续多轮追改不退出，微调态下「换一批」保留既有微调要求，且提供最多 8 版 **`↩ 上一版`** 0 延迟本地快照回退。
   - 本地加密 **「我的档案」** 默认开启防捏造硬约束；对话中识别出的对象新事实**绝不静默写入**，仅在你勾选「确认写入」后更新。
-- **黄金拇指大语音区 + 跨语种强锁定 + 静音拦截**：
+- **黄金拇指大语音区、两层无键盘语音纠错 + 跨语种强锁定**：
   - 待机态由紧凑 `56dp` 2×2 快捷卡 + 底部大面积「按住说话」主面板组成（结果态/问 AI 态收敛为 `50dp` 语音条），支持 `[直出 | 润色]` 切换、实时音量反馈与上滑取消。
+  - **两层无键盘语音纠错**：第一层支持本地 `< 1 ms` 确定性「个人常用词 & 易错替换表」（如 `CueKey, Odoo, Orca`、`分词=分寸`、`库key=CueKey`），全三引擎直出 0 延迟通吃并随无密钥本地备份同步；第二层在 `[直出]` 上屏后于提示条右侧临时浮出 **「纠错字」** 轻胶囊，点击直连快模型（不走研判）严格只修错别字与标点、不改原句语气，并支持底栏「撤销」一键恢复原句。
   - 顶栏目标语言 **5 选 1 快捷菜单（`自动 / 中 / 粤 / 沪 / EN`）** 带强约束与在途竞态保护：锁定 `中` 时严禁混入粤语/沪语词与繁体字；锁定 `沪` 时输出地道日常上海话并默认附浅灰母语回译（上屏只提交上海话正文）；在途 OCR/VL/润色期间切换语言会立刻取消旧任务并按新配置重算。
   - **端侧 20 ms PCM 静音拦截（VAD Guard）**：本地过滤纯静音、极弱底噪与误触点击，零 ASR/LLM 额度浪费并给出明确提示。
 
 ### P1 · 高频顺手能力
-- **三引擎语音 + 双端侧离线语音包按需下载（轻巧 58.7 MB APK）**：
+- **三引擎语音 + 双端侧离线语音包按需下载（轻巧 58.9 MB APK）**：
   1. **云端 ASR**（默认）：OpenAI 兼容 `/v1/audio/transcriptions`（`SenseVoiceSmall` 或 `Qwen/Qwen3-ASR-1.7B`，如需云端识别上海话推荐填 `Qwen/Qwen3-ASR-1.7B`）。
   2. **系统端侧离线语音**：Android 12+ 原生离线语音（0 体积、0 Token）。
-  3. **本地离线语音（Sherpa-ONNX）**：双模型独立按需下载到应用私有目录（绝不撑大 58.7 MB APK），均支持 GitHub 加速前缀、Material 3 实时 MB/% 进度条、取消下载与一键释放空间：
+  3. **本地离线语音（Sherpa-ONNX）**：双模型独立按需下载到应用私有目录（绝不撑大 58.9 MB APK），均支持 GitHub 加速前缀、Material 3 实时 MB/% 进度条、取消下载与一键释放空间：
      - **SenseVoice 通用离线包（~155 MB）**：普通话 / 英文 / 粤语 + 自动标点，Pixel 8 热解码 89 ms。
      - **WenetSpeech-Wu 沪语离线包（~111 MB）**：专为上海话 / 吴语优化的端侧离线模型（`OfflineWenetCtcModelConfig`）。
 - **随处「问 AI」多轮面板**：顶栏一键切换 `回消息 | 问AI`，在任意 App 里读输入框、语音、剪贴板或截屏发问；回答只留在键盘面板内，确认后再追加填入、替换或复制。
-- **底栏 `@符` 独立标点 / `@` 快捷条与一键「切键盘」**：底栏最左侧常驻 **`@符`** 键——单击展开/收起 `32dp` 横滑快捷条（首位高亮 `@`，涵盖 `，`、`。`、`？`、`！`、`、`、`：`、`；`、`……`、`（`、`）`、`「`、`」`、`空格`、`换行`，走 `commitText(symbol, 1)` 且不覆盖候选撤销状态），**长按 `@符` 直接上屏 `@`**；旁边常驻一键 **「切键盘」** 随时切回系统常规输入法。
+- **极简数字输入 + 底栏 `@符` 快捷条（零新增底栏常驻键）**：检测到纯数字 / 电话 / 数字密码框（`TYPE_CLASS_NUMBER` / `TYPE_CLASS_PHONE`）时自动切出紧凑 4×4 数字输入面板（`0–9`、`.`、`:`、`-`、`+`、`⌫`、`完成`），切回常规文本框自动恢复；常规输入时也可点底栏 **`@符`** 在折叠条内一键切换 `123` / `@符`（长按 `@符` 直接上屏 `@`，均不覆盖候选撤销缓冲），旁边常驻一键 **「切键盘」**。
 
-### P2 · 底层信任背书与系统体验
-- **自备密钥（BYOK）零中转 + Keystore 硬件加密**：无任何自建中转服务器或遥测，请求由手机直连你配置的 OpenAI 兼容接口；API Key 与「我的档案」经 Android Keystore（`AES256-GCM`）驱动的 `EncryptedSharedPreferences` 本地加密，导出备份默认剥离全部密钥。
+### P2 · 底层信任背书、轻量诊断与系统体验
+- **自备密钥（BYOK）零中转 + 纯本地诊断与用量**：无任何自建中转服务器或第三方 SDK，请求由手机直连你配置的 OpenAI 兼容接口；API Key 与「我的档案」经 Android Keystore（`AES256-GCM`）驱动的 `EncryptedSharedPreferences` 本地加密，导出备份默认剥离全部密钥。「外观与系统 → 诊断与用量」内置纯本地 40 条元数据环形缓冲（零聊天正文落盘，支持手动开启 15 分钟自动关闭的仅内存排障模式）与 **「一键复制脱敏诊断报告」**（自动掩码密钥、鉴权与内网地址）。
 - **应用内直连 GitHub Releases 更新**：首页 6 小时节流静默检查（或在「外观与系统」手动检查），流式下载至私有 `cacheDir/updates/`，校验 APK 魔数（`PK\x03\x04`）并通过 `FileProvider` 覆盖安装，支持可选自定义下载镜像前缀。
 - **Material You 深浅色与三语界面**：Material 3 昼夜自适应 + Android 12+ 动态取色（`跟随系统 / 浅色 / 深色`，`动态取色 / 石墨青灰 / 暖纸米灰`），完整支持 **简体中文**、**香港粤语（`zh-rHK`）** 与 **English**，键盘高度支持 32%–62% 实时调节。
 
@@ -119,7 +121,7 @@
 
 ## 快速上手
 
-1. **下载安装**：前往 [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/latest) 下载最新 `CueKey-v2.2.5.apk`（约 `58.7 MB`）并安装（支持 Android 8.0+，推荐 Android 11+ 以使用可选一键内存截屏）。后续版本可直接在 **「外观与系统 → 检查更新」** 中一键升级。
+1. **下载安装**：前往 [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/latest) 下载最新 `CueKey-v2.3.0.apk`（约 `58.9 MB`）并安装（支持 Android 8.0+，推荐 Android 11+ 以使用可选一键内存截屏）。后续版本可直接在 **「外观与系统 → 检查更新」** 中一键升级。
 2. **配置自有 API Key（BYOK）**：
    - 打开 **CueKey 分寸键盘** → **「模型与语音」** 页 → 一键填入 **硅基流动预设**（或填写任意 OpenAI 兼容 Base URL，如 `https://api.siliconflow.cn/v1`）。
    - 推荐硅基流动模型组合：
@@ -151,7 +153,7 @@
 ```sh
 ./gradlew testDebugUnitTest assembleDebug
 ```
-运行 **106 项全部通过的单元测试**（另有 6 项需配置 `SILICONFLOW_API_KEY` 的实时联调测试默认跳过），编译产物位于 `app/build/outputs/apk/debug/app-debug.apk`（约 58.7 MB，内含离线 ML Kit 中文 OCR 模型与 Sherpa-ONNX 推理库，SenseVoice ~155 MB 与 WenetSpeech-Wu ~111 MB 权重均按需下载、不内置进安装包）。
+运行 **126 项全部通过的单元测试**（另有 6 项需配置 `SILICONFLOW_API_KEY` 的实时联调测试默认跳过，总计 132 项），编译产物位于 `app/build/outputs/apk/debug/app-debug.apk`（约 58.9 MB，内含离线 ML Kit 中文 OCR 模型与 Sherpa-ONNX 推理库，SenseVoice ~155 MB 与 WenetSpeech-Wu ~111 MB 权重均按需下载、不内置进安装包）。
 
 ### 通过 ADB 安装与授权
 ```sh

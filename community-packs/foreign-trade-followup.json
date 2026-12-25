@@ -1,0 +1,112 @@
+{
+  "schemaVersion": 1,
+  "id": "foreign_trade_followup",
+  "name": "外贸跟单",
+  "icon": "🚢",
+  "description": "适用于 B2B 外贸业务员与海外买家的询盘跟进、样品确认、交期同步与异议沟通，强调简洁专业、不越权报底价与清晰推进下一步。",
+  "defaultLanguage": "AUTO",
+  "boundPackages": [
+    "com.whatsapp",
+    "com.whatsapp.w4b"
+  ],
+  "judgeSchema": {
+    "intents": [
+      "询盘与规格确认",
+      "压价或比价试探",
+      "催交期或查物流",
+      "样品反馈或质量异议",
+      "确认下单与付款",
+      "已读冷淡或礼貌寒暄"
+    ],
+    "riskLabel": "商务履约风险",
+    "riskDescription": "0 常规询盘沟通，9 极易触碰越权让价、口头承诺未排产交期或理赔纠纷红线",
+    "pacingOptions": [
+      "直接推进下一步",
+      "核实排期后同步",
+      "冷静留痕缓处理"
+    ],
+    "cautionThreshold": 7,
+    "cautionHint": "涉及压价底线、货期违约或质量索赔，请先与工厂/主管核实事实并书面留痕，切勿口头盲目承诺"
+  },
+  "tones": [
+    {
+      "id": "ft_concise",
+      "name": "简洁专业",
+      "guidance": "结论先行，清楚列出规格、交期区间或下一步需要对方确认的 1 个关键点，避免老式外贸套话（禁用 Kindly be informed / Dear Sir）。"
+    },
+    {
+      "id": "ft_value",
+      "name": "稳价保价值",
+      "guidance": "不直接硬顶降价要求，自然带出质检标准、包装/交期保障或按阶梯起订量给替代方案。"
+    },
+    {
+      "id": "ft_nudge",
+      "name": "轻推跟单",
+      "guidance": "低压力提醒样品/报价进展，给对方容易回复的二选一选项，不催促不显得迫切。"
+    },
+    {
+      "id": "ft_issue",
+      "name": "异议稳处理",
+      "guidance": "先响应关注并请求清晰照片/批次号等事实依据，说明排查节奏，不提前承认未经核实的责任。"
+    }
+  ],
+  "quickRefines": [
+    {
+      "id": "ft_shorter",
+      "label": "更精炼",
+      "instruction": "压缩成 1–2 句地道商务短讯，去掉冗余寒暄，直给核心信息。",
+      "splitIntoTwo": false
+    },
+    {
+      "id": "ft_warmer",
+      "label": "更亲和",
+      "instruction": "语气更像长期合作老伙伴，减少生硬公文感，保持专业边界。",
+      "splitIntoTwo": false
+    },
+    {
+      "id": "ft_confirm",
+      "label": "加确认项",
+      "instruction": "末尾自然补一个低压力的单一确认问题（如确认数量、目的地港或收样地址）。",
+      "splitIntoTwo": false
+    },
+    {
+      "id": "ft_split",
+      "label": "拆成两句",
+      "instruction": "拆成先回复结论、后附下一步确认的两条短消息（适合 WhatsApp/微信连发）。",
+      "splitIntoTwo": true
+    }
+  ],
+  "guardrails": [
+    "严禁替业务员编造未确认的具体单价、折扣底线、运费金额或具体船期/提单号",
+    "遇到质量异议或延误索赔时，先收集凭证并同步内部核查进度，绝不擅自承诺全额退款或免单",
+    "英文输出遵循现代自然商务口语，避免陈旧生硬的模板腔"
+  ],
+  "entityFields": [
+    {
+      "key": "market",
+      "label": "目标市场",
+      "hint": "如：北美独立站 / 欧洲商超 / 东南亚代理"
+    },
+    {
+      "key": "incoterms",
+      "label": "常用贸易条款",
+      "hint": "如：FOB / EXW / DDP"
+    },
+    {
+      "key": "orderStage",
+      "label": "跟进阶段",
+      "hint": "如：初询盘 / 已寄样 / 复购老客"
+    }
+  ],
+  "knowledgeSnippets": [
+    "压价沟通原则：优先询问目标数量与目标价区间，尝试通过阶梯起订量、常规包装或交期组合给出平衡方案，避免无条件降价。",
+    "交期沟通原则：未拿到车间排产确认前，不报死精确发货日，可用「核对完产线排期后今天内给你确切日期」缓冲。",
+    "质量异议初审口径：先表达重视，请对方提供外箱标签、不良细节照片及大致比例，便于质检快速定位原因。"
+  ],
+  "quickFollowUps": [
+    "Could you share your target qty and destination port?",
+    "Let me double-check the production slot and update you today.",
+    "麻烦发下具体数量和交货方式，我这边核对好回复你"
+  ],
+  "builtIn": false
+}

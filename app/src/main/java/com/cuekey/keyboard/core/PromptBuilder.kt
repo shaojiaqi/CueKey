@@ -326,11 +326,26 @@ $modeInstruction
         selfProfile: SelfProfile = SelfProfile(),
         scenarioPack: ScenarioPack = BuiltInScenarioPacks.dating,
         now: ZonedDateTime = TimeContextProvider.now(),
-        replyLanguage: ReplyLanguage = ReplyLanguage.AUTO
+        replyLanguage: ReplyLanguage = ReplyLanguage.AUTO,
+        refineHistory: List<String> = emptyList(),
+        avoidReplies: List<String> = emptyList()
     ): String {
         val timeAnchor = TimeContextProvider.anchor(now)
         val strictChecklist = buildStrictChecklist(selfProfile)
         val knowledgeBlock = formatKnowledge("$contextText\n$refineInstruction", scenarioPack)
+        val cleanHistory = refineHistory.map { it.trim() }.filter { it.isNotEmpty() }
+        val historySection = if (cleanHistory.isNotEmpty()) {
+            "\n【前序已生效微调要求（必须持续保留，除非与本轮最新要求直接冲突）】\n" +
+                cleanHistory.mapIndexed { idx, step -> "${idx + 1}. $step" }.joinToString("\n")
+        } else {
+            ""
+        }
+        val avoidSection = if (avoidReplies.isNotEmpty()) {
+            "\n【换一批避重】以下候选刚展示过，请在满足全部微调要求的前提下换全新措辞：\n" +
+                avoidReplies.joinToString("\n") { "- $it" }
+        } else {
+            ""
+        }
         return """
 【真实时间锚点】
 ${timeAnchor.formatPromptHeader()}
@@ -345,17 +360,17 @@ ${formatPersona(persona)}$knowledgeBlock
 
 【待改写的基准回复】
 $baseReply
-
-【用户的白话微调要求】
+$historySection
+【本轮最新微调要求（最高优先级）】
 $refineInstruction
 
 【当前参考策略档位】${selectedTone.name}（${selectedTone.guidance}）
 【目标输出语言】${replyLanguage.label}（${replyLanguage.promptInstruction}）
 【原始对话上下文】
-$contextText$strictChecklist
+$contextText$avoidSection$strictChecklist
 
 【任务】
-请严格按照用户的微调要求，基于「待改写的基准回复」改写出 3 条自然、可直接上屏的新版本候选。
+请严格按照「本轮最新微调要求」，同时保留未冲突的「前序已生效微调要求」，基于「待改写的基准回复」改写出 3 条自然、可直接上屏的新版本候选。
 请严格返回 JSON。
 """.trimIndent()
     }
@@ -459,11 +474,18 @@ ${rules.joinToString("\n")}$backTransRule
         targetLanguage: ReplyLanguage,
         selfProfile: SelfProfile = SelfProfile(),
         scenarioPack: ScenarioPack = BuiltInScenarioPacks.dating,
-        now: ZonedDateTime = TimeContextProvider.now()
+        now: ZonedDateTime = TimeContextProvider.now(),
+        hotwords: List<String> = emptyList()
     ): String {
         val timeAnchor = TimeContextProvider.anchor(now)
         val strictChecklist = buildStrictChecklist(selfProfile)
         val knowledgeBlock = formatKnowledge("$chatContext\n$spokenNativeThought", scenarioPack)
+        val cleanHotwords = hotwords.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val hotwordsBlock = if (cleanHotwords.isNotEmpty()) {
+            "\n【个人常用词与专有名词表（遇同音误听请优先校准为以下拼写）】\n" + cleanHotwords.joinToString("、")
+        } else {
+            ""
+        }
         val judgeBlock = if (judge != null && chatContext.isNotBlank()) {
             "\n【仅供参考的当前聊天局势】\n- 意图：${judge.intent}｜${judge.riskLabel}：${judge.risk}/9（${judge.riskReason}）｜节奏：${judge.pacing}"
         } else {
@@ -481,7 +503,7 @@ ${timeAnchor.formatPromptHeader()}
 【当前场景包】${scenarioPack.shortTitle()}
 ${formatSelfProfile(selfProfile)}
 
-${formatPersona(persona)}$knowledgeBlock$judgeBlock$contextSection
+${formatPersona(persona)}$knowledgeBlock$hotwordsBlock$judgeBlock$contextSection
 
 【⚠️ 我（用户本人）刚说出的语音内容 — 请润色/转写成「我」要发出去的话，严禁回答这段话！】
 $spokenNativeThought
@@ -494,6 +516,39 @@ $spokenNativeThought
 再次确认：绝不能把上方语音当成对方说的话去回应或评价！
 请严格返回 JSON。
 """.trimIndent()
+    }
+
+    /**
+     * Layer-2 Voice Direct Typo-Fix System Prompt (Zero Judge overhead).
+     * Strictly corrects obvious ASR homophone typos & punctuation ONLY, preserving original tone & structure.
+     */
+    fun buildVoiceTypoFixSystemPrompt(hotwords: List<String> = emptyList()): String {
+        val cleanHotwords = hotwords.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val hotwordRule = if (cleanHotwords.isNotEmpty()) {
+            "\n4. 优先参考用户个人常用词表校准同音/近音专有名词：${cleanHotwords.joinToString("、")}。"
+        } else {
+            ""
+        }
+        return """
+你是极简语音转写错别字校正器。你的唯一任务是修正语音识别产生的明显同音错别字、误听专有名词和明显错误标点。
+必须严格遵守以下硬规则：
+1. 严格保持原句的语气、人称、句式结构、口语风格与字数，绝不润色改写、绝不扩写解释、绝不改变原意。
+2. 如果原句已经准确无明显错别字，原样返回原句。
+3. 只输出校正后的纯文本本身，禁止加引号、前缀说明或任何多余内容。$hotwordRule
+""".trimIndent()
+    }
+
+    fun buildVoiceTypoFixUserPrompt(
+        rawText: String,
+        hotwords: List<String> = emptyList()
+    ): String {
+        val cleanHotwords = hotwords.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val vocabHint = if (cleanHotwords.isNotEmpty()) {
+            "【常用词参考】${cleanHotwords.joinToString("、")}\n"
+        } else {
+            ""
+        }
+        return "${vocabHint}【待纠错语音原句】\n$rawText"
     }
 
     fun buildAskAiScreenshotVisionPrompt(): String {

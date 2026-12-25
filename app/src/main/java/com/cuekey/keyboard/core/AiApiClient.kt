@@ -33,6 +33,15 @@ class ApiCallException(
     cause: Throwable? = null
 ) : IOException(friendlyMessage, cause)
 
+data class ApiCallMetrics(
+    val modelUsed: String = "",
+    val usedFallback: Boolean = false,
+    val httpStatus: Int? = null,
+    val promptTokens: Int = 0,
+    val completionTokens: Int = 0,
+    val durationMs: Long = 0L
+)
+
 interface LlmGateway {
     suspend fun chatCompletion(
         config: AiConfig,
@@ -82,6 +91,8 @@ interface LlmGateway {
     ): Result<String> = Result.failure(UnsupportedOperationException("ASR not configured"))
 
     fun consumeLastFailoverNotice(): String? = null
+
+    fun consumeLastCallMetrics(): ApiCallMetrics? = null
 }
 
 data class ConnectionTestResult(
@@ -113,9 +124,18 @@ class AiApiClient(
     @Volatile
     private var lastFailoverNotice: String? = null
 
+    @Volatile
+    private var lastCallMetrics: ApiCallMetrics? = null
+
     override fun consumeLastFailoverNotice(): String? {
         val current = lastFailoverNotice
         lastFailoverNotice = null
+        return current
+    }
+
+    override fun consumeLastCallMetrics(): ApiCallMetrics? {
+        val current = lastCallMetrics
+        lastCallMetrics = null
         return current
     }
 
@@ -175,7 +195,8 @@ class AiApiClient(
                 chatMessages = messages,
                 temperature = temperature,
                 maxTokens = maxTokens,
-                jsonMode = jsonMode
+                jsonMode = jsonMode,
+                usedFallback = false
             )
         } catch (primaryErr: ApiCallException) {
             if (primaryErr.isRetryable && fallbackModel.isNotEmpty() && fallbackModel != primaryModel) {
@@ -187,7 +208,8 @@ class AiApiClient(
                         chatMessages = messages,
                         temperature = temperature,
                         maxTokens = maxTokens,
-                        jsonMode = jsonMode
+                        jsonMode = jsonMode,
+                        usedFallback = true
                     )
                     lastFailoverNotice = "主模型繁忙，已自动降级至备用模型（${fallbackModel.substringAfterLast('/')}）"
                     result
@@ -212,8 +234,10 @@ class AiApiClient(
         chatMessages: List<ChatMessage>,
         temperature: Double,
         maxTokens: Int,
-        jsonMode: Boolean
+        jsonMode: Boolean,
+        usedFallback: Boolean = false
     ): String {
+        val startMs = System.currentTimeMillis()
         val endpoint = normalizeChatEndpoint(config.baseUrl)
         val messages = buildJsonArray {
             for (msg in chatMessages) {
@@ -236,6 +260,15 @@ class AiApiClient(
 
         val firstAttempt = executePostSafe(endpoint, apiKey, bodyObj.toString())
         if (firstAttempt.isSuccess) {
+            val (promptTok, compTok) = extractTokenUsage(firstAttempt.body)
+            lastCallMetrics = ApiCallMetrics(
+                modelUsed = model,
+                usedFallback = usedFallback,
+                httpStatus = firstAttempt.code,
+                promptTokens = promptTok,
+                completionTokens = compTok,
+                durationMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L)
+            )
             return extractAssistantContent(firstAttempt.body)
         }
 
@@ -251,11 +284,32 @@ class AiApiClient(
             )
             val retry = executePostSafe(endpoint, apiKey, fallbackObj.toString())
             if (retry.isSuccess) {
+                val (promptTok, compTok) = extractTokenUsage(retry.body)
+                lastCallMetrics = ApiCallMetrics(
+                    modelUsed = model,
+                    usedFallback = usedFallback,
+                    httpStatus = retry.code,
+                    promptTokens = promptTok,
+                    completionTokens = compTok,
+                    durationMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L)
+                )
                 return extractAssistantContent(retry.body)
             }
+            lastCallMetrics = ApiCallMetrics(
+                modelUsed = model,
+                usedFallback = usedFallback,
+                httpStatus = retry.code,
+                durationMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L)
+            )
             throw mapHttpFailure(retry.code, retry.body)
         }
 
+        lastCallMetrics = ApiCallMetrics(
+            modelUsed = model,
+            usedFallback = usedFallback,
+            httpStatus = firstAttempt.code,
+            durationMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L)
+        )
         throw mapHttpFailure(firstAttempt.code, firstAttempt.body)
     }
 
@@ -298,8 +352,18 @@ class AiApiClient(
             includeDisableThinking = config.disableThinking
         )
 
+        val startMs = System.currentTimeMillis()
         val firstAttempt = executePostSafe(endpoint, key, bodyObj.toString())
         if (firstAttempt.isSuccess) {
+            val (promptTok, compTok) = extractTokenUsage(firstAttempt.body)
+            lastCallMetrics = ApiCallMetrics(
+                modelUsed = visionModel,
+                usedFallback = false,
+                httpStatus = firstAttempt.code,
+                promptTokens = promptTok,
+                completionTokens = compTok,
+                durationMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L)
+            )
             return@withContext extractAssistantContent(firstAttempt.body)
         }
 
@@ -314,6 +378,15 @@ class AiApiClient(
             )
             val retry = executePostSafe(endpoint, key, retryBody.toString())
             if (retry.isSuccess) {
+                val (promptTok, compTok) = extractTokenUsage(retry.body)
+                lastCallMetrics = ApiCallMetrics(
+                    modelUsed = visionModel,
+                    usedFallback = false,
+                    httpStatus = retry.code,
+                    promptTokens = promptTok,
+                    completionTokens = compTok,
+                    durationMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L)
+                )
                 return@withContext extractAssistantContent(retry.body)
             }
             throw mapHttpFailure(retry.code, retry.body, prefix = "截图识图失败")
@@ -555,6 +628,18 @@ class AiApiClient(
             }
         }
         return ApiCallException(httpCode = code, isRetryable = retryable, friendlyMessage = reason)
+    }
+
+    private fun extractTokenUsage(rawJson: String): Pair<Int, Int> {
+        return try {
+            val root = json.parseToJsonElement(rawJson).jsonObject
+            val usage = root["usage"] as? JsonObject ?: return 0 to 0
+            val prompt = (usage["prompt_tokens"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0
+            val completion = (usage["completion_tokens"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0
+            prompt.coerceAtLeast(0) to completion.coerceAtLeast(0)
+        } catch (_: Exception) {
+            0 to 0
+        }
     }
 
     private fun extractAssistantContent(rawJson: String): String {

@@ -187,4 +187,37 @@
     <string name="ime_ask_append">追加填入</string>
     <string name="ime_ask_replace">替换输入框</string>
     <string name="ime_ask_copy">复制</string>
+
+    <string name="ime_btn_typo_fix">纠错字</string>
+    <string name="ime_typo_fixing">正在快速校对错别字…</string>
+    <string name="ime_typo_fixed_done">已完成纠错字（点撤销可恢复原句）</string>
+    <string name="ime_typo_no_change">未发现明显错别字</string>
+    <string name="ime_typo_undone">已撤销纠错，恢复原句</string>
+    <string name="ime_numeric_pad_title">极简数字输入（自动感应）</string>
+    <string name="ime_numeric_back_ai">返回 AI</string>
+    <string name="ime_numeric_done">完成</string>
+    <string name="ime_btn_numbers_toggle">123</string>
+    <string name="ime_btn_refine_undo">↩ 上一版</string>
+    <string name="ime_btn_tuning_locked">微调中</string>
+    <string name="voice_hotwords_label">个人常用词 &amp; 易错替换表（&lt;1ms 本地替换）</string>
+    <string name="voice_hotwords_desc">支持自由词（如 CueKey, Odoo, Orca）和替换规则（如 分词=分寸、库key=CueKey），全引擎直出 0 延迟生效并随本地备份保存。</string>
+    <string name="voice_hotwords_hint">CueKey, Odoo, Orca, 分词=分寸, 库key=CueKey</string>
+    <string name="pack_import_dialog_title">导入 ScenarioPack JSON</string>
+    <string name="pack_import_option_paste">直接粘贴 JSON 文本导入</string>
+    <string name="pack_import_option_clipboard">从剪贴板一键导入</string>
+    <string name="pack_import_option_file">从本地 .json 文件导入</string>
+    <string name="pack_import_paste_hint">粘贴完整场景包 JSON（支持直接粘贴大模型输出的代码块）</string>
+    <string name="pack_import_btn_confirm">导入</string>
+    <string name="pack_import_btn_from_clipboard">读剪贴板导入</string>
+    <string name="diag_section_title">诊断与用量（纯本地 · 零第三方 SDK）</string>
+    <string name="diag_empty_summary">暂无调用记录 · 仅在本地环形缓冲保留最近 40 条元数据（不含任何聊天原文与密钥）。</string>
+    <string name="diag_summary_format">近 %1$d 条记录 · 成功 %2$d / 失败 %3$d · 平均耗时 %4$dms\n累计 Token：%5$d · 研判缓存命中 %6$d 次 · 自动降级 %7$d 次</string>
+    <string name="diag_temp_debug_switch">临时排障模式（仅内存 · 15 分钟自动关闭）</string>
+    <string name="diag_temp_debug_enabled">已开启临时排障模式（15 分钟后或切后台自动清空）</string>
+    <string name="diag_privacy_note">默认零聊天正文落盘；仅记录耗时、模型、Token 与错误码等元数据。</string>
+    <string name="diag_privacy_note_debug_on">排障模式生效中（剩余约 %1$d 分钟）：仅在内存保留脱敏结构与摘要，绝不落盘。</string>
+    <string name="diag_btn_copy_report">一键复制脱敏诊断报告</string>
+    <string name="diag_btn_clear">清空记录</string>
+    <string name="diag_copied_toast">已复制脱敏诊断报告（已自动掩码密钥与敏感链接）</string>
+    <string name="diag_cleared_toast">已清空本地诊断记录</string>
 </resources>

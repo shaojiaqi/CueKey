@@ -7,11 +7,11 @@
 [![Release](https://img.shields.io/github/v/release/shaojiaqi/CueKey?style=flat-square&color=4f6f44)](https://github.com/shaojiaqi/CueKey/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B%20(11%2B%20One--Tap%20Capture)-3ddc84?style=flat-square&logo=android&logoColor=white)](#quick-start)
-[![Tests](https://img.shields.io/badge/Unit%20Tests-112%20Passing-brightgreen?style=flat-square)](#build-from-source)
+[![Tests](https://img.shields.io/badge/Unit%20Tests-132%20Passing-brightgreen?style=flat-square)](#build-from-source)
 
 **English** | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md)
 
-[Download APK (v2.2.5)](https://github.com/shaojiaqi/CueKey/releases/latest) · [Product Page](https://jiaqi.chat/cuekey/) · [Chinese Tech Handbook](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) · [Use Cases](#typical-use-cases) · [Capabilities](#capabilities-by-priority) · [Screenshots](#real-device-screenshots) · [Quick Start](#quick-start) · [Privacy Pledge](#privacy--security-pledge)
+[Download APK (v2.3.0)](https://github.com/shaojiaqi/CueKey/releases/latest) · [ScenarioPack Spec](docs/SCENARIO_PACK_SPEC.md) · [Product Page](https://jiaqi.chat/cuekey/) · [Chinese Tech Handbook](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) · [Use Cases](#typical-use-cases) · [Capabilities](#capabilities-by-priority) · [Screenshots](#real-device-screenshots) · [Quick Start](#quick-start) · [Privacy Pledge](#privacy--security-pledge)
 
 </div>
 
@@ -42,26 +42,28 @@
   - **Dark-Mode Bubble & Quote-Bar Attribution**: Combines RGB/chroma bubble sampling (`#2AAE67` / `#3EB575` / `#49BF88` dark green, blue, and dark gray), vertical same-bubble continuation merging (fixing short trailing lines with `centerX < 0.5`), attached reply quote-bar folding (`（引用：...）`), and standalone voice-bubble isolation.
   - **Traditional Mandarin, Cantonese & Shanghainese Distinction**: Stage 1 Judge classifies Traditional-script Mandarin (`這樣/給我/嗎/解釋`) as `ZH_CN` rather than mislabeling it as `ZH_HK`, distinguishes genuine Cantonese (`ZH_HK`) and Shanghainese / Wu dialect (`ZH_SH`), auto-follows `ZH_SH` in `Auto` mode, and suppresses redundant "Meaning" banners when both sides share Mandarin.
   - **5-Minute Judge Cache, Failover & Real-Time Clock Anchor**: Preserves OCR timestamps and injects local date/time-of-day for accurate cross-day wording; reuses Stage 1 cache on batch refreshes; auto-fails over primary/fallback text models on `429` / `5xx` / timeout.
-- **Pluggable `ScenarioPack` & Confirmed Memory**:
-  - 6 built-in data-driven packs (`💘 Dating`, `💼 Workplace`, `☕ Daily Friends`, `🥗 Nutritionist`, `⚖️ Legal`, `🤖 AI Prompt`) with editable tones, guardrails, one-tap co-edit actions (including **Split into Two Messages**), local FAQ snippets, and clean JSON import/export.
+- **Pluggable `ScenarioPack` (`schemaVersion = 1`), Multi-Turn Refinement & Confirmed Memory**:
+  - 6 built-in data-driven packs defaulting out-of-the-box to **`☕ Daily Friends · General`** (`☕ Daily Friends`, `💘 Dating`, `💼 Workplace`, `🥗 Nutritionist`, `⚖️ Legal`, `🤖 AI Prompt`), with editable tones, guardrails, local FAQ snippets, safe-default tolerant JSON import (direct paste, clipboard, or `.json` file with friendly Chinese errors), and [`docs/SCENARIO_PACK_SPEC.md`](docs/SCENARIO_PACK_SPEC.md) + sanitized vertical packs under [`community-packs/`](community-packs/) (`foreign-trade-followup.json`, `customer-care-deescalation.json`).
+  - **Continuous Multi-Turn Refinement + Instant Local Undo**: Tap **Tune** on any candidate card to lock that specific card as the refine target, iterate across rounds with 5-turn instruction memory (so prior constraints stick), keep **Rewrite** open across rounds, refresh within refine mode, and roll back instantaneously via **`↩ Prev`** (up to 8 local snapshots, 0 network calls).
   - Local **Self Profile** enforces an anti-fabrication guard by default; newly detected contact facts are saved **only** after explicit checkbox confirmation.
-- **Golden-Thumb Voice Direct & Cross-Lingual Polish**:
+- **Golden-Thumb Voice Direct, Two-Layer Voice Typo Correction & Cross-Lingual Polish**:
   - Full-width idle Press-to-Talk panel (collapsing to a `50dp` bar in Result / Ask AI modes) with `[Direct | Polish]` toggle, live loudness feedback, and slide-up cancel.
+  - **Two-Layer Keyboard-Free Voice Typo Correction**: Layer 1 applies `< 1 ms` deterministic local personal hotwords & replacement rules (e.g., `CueKey, Odoo, Orca`, `wrong=right`) across all 3 voice engines (backed up cleanly without keys); Layer 2 pops a temporary **`Fix Typos`** light pill right after `[Direct]` dictation to fix obvious homophone typos & punctuation via the fast model (zero Judge stage, never rewrites tone/structure) with one-tap Undo to restore the original sentence.
   - Top-bar target language compact 5-in-1 menu (`Auto / ZH / HK / SH / EN`) enforces strict output language constraints (authentic spoken Shanghainese for `ZH_SH` with native back-translation across all UI languages; zero Cantonese/Shanghainese/Traditional drift when locked to `ZH`), cancels superseded in-flight requests cleanly, and strictly commits ONLY `candidate.text` (never `backTranslation`).
   - **20 ms Local PCM Silence / VAD Guard**: Blocks silent taps and low floor noise on-device with **0 ASR / LLM tokens spent** and explicit diagnostic feedback.
 
 ### P1 · High-Frequency Daily Utilities
-- **3-Engine Voice Recognition & Dual On-Demand Offline Packs (Lean 58.7 MB APK)**:
+- **3-Engine Voice Recognition & Dual On-Demand Offline Packs (Lean 58.9 MB APK)**:
   1. **Cloud ASR** (default): OpenAI-compatible `/v1/audio/transcriptions` (`SenseVoiceSmall` or `Qwen/Qwen3-ASR-1.7B` — recommended for cloud Shanghainese / Wu ASR).
   2. **System On-Device Speech**: Android 12+ `SpeechRecognizer.createOnDeviceSpeechRecognizer` (`0 MB`, `0 tokens`).
-  3. **Local Offline (`sherpa-onnx`)**: On-demand download (never bundled into the 58.7 MB APK) to app-private storage with live MB/% progress, cancel, mirror prefix, and one-tap deletion:
+  3. **Local Offline (`sherpa-onnx`)**: On-demand download (never bundled into the 58.9 MB APK) to app-private storage with live MB/% progress, cancel, mirror prefix, and one-tap deletion:
      - **SenseVoice int8** (~155 MB archive): Mandarin / English / Cantonese + auto-punctuation (**89 ms warm decode on Pixel 8**).
      - **WenetSpeech-Wu int8** (~111 MB archive): Dedicated Shanghainese / Wu dialect offline CTC model (`OfflineWenetCtcModelConfig`).
 - **Anywhere "Ask AI" Multi-Turn Panel**: Switch `Reply | Ask AI` on the top bar to ask from the input field, voice, clipboard, or screenshot inside any app; answers stay strictly inside the keyboard until you tap Append, Replace, or Copy.
-- **Dedicated `@#` Quick Symbol Strip & One-Tap Keyboard Switch**: Bottom bar pins **`@#`** (tap to toggle a compact `32dp` horizontal strip starting with `@`, `，`, `。`, `？`, `！`, `、`, `：`, `；`, `……`, `（`, `）`, `「`, `」`, Space, Enter; **long-press `@#`** to insert `@` directly via `commitText("@", 1)` without overwriting candidate Undo state) alongside one-tap **Switch** to return to your regular keyboard.
+- **Minimal Numeric Input & Dedicated `@#` Quick Symbol Strip (Zero New Bottom-Bar Buttons)**: Automatically switches to a compact 4×4 numeric pad (`0–9`, `.`, `:`, `-`, `+`, `⌫`, `Done`) on `NUMBER` / `PHONE` fields and restores the AI panel on regular text boxes; manually toggle `123` / `@#` inside the collapsible `32dp` quick symbol strip (long-press `@#` to insert `@` directly via `commitText`, never overwriting candidate Undo state) alongside one-tap **Switch**.
 
-### P2 · Trust, Updates & System Experience
-- **BYOK Zero-Relay & Hardware Encryption**: Direct device-to-endpoint requests with no CueKey backend; API keys and `SelfProfile` are encrypted locally via Android Keystore (`AES256-GCM`) `EncryptedSharedPreferences`, and JSON backups automatically strip all keys.
+### P2 · Trust, Diagnostics, Updates & System Experience
+- **BYOK Zero-Relay, Local Observability & One-Tap Sanitized Diagnostics**: Direct device-to-endpoint requests with no CueKey backend and zero third-party SDKs; API keys and `SelfProfile` are encrypted locally via Android Keystore (`AES256-GCM`) `EncryptedSharedPreferences`, and JSON backups automatically strip all keys. Under **Appearance & System → Diagnostics & Usage**, a pure-local 40-entry metadata-only ring buffer tracks latency, model/fallback, cache hits, tokens, and error codes (zero chat body persisted; optional manual 15-min RAM-only debug mode clears on timeout/background) with one-tap **Copy Sanitized Report** (auto-masking keys, credentials, and private hosts).
 - **In-App GitHub Releases Updater**: Quiet 6-hour throttled check or manual check under **Appearance & System**, streaming verified APKs (`PK\x03\x04` magic-byte check) into private `cacheDir/updates/` with optional custom mirror prefix and `FileProvider` install.
 - **Material You DayNight & Trilingual UI**: Material 3 DayNight + Android 12+ Dynamic Color (`System / Light / Dark`, `Dynamic / Slate Blue / Warm Paper`) with full **English**, **Simplified Chinese (`zh-CN`)**, and **Hong Kong Cantonese (`zh-HK`)** localization.
 
@@ -119,7 +121,7 @@ All screenshots were captured on a **Google Pixel 8** using desensitized sandbox
 
 ## Quick Start
 
-1. **Download & Install**: Grab `CueKey-v2.2.5.apk` (`~58.7 MB`) from [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/latest) and install on Android 8.0+ (Android 11+ recommended for optional One-Tap In-Memory Capture). Future releases can be installed directly via **Appearance & System → Check for Updates**.
+1. **Download & Install**: Grab `CueKey-v2.3.0.apk` (`~58.9 MB`) from [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/latest) and install on Android 8.0+ (Android 11+ recommended for optional One-Tap In-Memory Capture). Future releases can be installed directly via **Appearance & System → Check for Updates**.
 2. **Configure Your Own API Key (BYOK)**:
    - Open **CueKey** → **Models & Voice** tab → tap the SiliconFlow preset (or enter any OpenAI-compatible Base URL such as `https://api.siliconflow.cn/v1` or `https://api.openai.com/v1`).
    - Example SiliconFlow stack:
@@ -151,7 +153,7 @@ All screenshots were captured on a **Google Pixel 8** using desensitized sandbox
 ```sh
 ./gradlew testDebugUnitTest assembleDebug
 ```
-Runs **106 passing unit tests** (plus 6 live-API tests skipped unless `SILICONFLOW_API_KEY` is set) and emits `app/build/outputs/apk/debug/app-debug.apk` (~58.7 MB, bundling offline ML Kit Chinese OCR models and Sherpa-ONNX native libraries while keeping both SenseVoice ~155 MB and WenetSpeech-Wu ~111 MB weights strictly on-demand).
+Runs **126 passing unit tests** (plus 6 live-API tests skipped unless `SILICONFLOW_API_KEY` is set; 132 total) and emits `app/build/outputs/apk/debug/app-debug.apk` (~58.9 MB, bundling offline ML Kit Chinese OCR models and Sherpa-ONNX native libraries while keeping both SenseVoice ~155 MB and WenetSpeech-Wu ~111 MB weights strictly on-demand).
 
 ### Install via ADB
 ```sh

@@ -204,6 +204,20 @@
                     android:textSize="11sp" />
 
                 <TextView
+                    android:id="@+id/btnQuickTypoFix"
+                    android:layout_width="wrap_content"
+                    android:layout_height="22dp"
+                    android:layout_marginStart="4dp"
+                    android:background="@drawable/bg_chip_recommended"
+                    android:gravity="center"
+                    android:paddingHorizontal="8dp"
+                    android:text="@string/ime_btn_typo_fix"
+                    android:textColor="?attr/colorOnPrimaryContainer"
+                    android:textSize="10.5sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+
+                <TextView
                     android:id="@+id/btnQuickCreatePersona"
                     android:layout_width="wrap_content"
                     android:layout_height="22dp"
@@ -1200,6 +1214,56 @@
                     </HorizontalScrollView>
                 </LinearLayout>
             </ScrollView>
+        </LinearLayout>
+
+        <!-- AUTO COMPACT NUMERIC PAD (auto-shown for NUMBER / PHONE EditorInfo, hidden on text fields) -->
+        <LinearLayout
+            android:id="@+id/numericPadContainer"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="?attr/colorSurfaceContainerLow"
+            android:clickable="true"
+            android:focusable="true"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="26dp"
+                android:layout_marginBottom="5dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="2dp">
+
+                <TextView
+                    android:id="@+id/tvNumericPadTitle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/ime_numeric_pad_title"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnNumericExitToAi"
+                    android:layout_width="wrap_content"
+                    android:layout_height="24dp"
+                    android:background="@drawable/bg_pill_action"
+                    android:gravity="center"
+                    android:paddingHorizontal="9dp"
+                    android:text="@string/ime_numeric_back_ai"
+                    android:textColor="?attr/colorPrimary"
+                    android:textSize="10.5sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/numericPadGrid"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:orientation="vertical" />
         </LinearLayout>
 
         <!-- INLINE COMPACT 5-IN-1 TARGET LANGUAGE MENU OVERLAY (Zero focus theft inside IME) -->

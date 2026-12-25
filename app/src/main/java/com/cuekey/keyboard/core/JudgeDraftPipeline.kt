@@ -10,6 +10,7 @@ import com.cuekey.keyboard.model.ReplyLanguage
 import com.cuekey.keyboard.model.ScenarioPack
 import com.cuekey.keyboard.model.SelfProfile
 import com.cuekey.keyboard.model.ToneStyle
+import com.cuekey.keyboard.voice.VoiceHotwordReplacer
 import java.time.Clock
 import java.time.ZonedDateTime
 
@@ -22,7 +23,8 @@ import java.time.ZonedDateTime
 class JudgeDraftPipeline(
     private val gateway: LlmGateway,
     private val judgeCache: JudgeCache = JudgeCache(),
-    private val clock: Clock = Clock.systemDefaultZone()
+    private val clock: Clock = Clock.systemDefaultZone(),
+    private val observability: ObservabilityStore? = null
 ) {
     suspend fun execute(
         mode: AssistMode,
@@ -67,25 +69,78 @@ class JudgeDraftPipeline(
             trackKey = trackKey
         )
 
-        val judgeResult: JudgeResult = if (!forceRefreshJudge) {
-            judgeCache.get(cacheKey)
-        } else {
-            null
-        } ?: runJudge(
-            mode = mode,
-            contextText = effectiveContext,
-            persona = persona,
-            selfProfile = selfProfile,
-            scenarioPack = scenarioPack,
-            tones = safeTones,
-            toneNames = toneNames,
-            config = config,
-            apiKey = apiKey,
-            jevApiKey = jevApiKey,
-            useTrackB = useTrackB,
-            now = now
-        ).also { fresh ->
-            judgeCache.put(cacheKey, fresh)
+        val judgeStartMs = System.currentTimeMillis()
+        val cachedJudge = if (!forceRefreshJudge) judgeCache.get(cacheKey) else null
+        val judgeCacheHit = cachedJudge != null
+        val judgeResult: JudgeResult = cachedJudge ?: try {
+            runJudge(
+                mode = mode,
+                contextText = effectiveContext,
+                persona = persona,
+                selfProfile = selfProfile,
+                scenarioPack = scenarioPack,
+                tones = safeTones,
+                toneNames = toneNames,
+                config = config,
+                apiKey = apiKey,
+                jevApiKey = jevApiKey,
+                useTrackB = useTrackB,
+                now = now
+            ).also { fresh ->
+                judgeCache.put(cacheKey, fresh)
+                val jm = gateway.consumeLastCallMetrics()
+                observability?.record(
+                    TelemetryEvent(
+                        timestampMs = System.currentTimeMillis(),
+                        entryType = TelemetryEntryType.JUDGE,
+                        durationMs = (System.currentTimeMillis() - judgeStartMs).coerceAtLeast(0L),
+                        model = jm?.modelUsed?.ifBlank { config.textModel } ?: config.textModel,
+                        usedFallbackModel = jm?.usedFallback ?: false,
+                        scenarioPackId = scenarioPack.id,
+                        targetLanguage = configuredLanguage.name,
+                        detectedLanguage = fresh.detectedOtherLanguage,
+                        promptTokens = jm?.promptTokens ?: 0,
+                        completionTokens = jm?.completionTokens ?: 0,
+                        httpStatus = jm?.httpStatus ?: 200,
+                        success = true,
+                        judgeCacheHit = false
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            val jm = gateway.consumeLastCallMetrics()
+            observability?.record(
+                TelemetryEvent(
+                    timestampMs = System.currentTimeMillis(),
+                    entryType = TelemetryEntryType.JUDGE,
+                    durationMs = (System.currentTimeMillis() - judgeStartMs).coerceAtLeast(0L),
+                    model = jm?.modelUsed?.ifBlank { config.textModel } ?: config.textModel,
+                    usedFallbackModel = jm?.usedFallback ?: false,
+                    scenarioPackId = scenarioPack.id,
+                    targetLanguage = configuredLanguage.name,
+                    httpStatus = (e as? ApiCallException)?.httpCode ?: jm?.httpStatus,
+                    success = false,
+                    errorSummary = e.message ?: "研判失败",
+                    judgeCacheHit = false
+                )
+            )
+            throw e
+        }
+        val judgeElapsedMs = (System.currentTimeMillis() - judgeStartMs).coerceAtLeast(0L)
+        if (judgeCacheHit) {
+            observability?.record(
+                TelemetryEvent(
+                    timestampMs = System.currentTimeMillis(),
+                    entryType = TelemetryEntryType.JUDGE,
+                    durationMs = judgeElapsedMs,
+                    model = config.textModel,
+                    scenarioPackId = scenarioPack.id,
+                    targetLanguage = configuredLanguage.name,
+                    detectedLanguage = judgeResult.detectedOtherLanguage,
+                    success = true,
+                    judgeCacheHit = true
+                )
+            )
         }
 
         // Staged rendering: notify UI immediately as soon as Stage 1 Judge is ready
@@ -130,14 +185,62 @@ class JudgeDraftPipeline(
             replyLanguage = effectiveTargetLanguage
         )
 
-        val rawDraft = gateway.chatCompletion(
-            config = config,
-            apiKey = apiKey,
-            systemPrompt = draftSystem,
-            userPrompt = draftUser,
-            temperature = if (avoidReplies.isEmpty()) 0.65 else 0.85,
-            maxTokens = 460,
-            jsonMode = true
+        val draftStartMs = System.currentTimeMillis()
+        val rawDraft = try {
+            gateway.chatCompletion(
+                config = config,
+                apiKey = apiKey,
+                systemPrompt = draftSystem,
+                userPrompt = draftUser,
+                temperature = if (avoidReplies.isEmpty()) 0.65 else 0.85,
+                maxTokens = 460,
+                jsonMode = true
+            )
+        } catch (e: Exception) {
+            val dm = gateway.consumeLastCallMetrics()
+            observability?.record(
+                TelemetryEvent(
+                    timestampMs = System.currentTimeMillis(),
+                    entryType = TelemetryEntryType.DRAFT,
+                    durationMs = (System.currentTimeMillis() - draftStartMs).coerceAtLeast(0L),
+                    stageTimingsMs = mapOf("judge" to judgeElapsedMs),
+                    model = dm?.modelUsed?.ifBlank { config.textModel } ?: config.textModel,
+                    usedFallbackModel = dm?.usedFallback ?: false,
+                    scenarioPackId = scenarioPack.id,
+                    targetLanguage = effectiveTargetLanguage.name,
+                    detectedLanguage = judgeResult.detectedOtherLanguage,
+                    httpStatus = (e as? ApiCallException)?.httpCode ?: dm?.httpStatus,
+                    success = false,
+                    errorSummary = e.message ?: "起草失败",
+                    judgeCacheHit = judgeCacheHit
+                )
+            )
+            throw e
+        }
+        val draftElapsedMs = (System.currentTimeMillis() - draftStartMs).coerceAtLeast(0L)
+        val dm = gateway.consumeLastCallMetrics()
+        observability?.record(
+            TelemetryEvent(
+                timestampMs = System.currentTimeMillis(),
+                entryType = TelemetryEntryType.DRAFT,
+                durationMs = draftElapsedMs,
+                stageTimingsMs = mapOf("judge" to judgeElapsedMs, "draft" to draftElapsedMs),
+                model = dm?.modelUsed?.ifBlank { config.textModel } ?: config.textModel,
+                usedFallbackModel = dm?.usedFallback ?: false,
+                scenarioPackId = scenarioPack.id,
+                targetLanguage = effectiveTargetLanguage.name,
+                detectedLanguage = judgeResult.detectedOtherLanguage,
+                promptTokens = dm?.promptTokens ?: 0,
+                completionTokens = dm?.completionTokens ?: 0,
+                httpStatus = dm?.httpStatus ?: 200,
+                success = true,
+                judgeCacheHit = judgeCacheHit
+            )
+        )
+        observability?.recordDebugTrace(
+            label = "DRAFT(${mode.name})",
+            promptSummary = DiagnosticSanitizer.summarizePayloadForDebug(draftUser),
+            responseSummary = DiagnosticSanitizer.summarizePayloadForDebug(rawDraft)
         )
 
         val candidates = CandidateSanitizer.parseAndClean(
@@ -178,7 +281,9 @@ class JudgeDraftPipeline(
         apiKey: String,
         selfProfile: SelfProfile = SelfProfile(),
         scenarioPack: ScenarioPack = BuiltInScenarioPacks.dating,
-        splitIntoTwo: Boolean = false
+        splitIntoTwo: Boolean = false,
+        refineHistory: List<String> = emptyList(),
+        avoidReplies: List<String> = emptyList()
     ): PipelineResponse {
         val safeTones = tones.ifEmpty { scenarioPack.tones.ifEmpty { ToneStyle.defaults() } }
         val selectedTone = resolveSelectedTone(
@@ -213,17 +318,66 @@ class JudgeDraftPipeline(
             selfProfile = selfProfile,
             scenarioPack = scenarioPack,
             now = TimeContextProvider.now(clock),
-            replyLanguage = effectiveLanguage
+            replyLanguage = effectiveLanguage,
+            refineHistory = refineHistory,
+            avoidReplies = avoidReplies
         )
 
-        val rawDraft = gateway.chatCompletion(
-            config = config,
-            apiKey = apiKey,
-            systemPrompt = draftSystem,
-            userPrompt = draftUser,
-            temperature = 0.72,
-            maxTokens = 480,
-            jsonMode = true
+        val refineStartMs = System.currentTimeMillis()
+        val rawDraft = try {
+            gateway.chatCompletion(
+                config = config,
+                apiKey = apiKey,
+                systemPrompt = draftSystem,
+                userPrompt = draftUser,
+                temperature = if (avoidReplies.isEmpty()) 0.72 else 0.86,
+                maxTokens = 480,
+                jsonMode = true
+            )
+        } catch (e: Exception) {
+            val dm = gateway.consumeLastCallMetrics()
+            observability?.record(
+                TelemetryEvent(
+                    timestampMs = System.currentTimeMillis(),
+                    entryType = TelemetryEntryType.DRAFT,
+                    durationMs = (System.currentTimeMillis() - refineStartMs).coerceAtLeast(0L),
+                    model = dm?.modelUsed?.ifBlank { config.textModel } ?: config.textModel,
+                    usedFallbackModel = dm?.usedFallback ?: false,
+                    scenarioPackId = scenarioPack.id,
+                    targetLanguage = effectiveLanguage.name,
+                    detectedLanguage = cachedJudge.detectedOtherLanguage,
+                    httpStatus = (e as? ApiCallException)?.httpCode ?: dm?.httpStatus,
+                    success = false,
+                    errorSummary = e.message ?: "微调失败",
+                    judgeCacheHit = true
+                )
+            )
+            throw e
+        }
+        val refineElapsedMs = (System.currentTimeMillis() - refineStartMs).coerceAtLeast(0L)
+        val dm = gateway.consumeLastCallMetrics()
+        observability?.record(
+            TelemetryEvent(
+                timestampMs = System.currentTimeMillis(),
+                entryType = TelemetryEntryType.DRAFT,
+                durationMs = refineElapsedMs,
+                stageTimingsMs = mapOf("refine" to refineElapsedMs),
+                model = dm?.modelUsed?.ifBlank { config.textModel } ?: config.textModel,
+                usedFallbackModel = dm?.usedFallback ?: false,
+                scenarioPackId = scenarioPack.id,
+                targetLanguage = effectiveLanguage.name,
+                detectedLanguage = cachedJudge.detectedOtherLanguage,
+                promptTokens = dm?.promptTokens ?: 0,
+                completionTokens = dm?.completionTokens ?: 0,
+                httpStatus = dm?.httpStatus ?: 200,
+                success = true,
+                judgeCacheHit = true
+            )
+        )
+        observability?.recordDebugTrace(
+            label = "REFINE(round=${refineHistory.size + 1})",
+            promptSummary = DiagnosticSanitizer.summarizePayloadForDebug(draftUser),
+            responseSummary = DiagnosticSanitizer.summarizePayloadForDebug(rawDraft)
         )
 
         val candidates = CandidateSanitizer.parseAndClean(
@@ -293,6 +447,9 @@ class JudgeDraftPipeline(
             }
         )
 
+        val parsedHotwords = VoiceHotwordReplacer.parse(config.voiceHotwordsAndReplacements)
+        val preFixedThought = VoiceHotwordReplacer.applyLocalReplacements(spokenNativeThought, parsedHotwords)
+
         val draftSystem = PromptBuilder.buildVoicePolishSystemPrompt(
             selfProfile = selfProfile,
             scenarioPack = scenarioPack,
@@ -301,7 +458,7 @@ class JudgeDraftPipeline(
             requireBackTranslation = requireBackTranslation
         )
         val draftUser = PromptBuilder.buildVoicePolishUserPrompt(
-            spokenNativeThought = spokenNativeThought,
+            spokenNativeThought = preFixedThought,
             chatContext = chatContext,
             persona = persona,
             judge = effectiveJudge,
@@ -309,17 +466,57 @@ class JudgeDraftPipeline(
             targetLanguage = targetLanguage,
             selfProfile = selfProfile,
             scenarioPack = scenarioPack,
-            now = TimeContextProvider.now(clock)
+            now = TimeContextProvider.now(clock),
+            hotwords = parsedHotwords.allPromptVocabulary()
         )
 
-        val rawDraft = gateway.chatCompletion(
-            config = config,
-            apiKey = apiKey,
-            systemPrompt = draftSystem,
-            userPrompt = draftUser,
-            temperature = 0.6,
-            maxTokens = 560,
-            jsonMode = true
+        val startMs = System.currentTimeMillis()
+        val rawDraft = try {
+            gateway.chatCompletion(
+                config = config,
+                apiKey = apiKey,
+                systemPrompt = draftSystem,
+                userPrompt = draftUser,
+                temperature = 0.6,
+                maxTokens = 560,
+                jsonMode = true
+            )
+        } catch (e: Exception) {
+            val dm = gateway.consumeLastCallMetrics()
+            observability?.record(
+                TelemetryEvent(
+                    timestampMs = System.currentTimeMillis(),
+                    entryType = TelemetryEntryType.DRAFT,
+                    durationMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L),
+                    model = dm?.modelUsed?.ifBlank { config.textModel } ?: config.textModel,
+                    usedFallbackModel = dm?.usedFallback ?: false,
+                    scenarioPackId = scenarioPack.id,
+                    targetLanguage = targetLanguage.name,
+                    httpStatus = (e as? ApiCallException)?.httpCode ?: dm?.httpStatus,
+                    success = false,
+                    errorSummary = e.message ?: "语音润色失败"
+                )
+            )
+            throw e
+        }
+        val elapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L)
+        val dm = gateway.consumeLastCallMetrics()
+        observability?.record(
+            TelemetryEvent(
+                timestampMs = System.currentTimeMillis(),
+                entryType = TelemetryEntryType.DRAFT,
+                durationMs = elapsedMs,
+                stageTimingsMs = mapOf("voice_polish" to elapsedMs),
+                model = dm?.modelUsed?.ifBlank { config.textModel } ?: config.textModel,
+                usedFallbackModel = dm?.usedFallback ?: false,
+                scenarioPackId = scenarioPack.id,
+                targetLanguage = targetLanguage.name,
+                promptTokens = dm?.promptTokens ?: 0,
+                completionTokens = dm?.completionTokens ?: 0,
+                httpStatus = dm?.httpStatus ?: 200,
+                success = true,
+                judgeCacheHit = existingJudge != null
+            )
         )
 
         val candidates = CandidateSanitizer.parseAndClean(
@@ -338,6 +535,84 @@ class JudgeDraftPipeline(
             scenarioPackId = scenarioPack.id,
             fallbackUsedNotice = gateway.consumeLastFailoverNotice()
         )
+    }
+
+    /**
+     * Layer-2 Voice Direct Typo-Fix: fast text model only (zero Stage 1 Judge overhead).
+     * Strictly fixes obvious ASR typos & punctuation while preserving original tone and structure.
+     */
+    suspend fun executeVoiceTypoFix(
+        rawText: String,
+        config: AiConfig,
+        apiKey: String,
+        scenarioPackId: String = BuiltInScenarioPacks.ID_FRIENDS
+    ): String {
+        val trimmed = rawText.trim()
+        require(trimmed.isNotEmpty()) { "输入框为空，暂无可纠错的文字。" }
+
+        val parsedHotwords = VoiceHotwordReplacer.parse(config.voiceHotwordsAndReplacements)
+        val locallyPreFixed = VoiceHotwordReplacer.applyLocalReplacements(trimmed, parsedHotwords)
+        val vocab = parsedHotwords.allPromptVocabulary()
+        val sysPrompt = PromptBuilder.buildVoiceTypoFixSystemPrompt(vocab)
+        val userPrompt = PromptBuilder.buildVoiceTypoFixUserPrompt(locallyPreFixed, vocab)
+
+        val startMs = System.currentTimeMillis()
+        val rawReply = try {
+            gateway.chatCompletion(
+                config = config,
+                apiKey = apiKey,
+                systemPrompt = sysPrompt,
+                userPrompt = userPrompt,
+                temperature = 0.1,
+                maxTokens = 320,
+                jsonMode = false
+            )
+        } catch (e: Exception) {
+            val dm = gateway.consumeLastCallMetrics()
+            observability?.record(
+                TelemetryEvent(
+                    timestampMs = System.currentTimeMillis(),
+                    entryType = TelemetryEntryType.TYPO_FIX,
+                    durationMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L),
+                    model = dm?.modelUsed?.ifBlank { config.textModel } ?: config.textModel,
+                    usedFallbackModel = dm?.usedFallback ?: false,
+                    scenarioPackId = scenarioPackId,
+                    httpStatus = (e as? ApiCallException)?.httpCode ?: dm?.httpStatus,
+                    success = false,
+                    errorSummary = e.message ?: "纠错字失败"
+                )
+            )
+            throw e
+        }
+        val elapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L)
+        val dm = gateway.consumeLastCallMetrics()
+        observability?.record(
+            TelemetryEvent(
+                timestampMs = System.currentTimeMillis(),
+                entryType = TelemetryEntryType.TYPO_FIX,
+                durationMs = elapsedMs,
+                model = dm?.modelUsed?.ifBlank { config.textModel } ?: config.textModel,
+                usedFallbackModel = dm?.usedFallback ?: false,
+                scenarioPackId = scenarioPackId,
+                promptTokens = dm?.promptTokens ?: 0,
+                completionTokens = dm?.completionTokens ?: 0,
+                httpStatus = dm?.httpStatus ?: 200,
+                success = true
+            )
+        )
+        observability?.recordDebugTrace(
+            label = "TYPO_FIX",
+            promptSummary = DiagnosticSanitizer.summarizePayloadForDebug(userPrompt),
+            responseSummary = DiagnosticSanitizer.summarizePayloadForDebug(rawReply)
+        )
+
+        val cleaned = rawReply.trim()
+            .removeSurrounding("\"")
+            .removeSurrounding("「", "」")
+            .removeSurrounding("“", "”")
+            .trim()
+            .ifEmpty { locallyPreFixed }
+        return VoiceHotwordReplacer.applyLocalReplacements(cleaned, parsedHotwords)
     }
 
     suspend fun executeFromScreenshot(
