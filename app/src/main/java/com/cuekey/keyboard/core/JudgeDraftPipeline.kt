@@ -72,7 +72,7 @@ class JudgeDraftPipeline(
         val judgeStartMs = System.currentTimeMillis()
         val cachedJudge = if (!forceRefreshJudge) judgeCache.get(cacheKey) else null
         val judgeCacheHit = cachedJudge != null
-        val judgeResult: JudgeResult = cachedJudge ?: try {
+        val rawJudgeResult: JudgeResult = cachedJudge ?: try {
             runJudge(
                 mode = mode,
                 contextText = effectiveContext,
@@ -126,6 +126,7 @@ class JudgeDraftPipeline(
             )
             throw e
         }
+        val judgeResult = NoReplyAdvisor.enrich(rawJudgeResult, effectiveContext, mode)
         val judgeElapsedMs = (System.currentTimeMillis() - judgeStartMs).coerceAtLeast(0L)
         if (judgeCacheHit) {
             observability?.record(

@@ -225,6 +225,7 @@ data class JudgeResult(
     val fromCache: Boolean = false,
     val riskLabel: String = "翻车风险",
     val cautionBanner: String? = null,
+    val optionalNoReplyHint: String? = null,
     val extractedFacts: List<String> = emptyList(),
     val detectedOtherLanguage: String = "",
     val originalGistInUiLang: String = ""

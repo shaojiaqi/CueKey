@@ -229,19 +229,28 @@ class ScreenshotSequentialReadingTest {
     }
 
     @Test
-    fun screenshotAgeAndStaleWarning_formatsFreshAgeAndWarnsOver60Seconds() {
+    fun screenshotAgeAndStaleWarning_enforcesThreeTierFreshnessPolicy() {
         val nowMs = 1_766_528_500_000L
         val fiveSecAgo = nowMs - 5_000L
+        val twoMinAgo = nowMs - 2 * 60_000L
         val eightMinAgo = nowMs - 8 * 60_000L
+        val thirtyEightHoursAgo = nowMs - 38 * 3_600_000L
 
         assertEquals("5秒前截图", ScreenshotSelector.formatScreenshotAgeShort(fiveSecAgo, nowMs))
         assertEquals(null, ScreenshotSelector.buildStaleScreenshotWarning(fiveSecAgo, nowMs))
+        assertEquals(ScreenshotFreshnessTier.FRESH, ScreenshotSelector.assessFreshness(twoMinAgo, nowMs).tier)
+        assertEquals(null, ScreenshotSelector.buildStaleScreenshotWarning(twoMinAgo, nowMs))
 
         assertEquals("8分钟前截图", ScreenshotSelector.formatScreenshotAgeShort(eightMinAgo, nowMs))
-        val warning = ScreenshotSelector.buildStaleScreenshotWarning(eightMinAgo, nowMs)
-        assertNotNull(warning)
-        assertTrue(warning!!.contains("8 分钟"))
-        assertTrue(warning.contains("旧截图"))
-        assertTrue(warning.contains("全部允许"))
+        val mild = ScreenshotSelector.assessFreshness(eightMinAgo, nowMs)
+        assertEquals(ScreenshotFreshnessTier.MILD_WARNING, mild.tier)
+        assertTrue(mild.mildNotice!!.contains("8 分钟"))
+        assertTrue(!mild.shouldBlockByDefault)
+
+        val blocked = ScreenshotSelector.assessFreshness(thirtyEightHoursAgo, nowMs)
+        assertEquals(ScreenshotFreshnessTier.BLOCKED_STALE, blocked.tier)
+        assertTrue(blocked.shouldBlockByDefault)
+        assertTrue(blocked.blockTitle!!.contains("38 小时"))
+        assertTrue(blocked.blockBody!!.contains("仍要读取旧图"))
     }
 }

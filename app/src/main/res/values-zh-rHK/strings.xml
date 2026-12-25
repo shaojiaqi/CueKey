@@ -152,6 +152,8 @@
     <string name="ime_btn_use_vl">用 VL 睇圖</string>
     <string name="ime_btn_vl_fallback">改用 VL 睇畫面</string>
     <string name="ime_btn_quick_add_persona">+建檔</string>
+    <string name="ime_stale_btn_force_read">仍要讀取舊圖</string>
+    <string name="ime_stale_btn_recapture">收起去截圖</string>
     <string name="ime_btn_stop">停止</string>
     <string name="ime_btn_back_idle">返回</string>
     <string name="ime_gist_prefix">原意：</string>

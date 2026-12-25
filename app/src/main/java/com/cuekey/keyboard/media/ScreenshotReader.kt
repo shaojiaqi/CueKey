@@ -41,6 +41,14 @@ data class LoadedScreenshotBitmap(
     val capturedAtMs: Long = 0L
 )
 
+data class SelectedScreenshotMeta(
+    val id: Long,
+    val uniqueKey: String,
+    val displayName: String,
+    val isSameAsPrevious: Boolean = false,
+    val capturedAtMs: Long = 0L
+)
+
 /**
  * Reads the latest completed screenshot from MediaStore without Accessibility or Screen Capture permissions.
  * Handles:
@@ -77,11 +85,10 @@ object ScreenshotReader {
         return getPermissionState(context) == MediaPermissionState.FULL
     }
 
-    fun readLatestScreenshotBitmap(
+    fun selectLatestScreenshotMeta(
         context: Context,
-        maxDimension: Int = 1440,
         previousScreenshotKey: String? = null
-    ): LoadedScreenshotBitmap {
+    ): SelectedScreenshotMeta {
         val permState = getPermissionState(context)
         if (permState == MediaPermissionState.NONE) {
             throw SecurityException("尚未授予相册读取权限，请先在主 App「引导」页授予「全部允许」后重试。")
@@ -107,17 +114,40 @@ object ScreenshotReader {
             throw SecurityException("当前仅授予了「部分照片」权限，无法看到你刚截的新图！请点「设置」→「引导」将相册权限改为「全部允许」。")
         }
 
-        val contentUri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, selected.id)
-        val bitmap = decodeDownscaledBitmapWithRetry(context, contentUri, maxDimension)
-            ?: throw IllegalStateException("截图正在写入或无法解码（${selected.displayName}），请 1 秒后再点一次「读截图」。")
-
-        return LoadedScreenshotBitmap(
+        return SelectedScreenshotMeta(
+            id = selected.id,
             uniqueKey = selected.uniqueKey,
             displayName = selected.displayName,
-            bitmap = bitmap,
             isSameAsPrevious = isSameAsPrev,
             capturedAtMs = selected.effectiveTimestampMs
         )
+    }
+
+    fun decodeScreenshotBitmap(
+        context: Context,
+        meta: SelectedScreenshotMeta,
+        maxDimension: Int = 1440
+    ): LoadedScreenshotBitmap {
+        val contentUri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, meta.id)
+        val bitmap = decodeDownscaledBitmapWithRetry(context, contentUri, maxDimension)
+            ?: throw IllegalStateException("截图正在写入或无法解码（${meta.displayName}），请 1 秒后再点一次「读截图」。")
+
+        return LoadedScreenshotBitmap(
+            uniqueKey = meta.uniqueKey,
+            displayName = meta.displayName,
+            bitmap = bitmap,
+            isSameAsPrevious = meta.isSameAsPrevious,
+            capturedAtMs = meta.capturedAtMs
+        )
+    }
+
+    fun readLatestScreenshotBitmap(
+        context: Context,
+        maxDimension: Int = 1440,
+        previousScreenshotKey: String? = null
+    ): LoadedScreenshotBitmap {
+        val meta = selectLatestScreenshotMeta(context, previousScreenshotKey)
+        return decodeScreenshotBitmap(context, meta, maxDimension)
     }
 
     fun encodeBitmapToBase64Jpeg(bitmap: Bitmap, quality: Int = 82): String {

@@ -32,12 +32,37 @@ data class MediaImageRecord(
         get() = "$id|$displayName|$sizeBytes|$effectiveTimestampMs"
 }
 
+enum class ScreenshotFreshnessTier {
+    /** <= 3 minutes: fresh screenshot, zero warning. */
+    FRESH,
+    /** > 3 minutes and <= 15 minutes: mild reminder only, allowed to proceed normally. */
+    MILD_WARNING,
+    /** > 15 minutes: stale screenshot, blocked by default before OCR / persona switch / LLM. */
+    BLOCKED_STALE
+}
+
+data class ScreenshotFreshnessAssessment(
+    val tier: ScreenshotFreshnessTier,
+    val ageMs: Long,
+    val ageShortLabel: String,
+    val ageHumanPhrase: String,
+    val mildNotice: String?,
+    val blockTitle: String?,
+    val blockBody: String?
+) {
+    val shouldBlockByDefault: Boolean
+        get() = tier == ScreenshotFreshnessTier.BLOCKED_STALE
+}
+
 /**
- * Pure JVM-testable selection, age formatting, & retry logic for finding the latest completed screenshot.
+ * Pure JVM-testable selection, 3-tier freshness assessment, age formatting, & retry logic
+ * for finding the latest completed screenshot.
  */
 object ScreenshotSelector {
 
-    const val STALE_SCREENSHOT_THRESHOLD_MS = 60_000L
+    const val FRESH_SCREENSHOT_MAX_MS = 3 * 60_000L
+    const val MILD_STALE_SCREENSHOT_MAX_MS = 15 * 60_000L
+    const val STALE_SCREENSHOT_THRESHOLD_MS = FRESH_SCREENSHOT_MAX_MS
 
     fun isScreenshotRecord(record: MediaImageRecord): Boolean {
         val haystack = "${record.relativePath} ${record.bucketName} ${record.displayName}".lowercase()
@@ -79,9 +104,67 @@ object ScreenshotSelector {
         return ((nowMs - capturedAtMs).coerceAtLeast(0L)) / 1000L
     }
 
+    fun assessFreshness(
+        capturedAtMs: Long,
+        nowMs: Long = System.currentTimeMillis()
+    ): ScreenshotFreshnessAssessment {
+        if (capturedAtMs <= 0L) {
+            return ScreenshotFreshnessAssessment(
+                tier = ScreenshotFreshnessTier.FRESH,
+                ageMs = 0L,
+                ageShortLabel = "刚截屏",
+                ageHumanPhrase = "刚截屏",
+                mildNotice = null,
+                blockTitle = null,
+                blockBody = null
+            )
+        }
+        val ageMs = (nowMs - capturedAtMs).coerceAtLeast(0L)
+        val ageShort = formatScreenshotAgeShort(capturedAtMs, nowMs)
+        val agePhrase = formatAgeHumanPhrase(ageMs)
+
+        return when {
+            ageMs <= FRESH_SCREENSHOT_MAX_MS -> ScreenshotFreshnessAssessment(
+                tier = ScreenshotFreshnessTier.FRESH,
+                ageMs = ageMs,
+                ageShortLabel = ageShort,
+                ageHumanPhrase = agePhrase,
+                mildNotice = null,
+                blockTitle = null,
+                blockBody = null
+            )
+            ageMs <= MILD_STALE_SCREENSHOT_MAX_MS -> ScreenshotFreshnessAssessment(
+                tier = ScreenshotFreshnessTier.MILD_WARNING,
+                ageMs = ageMs,
+                ageShortLabel = ageShort,
+                ageHumanPhrase = agePhrase,
+                mildNotice = "截图已有 $agePhrase（轻提醒，可继续）",
+                blockTitle = null,
+                blockBody = null
+            )
+            else -> ScreenshotFreshnessAssessment(
+                tier = ScreenshotFreshnessTier.BLOCKED_STALE,
+                ageMs = ageMs,
+                ageShortLabel = ageShort,
+                ageHumanPhrase = agePhrase,
+                mildNotice = null,
+                blockTitle = "检测到 $agePhrase 前的旧截图，已默认暂停读取",
+                blockBody = "为防止旧图误切对象串台和浪费 Token，已暂停本次 OCR 与生成。请先重新截屏，或点击下方「仍要读取旧图」确认继续。"
+            )
+        }
+    }
+
     fun isStaleScreenshot(capturedAtMs: Long, nowMs: Long = System.currentTimeMillis()): Boolean {
-        if (capturedAtMs <= 0L) return false
-        return (nowMs - capturedAtMs) > STALE_SCREENSHOT_THRESHOLD_MS
+        return assessFreshness(capturedAtMs, nowMs).tier != ScreenshotFreshnessTier.FRESH
+    }
+
+    fun formatAgeHumanPhrase(ageMs: Long): String {
+        val sec = (ageMs.coerceAtLeast(0L)) / 1000L
+        return when {
+            sec < 60L -> "${sec.coerceAtLeast(1L)} 秒"
+            sec < 3600L -> "${(sec / 60L).coerceAtLeast(1L)} 分钟"
+            else -> "${(sec / 3600L).coerceAtLeast(1L)} 小时"
+        }
     }
 
     fun formatScreenshotAgeShort(capturedAtMs: Long, nowMs: Long = System.currentTimeMillis()): String {
@@ -95,13 +178,13 @@ object ScreenshotSelector {
     }
 
     fun buildStaleScreenshotWarning(capturedAtMs: Long, nowMs: Long = System.currentTimeMillis()): String? {
-        if (!isStaleScreenshot(capturedAtMs, nowMs)) return null
-        val sec = ageSeconds(capturedAtMs, nowMs)
-        val agePhrase = when {
-            sec < 3600L -> "${(sec / 60L).coerceAtLeast(1L)} 分钟"
-            else -> "${(sec / 3600L).coerceAtLeast(1L)} 小时"
+        val assessment = assessFreshness(capturedAtMs, nowMs)
+        return when (assessment.tier) {
+            ScreenshotFreshnessTier.FRESH -> null
+            ScreenshotFreshnessTier.MILD_WARNING -> assessment.mildNotice
+            ScreenshotFreshnessTier.BLOCKED_STALE ->
+                "读到的是 ${assessment.ageHumanPhrase} 前的旧截图，已默认拦截以防串台，请先截屏或点「仍要读取旧图」"
         }
-        return "读到的是 $agePhrase 前的旧截图，请先截屏或检查相册全部允许权限"
     }
 
     /**

@@ -207,7 +207,7 @@ class SecurePrefsRepository(context: Context) {
         val safe = personas.ifEmpty { PersonaProfile.defaults() }
         appPrefs.edit().putString(KEY_PERSONAS, json.encodeToString(safe)).apply()
         val activeId = getActivePersonaId()
-        if (safe.none { it.id == activeId }) {
+        if (activeId != PersonaProfile.GENERIC_ID && safe.none { it.id == activeId }) {
             setActivePersonaId(safe.first().id)
         }
     }

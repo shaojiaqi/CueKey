@@ -51,6 +51,7 @@ import com.cuekey.keyboard.core.JudgeDraftPipeline
 import com.cuekey.keyboard.core.KeyboardHeightCalculator
 import com.cuekey.keyboard.core.ObservabilityHub
 import com.cuekey.keyboard.core.ObservabilityStore
+import com.cuekey.keyboard.core.OcrContactBindingAction
 import com.cuekey.keyboard.core.PromptBuilder
 import com.cuekey.keyboard.core.RefineSession
 import com.cuekey.keyboard.core.RefineTurn
@@ -60,6 +61,7 @@ import com.cuekey.keyboard.core.TelemetryEntryType
 import com.cuekey.keyboard.core.TelemetryEvent
 import com.cuekey.keyboard.media.ChatScreenshotLayoutParser
 import com.cuekey.keyboard.media.OfflineScreenshotOcrEngine
+import com.cuekey.keyboard.media.ScreenshotFreshnessTier
 import com.cuekey.keyboard.media.ScreenshotReader
 import com.cuekey.keyboard.media.ScreenshotSelector
 import com.cuekey.keyboard.model.AssistMode
@@ -222,6 +224,11 @@ class AiReplyInputMethodService : InputMethodService() {
     private lateinit var btnStopRequest: TextView
     private lateinit var panelScrollView: ScrollView
     private lateinit var tvPlaceholder: TextView
+    private lateinit var staleScreenshotCard: LinearLayout
+    private lateinit var tvStaleCardTitle: TextView
+    private lateinit var tvStaleCardBody: TextView
+    private lateinit var btnStaleForceRead: TextView
+    private lateinit var btnStaleHideAndCapture: TextView
     private lateinit var judgeCard: LinearLayout
     private lateinit var tvJudgeIntent: TextView
     private lateinit var tvJudgeRisk: TextView
@@ -231,6 +238,7 @@ class AiReplyInputMethodService : InputMethodService() {
     private lateinit var tvCautionBanner: TextView
     private lateinit var tvJudgeSubtext: TextView
     private lateinit var tvJudgeRiskReason: TextView
+    private lateinit var tvNoReplyHint: TextView
     private lateinit var factConfirmCard: LinearLayout
     private lateinit var factChipsContainer: LinearLayout
     private lateinit var btnConfirmFacts: TextView
@@ -274,7 +282,10 @@ class AiReplyInputMethodService : InputMethodService() {
     private var lastVisionTranscript: String? = null
     private var lastProcessedScreenshotKey: String? = null
     private var lastAskScreenshotKey: String? = null
+    private var lastScreenshotDetectedContactName: String? = null
     private var unmatchedDetectedContactName: String? = null
+    private var pendingStaleForceCloudVl: Boolean = false
+    private var approvedStaleScreenshotKey: String? = null
     private var lastCommittedText: String = ""
     private var lastUndoRestoreText: String? = null
     private var pendingRewriteBase: String? = null
@@ -460,6 +471,7 @@ class AiReplyInputMethodService : InputMethodService() {
         selectedToneName = null
         lastUndoRestoreText = null
         pendingFactSelections.clear()
+        lastScreenshotDetectedContactName = null
         unmatchedDetectedContactName = null
 
         if (rootView != null) {
@@ -470,9 +482,11 @@ class AiReplyInputMethodService : InputMethodService() {
             btnQuickCreatePersona.visibility = View.GONE
             btnFallbackToVl.visibility = View.GONE
             cancelPendingRewrite()
+            staleScreenshotCard.visibility = View.GONE
             judgeCard.visibility = View.GONE
             tvJudgeOriginalGist.visibility = View.GONE
             tvCautionBanner.visibility = View.GONE
+            tvNoReplyHint.visibility = View.GONE
             factConfirmCard.visibility = View.GONE
             candidatesContainer.removeAllViews()
             tvPlaceholder.visibility = View.GONE
@@ -548,6 +562,11 @@ class AiReplyInputMethodService : InputMethodService() {
         btnStopRequest = view.findViewById(R.id.btnStopRequest)
         panelScrollView = view.findViewById(R.id.panelScrollView)
         tvPlaceholder = view.findViewById(R.id.tvPlaceholder)
+        staleScreenshotCard = view.findViewById(R.id.staleScreenshotCard)
+        tvStaleCardTitle = view.findViewById(R.id.tvStaleCardTitle)
+        tvStaleCardBody = view.findViewById(R.id.tvStaleCardBody)
+        btnStaleForceRead = view.findViewById(R.id.btnStaleForceRead)
+        btnStaleHideAndCapture = view.findViewById(R.id.btnStaleHideAndCapture)
         judgeCard = view.findViewById(R.id.judgeCard)
         tvJudgeIntent = view.findViewById(R.id.tvJudgeIntent)
         tvJudgeRisk = view.findViewById(R.id.tvJudgeRisk)
@@ -557,6 +576,7 @@ class AiReplyInputMethodService : InputMethodService() {
         tvCautionBanner = view.findViewById(R.id.tvCautionBanner)
         tvJudgeSubtext = view.findViewById(R.id.tvJudgeSubtext)
         tvJudgeRiskReason = view.findViewById(R.id.tvJudgeRiskReason)
+        tvNoReplyHint = view.findViewById(R.id.tvNoReplyHint)
         factConfirmCard = view.findViewById(R.id.factConfirmCard)
         factChipsContainer = view.findViewById(R.id.factChipsContainer)
         btnConfirmFacts = view.findViewById(R.id.btnConfirmFacts)
@@ -635,7 +655,26 @@ class AiReplyInputMethodService : InputMethodService() {
         cardIdleIcebreaker.setOnClickListener { handleIcebreaker() }
 
         btnFallbackToVl.setOnClickListener {
-            handleReadScreenshot(forceCloudVl = true, reuseInMemoryIfAvailable = true)
+            val staleApproved = approvedStaleScreenshotKey != null &&
+                approvedStaleScreenshotKey == lastProcessedScreenshotKey
+            handleReadScreenshot(
+                forceCloudVl = true,
+                reuseInMemoryIfAvailable = true,
+                allowStaleOverride = staleApproved
+            )
+        }
+        btnStaleHideAndCapture.setOnClickListener {
+            staleScreenshotCard.visibility = View.GONE
+            applyReplyPanelState(ReplyPanelState.IDLE)
+            requestHideSelf(0)
+            Toast.makeText(applicationContext, "已收起，重新截屏后点输入框再点「读截图」", Toast.LENGTH_SHORT).show()
+        }
+        btnStaleForceRead.setOnClickListener {
+            handleReadScreenshot(
+                forceCloudVl = pendingStaleForceCloudVl,
+                reuseInMemoryIfAvailable = false,
+                allowStaleOverride = true
+            )
         }
         btnQuickCreatePersona.setOnClickListener {
             val name = unmatchedDetectedContactName.orEmpty()
@@ -763,6 +802,7 @@ class AiReplyInputMethodService : InputMethodService() {
         if (isIdle) {
             setCoEditExpanded(false)
             refineSession.clear()
+            staleScreenshotCard.visibility = View.GONE
         }
         syncVoiceBarVisibility()
     }
@@ -1256,7 +1296,10 @@ class AiReplyInputMethodService : InputMethodService() {
         sendAskAiQuestion(question = "请分析或直接解答下面这段内容：\n$text", sourceTag = "剪贴板问")
     }
 
-    private fun handleAskFromScreenshot(forceCloudVl: Boolean = false) {
+    private fun handleAskFromScreenshot(
+        forceCloudVl: Boolean = false,
+        allowStaleOverride: Boolean = false
+    ) {
         val apiKey = repository.getApiKey()
         if (apiKey.isBlank()) {
             showAskError("请先在「设置 → 模型与语音」配置 API Key。")
@@ -1293,11 +1336,26 @@ class AiReplyInputMethodService : InputMethodService() {
                     ownedLocally = false
                     sourceIsInMemory = true
                 } else {
-                    val loaded = withContext(Dispatchers.IO) {
-                        ScreenshotReader.readLatestScreenshotBitmap(
+                    val meta = withContext(Dispatchers.IO) {
+                        ScreenshotReader.selectLatestScreenshotMeta(
                             context = applicationContext,
-                            maxDimension = 1440,
-                            previousScreenshotKey = if (forceCloudVl) null else lastAskScreenshotKey
+                            previousScreenshotKey = if (forceCloudVl || allowStaleOverride) null else lastAskScreenshotKey
+                        )
+                    }
+                    val freshness = ScreenshotSelector.assessFreshness(meta.capturedAtMs)
+                    if (freshness.shouldBlockByDefault && !allowStaleOverride) {
+                        showAskStaleScreenshotPrompt(
+                            title = freshness.blockTitle ?: "检测到旧截图（${freshness.ageShortLabel}）",
+                            body = freshness.blockBody ?: "已默认暂停读取，防止浪费 Token。",
+                            forceCloudVl = forceCloudVl
+                        )
+                        return@launch
+                    }
+                    val loaded = withContext(Dispatchers.IO) {
+                        ScreenshotReader.decodeScreenshotBitmap(
+                            context = applicationContext,
+                            meta = meta,
+                            maxDimension = 1440
                         )
                     }
                     lastAskScreenshotKey = loaded.uniqueKey
@@ -1307,8 +1365,9 @@ class AiReplyInputMethodService : InputMethodService() {
                     sourceIsInMemory = false
                 }
 
-                val ageShort = if (sourceIsInMemory) "内存截屏" else ScreenshotSelector.formatScreenshotAgeShort(capturedAtMs)
-                val staleWarning = if (sourceIsInMemory) null else ScreenshotSelector.buildStaleScreenshotWarning(capturedAtMs)
+                val freshness = if (sourceIsInMemory) null else ScreenshotSelector.assessFreshness(capturedAtMs)
+                val ageShort = if (sourceIsInMemory) "内存截屏" else freshness?.ageShortLabel ?: "刚截屏"
+                val mildNotice = freshness?.mildNotice
 
                 var engineBadge = "云端 VL"
                 val extracted: String
@@ -1383,7 +1442,7 @@ class AiReplyInputMethodService : InputMethodService() {
                 renderAskAiHistory()
                 val failover = apiClient.consumeLastFailoverNotice()
                 tvAskHeaderStatus.text = when {
-                    staleWarning != null -> "⚠️ $staleWarning"
+                    mildNotice != null -> "$mildNotice · ${askAiSession.turnCount()} 轮"
                     failover != null -> failover
                     else -> "$engineBadge · ${askAiSession.turnCount()} 轮"
                 }
@@ -1556,6 +1615,73 @@ class AiReplyInputMethodService : InputMethodService() {
         }
     }
 
+    private fun showAskStaleScreenshotPrompt(title: String, body: String, forceCloudVl: Boolean) {
+        tvAskHeaderStatus.text = title.take(26)
+        tvAskPlaceholder.visibility = View.GONE
+        val dp = themedContext.resources.displayMetrics.density
+        val card = LinearLayout(themedContext).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.bg_card)
+            setPadding((10 * dp).toInt(), (8 * dp).toInt(), (10 * dp).toInt(), (8 * dp).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = (6 * dp).toInt() }
+        }
+        val titleView = TextView(themedContext).apply {
+            text = title
+            textSize = 11.5f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setBackgroundResource(R.drawable.bg_badge_risk_mid)
+            setTextColor(ContextCompat.getColor(themedContext, R.color.risk_mid_text))
+            setPadding((8 * dp).toInt(), (4 * dp).toInt(), (8 * dp).toInt(), (4 * dp).toInt())
+        }
+        val bodyView = TextView(themedContext).apply {
+            text = body
+            textSize = 11f
+            setTextColor(
+                ThemeAndLocaleHelper.resolveColor(
+                    themedContext,
+                    com.google.android.material.R.attr.colorOnSurfaceVariant
+                )
+            )
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (5 * dp).toInt() }
+        }
+        val btnForce = TextView(themedContext).apply {
+            text = themedContext.getString(R.string.ime_stale_btn_force_read)
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setBackgroundResource(R.drawable.bg_pill_action)
+            setTextColor(
+                ThemeAndLocaleHelper.resolveColor(
+                    themedContext,
+                    com.google.android.material.R.attr.colorOnSurface
+                )
+            )
+            setPadding((10 * dp).toInt(), (5 * dp).toInt(), (10 * dp).toInt(), (5 * dp).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = Gravity.END
+                topMargin = (6 * dp).toInt()
+            }
+            setOnClickListener {
+                askAiMessagesContainer.removeView(card)
+                handleAskFromScreenshot(forceCloudVl = forceCloudVl, allowStaleOverride = true)
+            }
+        }
+        card.addView(titleView)
+        card.addView(bodyView)
+        card.addView(btnForce)
+        askAiMessagesContainer.addView(card)
+        askAiScrollView.post { askAiScrollView.fullScroll(View.FOCUS_DOWN) }
+    }
+
     // =========================================================================
     // MODE A: REPLY & CROSS-LINGUAL PIPELINE
     // =========================================================================
@@ -1576,16 +1702,20 @@ class AiReplyInputMethodService : InputMethodService() {
         lastCandidates = emptyList()
         lastVisionTranscript = null
         lastProcessedScreenshotKey = null
+        lastScreenshotDetectedContactName = null
         unmatchedDetectedContactName = null
+        approvedStaleScreenshotKey = null
         selectedToneName = null
         lastUndoRestoreText = null
         btnQuickCreatePersona.visibility = View.GONE
         btnFallbackToVl.visibility = View.GONE
         cancelPendingRewrite()
         setLoading(false)
+        staleScreenshotCard.visibility = View.GONE
         judgeCard.visibility = View.GONE
         tvJudgeOriginalGist.visibility = View.GONE
         tvCautionBanner.visibility = View.GONE
+        tvNoReplyHint.visibility = View.GONE
         pendingFactSelections.clear()
         factConfirmCard.visibility = View.GONE
         candidatesContainer.removeAllViews()
@@ -1671,9 +1801,21 @@ class AiReplyInputMethodService : InputMethodService() {
         return InMemoryScreenshotCache.put(bitmap, System.currentTimeMillis())
     }
 
+    private fun showQuickCreatePersonaPrompt(detectedName: String?) {
+        val clean = detectedName?.trim().orEmpty()
+        if (clean.isEmpty()) {
+            btnQuickCreatePersona.visibility = View.GONE
+            return
+        }
+        val baseLabel = themedContext.getString(R.string.ime_btn_quick_add_persona)
+        btnQuickCreatePersona.text = if (clean.length <= 4) "$baseLabel·$clean" else baseLabel
+        btnQuickCreatePersona.visibility = View.VISIBLE
+    }
+
     private fun handleReadScreenshot(
         forceCloudVl: Boolean = false,
-        reuseInMemoryIfAvailable: Boolean = false
+        reuseInMemoryIfAvailable: Boolean = false,
+        allowStaleOverride: Boolean = false
     ) {
         val apiKey = repository.getApiKey()
         if (apiKey.isBlank()) {
@@ -1685,6 +1827,8 @@ class AiReplyInputMethodService : InputMethodService() {
         val requestToken = langSwitchCoordinator.beginScreenshotRequest(forceCloudVl = forceCloudVl)
         applyReplyPanelState(ReplyPanelState.RESULT)
         panelScrollView.scrollTo(0, 0)
+        staleScreenshotCard.visibility = View.GONE
+        tvPlaceholder.visibility = View.GONE
         unmatchedDetectedContactName = null
         btnQuickCreatePersona.visibility = View.GONE
 
@@ -1733,11 +1877,38 @@ class AiReplyInputMethodService : InputMethodService() {
                         setLoading(true, if (useOfflineOcr) "内存截屏完成，端侧离线 OCR 识图中…" else "内存截屏完成，云端 VL 解析中…")
                     }
                     else -> {
-                        val loaded = withContext(Dispatchers.IO) {
-                            ScreenshotReader.readLatestScreenshotBitmap(
+                        val meta = withContext(Dispatchers.IO) {
+                            ScreenshotReader.selectLatestScreenshotMeta(
                                 context = applicationContext,
-                                maxDimension = 1440,
-                                previousScreenshotKey = if (forceCloudVl) null else lastProcessedScreenshotKey
+                                previousScreenshotKey = if (forceCloudVl || allowStaleOverride) null else lastProcessedScreenshotKey
+                            )
+                        }
+                        val freshness = ScreenshotSelector.assessFreshness(meta.capturedAtMs)
+                        val overrideEffective = allowStaleOverride ||
+                            (approvedStaleScreenshotKey != null && approvedStaleScreenshotKey == meta.uniqueKey)
+                        if (freshness.shouldBlockByDefault && !overrideEffective) {
+                            // Hard block BEFORE bitmap decode, OCR, contact auto-switch, or LLM calls
+                            pendingStaleForceCloudVl = forceCloudVl
+                            judgeCard.visibility = View.GONE
+                            factConfirmCard.visibility = View.GONE
+                            tvPlaceholder.visibility = View.GONE
+                            btnFallbackToVl.visibility = View.GONE
+                            candidatesContainer.removeAllViews()
+                            tvStaleCardTitle.text = freshness.blockTitle ?: "检测到旧截图（${freshness.ageShortLabel}）"
+                            tvStaleCardBody.text = freshness.blockBody
+                                ?: "已默认暂停读取，防止旧图串台和浪费 Token。请重新截屏或点「仍要读取旧图」。"
+                            staleScreenshotCard.visibility = View.VISIBLE
+                            tvContextBanner.text = "已暂停读取旧截图（${freshness.ageShortLabel}）"
+                            return@launch
+                        }
+                        if (freshness.shouldBlockByDefault && allowStaleOverride) {
+                            approvedStaleScreenshotKey = meta.uniqueKey
+                        }
+                        val loaded = withContext(Dispatchers.IO) {
+                            ScreenshotReader.decodeScreenshotBitmap(
+                                context = applicationContext,
+                                meta = meta,
+                                maxDimension = 1440
                             )
                         }
                         lastProcessedScreenshotKey = loaded.uniqueKey
@@ -1749,8 +1920,10 @@ class AiReplyInputMethodService : InputMethodService() {
                     }
                 }
 
-                val ageShort = if (sourceIsInMemory) "内存截屏" else ScreenshotSelector.formatScreenshotAgeShort(capturedAtMs)
-                val staleWarning = if (sourceIsInMemory) null else ScreenshotSelector.buildStaleScreenshotWarning(capturedAtMs)
+                val freshness = if (sourceIsInMemory) null else ScreenshotSelector.assessFreshness(capturedAtMs)
+                val ageShort = if (sourceIsInMemory) "内存截屏" else freshness?.ageShortLabel ?: "刚截屏"
+                val mildNotice = freshness?.mildNotice
+                val isUserConfirmedOld = !sourceIsInMemory && freshness?.tier == ScreenshotFreshnessTier.BLOCKED_STALE
                 candidatesContainer.removeAllViews()
 
                 val pack = repository.getActiveScenarioPack()
@@ -1780,29 +1953,81 @@ class AiReplyInputMethodService : InputMethodService() {
                             sanitizedOcrStructure = "lines=${ocr.lines.size}, msgs=${parsed.messages.size}, chars=${parsed.totalCharCount}, group=${parsed.isGroupChat}, hasHeader=${!parsed.detectedContactName.isNullOrBlank()}"
                         )
 
-                        val match = ContactPersonaMatcher.match(parsed.detectedContactName, repository.getPersonas())
-                        val contactStatus = when {
-                            match.matchedPersona != null -> {
-                                repository.setActivePersonaId(match.matchedPersona.id)
-                                val switchReason = crossTalkGuard.onPersonaActivated(match.matchedPersona.id, fromOcrAutoSwitch = true)
+                        val bindingResolution = ContactPersonaMatcher.resolveOcrContactBinding(
+                            detectedContactName = parsed.detectedContactName,
+                            currentPersona = repository.getActivePersona(),
+                            personas = repository.getPersonas()
+                        )
+                        val contactStatus = when (bindingResolution.action) {
+                            OcrContactBindingAction.SWITCH_TO_MATCHED,
+                            OcrContactBindingAction.KEEP_MATCHED -> {
+                                repository.setActivePersonaId(bindingResolution.targetPersona.id)
+                                val switchReason = crossTalkGuard.onPersonaActivated(
+                                    bindingResolution.targetPersona.id,
+                                    fromOcrAutoSwitch = true
+                                )
                                 if (switchReason != CrossTalkResetReason.NONE) {
-                                    resetContextForCrossTalk(switchReason, cancelActiveJob = false, clearInMemoryScreenshot = false)
+                                    resetContextForCrossTalk(
+                                        switchReason,
+                                        cancelActiveJob = false,
+                                        clearInMemoryScreenshot = false
+                                    )
                                 }
+                                lastScreenshotDetectedContactName = bindingResolution.detectedName
+                                unmatchedDetectedContactName = null
+                                btnQuickCreatePersona.visibility = View.GONE
                                 refreshHeaderAndChips()
-                                "已识别对象：${match.matchedPersona.name}"
+                                "已识别对象：${bindingResolution.targetPersona.name}"
                             }
-                            !match.detectedName.isNullOrBlank() -> {
-                                unmatchedDetectedContactName = match.detectedName
-                                btnQuickCreatePersona.visibility = View.VISIBLE
-                                "识别到：${match.detectedName}（未建档）"
+                            OcrContactBindingAction.UNBIND_TO_GENERIC -> {
+                                repository.setActivePersonaId(PersonaProfile.GENERIC_ID)
+                                val unbindReason = crossTalkGuard.onOcrUnmatchedContactObserved(
+                                    bindingResolution.detectedName.orEmpty()
+                                )
+                                if (unbindReason != CrossTalkResetReason.NONE) {
+                                    resetContextForCrossTalk(
+                                        unbindReason,
+                                        cancelActiveJob = false,
+                                        clearInMemoryScreenshot = false
+                                    )
+                                }
+                                lastScreenshotDetectedContactName = bindingResolution.detectedName
+                                unmatchedDetectedContactName = bindingResolution.detectedName
+                                showQuickCreatePersonaPrompt(bindingResolution.detectedName)
+                                refreshHeaderAndChips()
+                                "换人防串台：识别到「${bindingResolution.detectedName}」，已自动解绑为通用"
                             }
-                            else -> if (sourceIsInMemory) "一键内存截屏" else displayName
+                            OcrContactBindingAction.KEEP_GENERIC_UNMATCHED -> {
+                                val unbindReason = crossTalkGuard.onOcrUnmatchedContactObserved(
+                                    bindingResolution.detectedName.orEmpty()
+                                )
+                                if (unbindReason != CrossTalkResetReason.NONE) {
+                                    resetContextForCrossTalk(
+                                        unbindReason,
+                                        cancelActiveJob = false,
+                                        clearInMemoryScreenshot = false
+                                    )
+                                }
+                                lastScreenshotDetectedContactName = bindingResolution.detectedName
+                                unmatchedDetectedContactName = bindingResolution.detectedName
+                                showQuickCreatePersonaPrompt(bindingResolution.detectedName)
+                                refreshHeaderAndChips()
+                                "识别到「${bindingResolution.detectedName}」（未建档 · 通用）"
+                            }
+                            OcrContactBindingAction.NO_CONTACT_DETECTED -> {
+                                lastScreenshotDetectedContactName = null
+                                if (sourceIsInMemory) "一键内存截屏" else displayName
+                            }
                         }
 
                         if (parsed.looksLikeImageHeavy) {
                             btnFallbackToVl.text = themedContext.getString(R.string.ime_btn_vl_fallback)
                             btnFallbackToVl.visibility = View.VISIBLE
-                            tvContextBanner.text = if (staleWarning != null) "⚠️ $staleWarning" else "$contactStatus · 离线 OCR ${ocr.elapsedMs}ms"
+                            tvContextBanner.text = when {
+                                mildNotice != null -> "$contactStatus · $mildNotice"
+                                isUserConfirmedOld -> "已确认读旧图($ageShort) · $contactStatus"
+                                else -> "$contactStatus · 离线 OCR ${ocr.elapsedMs}ms"
+                            }
                             showMessage("离线 OCR 仅识别到 ${parsed.totalCharCount} 字，疑似纯图片/表情包，请点上方「改用 VL 看画面」。")
                             return@launch
                         }
@@ -1810,7 +2035,11 @@ class AiReplyInputMethodService : InputMethodService() {
                         btnFallbackToVl.text = themedContext.getString(R.string.ime_btn_use_vl)
                         btnFallbackToVl.visibility = View.VISIBLE
                         val elapsedLabel = if (ocr.elapsedMs >= 1000L) String.format("%.1fs", ocr.elapsedMs / 1000f) else "${ocr.elapsedMs}ms"
-                        finalBannerText = if (staleWarning != null) "⚠️ $staleWarning" else "$contactStatus · 离线 OCR $elapsedLabel · $ageShort"
+                        finalBannerText = when {
+                            mildNotice != null -> "$contactStatus · $mildNotice"
+                            isUserConfirmedOld -> "已确认读旧图($ageShort) · $contactStatus"
+                            else -> "$contactStatus · 离线 OCR $elapsedLabel · $ageShort"
+                        }
                         tvContextBanner.text = finalBannerText
                         setLoading(true, "离线 OCR $elapsedLabel，阶段 1/2 研判中…")
 
@@ -1836,7 +2065,12 @@ class AiReplyInputMethodService : InputMethodService() {
                     } else {
                         btnFallbackToVl.visibility = View.GONE
                         val vlTag = if (cachedInMemory != null) "云端 VL（复用内存截屏）" else "云端 VL · $ageShort"
-                        tvContextBanner.text = if (staleWarning != null) "⚠️ $staleWarning" else vlTag
+                        finalBannerText = when {
+                            mildNotice != null -> "$vlTag · $mildNotice"
+                            isUserConfirmedOld -> "已确认读旧图($ageShort) · 云端 VL"
+                            else -> vlTag
+                        }
+                        tvContextBanner.text = finalBannerText
                         setLoading(true, "云端 Qwen3-VL 视觉解析中…")
                         val base64 = withContext(Dispatchers.IO) { ScreenshotReader.encodeBitmapToBase64Jpeg(bitmap) }
                         response = pipeline.executeFromScreenshot(
@@ -1856,7 +2090,6 @@ class AiReplyInputMethodService : InputMethodService() {
                                 setLoading(true, "研判已出，阶段 2/2 起草候选中…")
                             }
                         )
-                        finalBannerText = if (staleWarning != null) "⚠️ $staleWarning" else vlTag
                     }
                 } finally {
                     if (ownedLocally && !bitmap.isRecycled) bitmap.recycle()
@@ -1870,13 +2103,8 @@ class AiReplyInputMethodService : InputMethodService() {
                 lastVisionTranscript = response.visionTranscript
                 renderResponse(response)
                 tvContextBanner.text = when {
-                    staleWarning != null -> "⚠️ $staleWarning"
                     response.fallbackUsedNotice != null -> response.fallbackUsedNotice
                     else -> finalBannerText
-                }
-                if (staleWarning != null && tvCautionBanner.visibility != View.VISIBLE) {
-                    tvCautionBanner.visibility = View.VISIBLE
-                    tvCautionBanner.text = "⚠️ $staleWarning"
                 }
                 panelScrollView.scrollTo(0, 0)
             } catch (_: CancellationException) {
@@ -2886,6 +3114,10 @@ class AiReplyInputMethodService : InputMethodService() {
             return
         }
         hideQuickTypoFix()
+        if (mode != AssistMode.SCREENSHOT_REPLY) {
+            lastScreenshotDetectedContactName = null
+        }
+        staleScreenshotCard.visibility = View.GONE
         activeJob?.cancel()
         val requestToken = langSwitchCoordinator.beginGeneralRequest()
         applyReplyPanelState(ReplyPanelState.RESULT)
@@ -2985,6 +3217,13 @@ class AiReplyInputMethodService : InputMethodService() {
             tvCautionBanner.visibility = View.GONE
         }
 
+        if (!judge.optionalNoReplyHint.isNullOrBlank()) {
+            tvNoReplyHint.visibility = View.VISIBLE
+            tvNoReplyHint.text = "💡 ${judge.optionalNoReplyHint}"
+        } else {
+            tvNoReplyHint.visibility = View.GONE
+        }
+
         renderExtractedFactsCard(judge.extractedFacts)
         renderToneChips()
     }
@@ -2992,7 +3231,7 @@ class AiReplyInputMethodService : InputMethodService() {
     private fun renderExtractedFactsCard(facts: List<String>) {
         pendingFactSelections.clear()
         val persona = repository.getActivePersona()
-        if (facts.isEmpty() || persona.isGeneric) {
+        if (facts.isEmpty() || !ContactPersonaMatcher.canWriteFactsToPersona(persona, lastScreenshotDetectedContactName)) {
             factConfirmCard.visibility = View.GONE
             return
         }
@@ -3042,8 +3281,10 @@ class AiReplyInputMethodService : InputMethodService() {
             return
         }
         val activePersona = repository.getActivePersona()
-        if (activePersona.isGeneric) {
-            tvContextBanner.text = "当前为通用对象，请先切换具体档案"
+        if (!ContactPersonaMatcher.canWriteFactsToPersona(activePersona, lastScreenshotDetectedContactName)) {
+            pendingFactSelections.clear()
+            factConfirmCard.visibility = View.GONE
+            tvContextBanner.text = "当前为通用模式或聊天对象不一致，已阻止写入旧档案"
             return
         }
         val merged = FactMemoryMerger.mergeConfirmedFacts(activePersona, confirmed)
@@ -3462,6 +3703,7 @@ class AiReplyInputMethodService : InputMethodService() {
 
     private fun showMessage(msg: String) {
         applyReplyPanelState(ReplyPanelState.RESULT)
+        staleScreenshotCard.visibility = View.GONE
         tvPlaceholder.visibility = View.VISIBLE
         tvPlaceholder.text = msg
         tvContextBanner.text = msg.take(28)

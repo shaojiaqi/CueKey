@@ -152,6 +152,8 @@
     <string name="ime_btn_use_vl">Use VL</string>
     <string name="ime_btn_vl_fallback">Use Cloud VL</string>
     <string name="ime_btn_quick_add_persona">+Profile</string>
+    <string name="ime_stale_btn_force_read">Read Old Anyway</string>
+    <string name="ime_stale_btn_recapture">Hide &amp; Capture</string>
     <string name="ime_btn_stop">Stop</string>
     <string name="ime_btn_back_idle">Back</string>
     <string name="ime_gist_prefix">Meaning: </string>
