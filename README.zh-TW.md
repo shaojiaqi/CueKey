@@ -7,11 +7,11 @@
 [![Release](https://img.shields.io/github/v/release/shaojiaqi/CueKey?style=flat-square&color=4f6f44)](https://github.com/shaojiaqi/CueKey/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B%20(11%2B%20支援一鍵截圖)-3ddc84?style=flat-square&logo=android&logoColor=white)](#快速上手)
-[![Tests](https://img.shields.io/badge/單元測試-132%20全數通過-brightgreen?style=flat-square)](#原始碼建置指南)
+[![Tests](https://img.shields.io/badge/單元測試-133%20全數通過-brightgreen?style=flat-square)](#原始碼建置指南)
 
 [English](README.md) | [简体中文](README.zh-CN.md) | **繁體中文**
 
-[下載安裝包 (v2.3.0)](https://github.com/shaojiaqi/CueKey/releases/latest) · [5 分鐘上手指南](https://jiaqi.chat/cuekey/guide/) · [場景包 JSON 規範](docs/SCENARIO_PACK_SPEC.md) · [產品介紹頁](https://jiaqi.chat/cuekey/) · [中文技術手冊](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) · [適用場景](#典型適用場景) · [能力分級](#能力按輕重緩急分級) · [實機截圖展示](#實機截圖展示) · [快速上手](#快速上手) · [私隱與安全承諾](#私隱與安全承諾)
+[下載安裝包 (v2.3.1)](https://github.com/shaojiaqi/CueKey/releases/latest) · [5 分鐘上手指南](https://jiaqi.chat/cuekey/guide/) · [場景包 JSON 規範](docs/SCENARIO_PACK_SPEC.md) · [產品介紹頁](https://jiaqi.chat/cuekey/) · [中文技術手冊](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) · [適用場景](#典型適用場景) · [能力分級](#能力按輕重緩急分級) · [實機截圖展示](#實機截圖展示) · [快速上手](#快速上手) · [私隱與安全承諾](#私隱與安全承諾)
 
 </div>
 
@@ -123,7 +123,7 @@
 
 > 想睇圖文精排版一步步配通？直接閱讀 **[5 分鐘上手指南](https://jiaqi.chat/cuekey/guide/)**；更多介紹同完整技術細節可查閱 [產品介紹頁](https://jiaqi.chat/cuekey/) 同 [中文技術手冊](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045)。
 
-1. **下載安裝**：前往 [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/latest) 下載最新 `CueKey-v2.3.0.apk`（約 `58.9 MB`）並安裝（支援 Android 8.0+，建議 Android 11+ 以使用可選一鍵記憶體截圖）。日後新版本可直接喺 **「外觀與系統 → 檢查更新」** 一鍵升級。
+1. **下載安裝**：前往 [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/latest) 下載最新 `CueKey-v2.3.1.apk`（約 `58.9 MB`）並安裝（支援 Android 8.0+，建議 Android 11+ 以使用可選一鍵記憶體截圖）。日後新版本可直接喺 **「外觀與系統 → 檢查更新」** 一鍵升級。
 2. **設定自帶 API Key（BYOK）**：
    - 開啟 **CueKey 分寸鍵盤** → **「模型與語音」** 頁 → 一鍵套用 **SiliconFlow 預設**（或填寫任意 OpenAI 相容 Base URL，如 `https://api.siliconflow.cn/v1`）。
    - 推薦 SiliconFlow 模型組合：
@@ -155,7 +155,7 @@
 ```sh
 ./gradlew testDebugUnitTest assembleDebug
 ```
-執行 **126 項全數通過嘅單元測試**（另有 6 項需設定 `SILICONFLOW_API_KEY` 嘅即時聯調測試預設跳過，總計 132 項），建置成品位於 `app/build/outputs/apk/debug/app-debug.apk`（約 58.9 MB，內含離線 ML Kit 中文 OCR 模型及 Sherpa-ONNX 推理函式庫，SenseVoice ~155 MB 與 WenetSpeech-Wu ~111 MB 權重均按需下載、唔內建進安裝包）。
+執行 **133 項全數通過嘅單元測試**（另有 6 項需設定 `SILICONFLOW_API_KEY` 嘅即時聯調測試預設跳過，總計 139 項），建置成品位於 `app/build/outputs/apk/debug/app-debug.apk`（約 58.9 MB，內含離線 ML Kit 中文 OCR 模型及 Sherpa-ONNX 推理函式庫，SenseVoice ~155 MB 與 WenetSpeech-Wu ~111 MB 權重均按需下載、唔內建進安裝包）。
 
 ### 透過 ADB 安裝與授權
 ```sh

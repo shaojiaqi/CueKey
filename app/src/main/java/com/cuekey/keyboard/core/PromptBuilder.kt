@@ -32,6 +32,11 @@ object PromptBuilder {
         } else {
             ""
         }
+        val datingCalibrationRule = if (scenarioPack.id == BuiltInScenarioPacks.ID_DATING) {
+            "\n- 【恋爱社交 · 主动反问校准】对方回复字数虽短，但只要包含主动反问（如问我方位置、工作、状态、近况等），优先判为正向互动信号（如主动互动/抛球），严禁仅因字数偏短就误判为纯「随口客套」或高防御态。"
+        } else {
+            ""
+        }
 
         return """
 你是「${scenarioPack.name}」场景的专业沟通局势研判专家。你的唯一任务是在起草任何回复之前，先客观研判对方真实意图、潜台词、${schema.riskLabel}与沟通节奏。
@@ -49,9 +54,10 @@ object PromptBuilder {
 时间推理硬规则：
 ${TimeContextProvider.TEMPORAL_REASONING_RULES}
 
-视角锁死与群聊多发言人隔离规则：
+视角锁死、末句归属与群聊多发言人隔离规则：
+- 【末句归属防连发保护】先严格核对聊天记录最后一条消息是 `[对方]` 还是 `[我]` 发出的：若最后一条明确是 `[我]` 发出的问句且对方尚未回复，严禁把更早的旧消息误判成最新回复，必须在 `subtext` 或 `riskReason` / 节奏建议中明确提醒「你刚抛出问题，建议先等对方回复，别连发追问」，避免盲目连发查户口。
 - 若对方在消息中 @ 了某个名字（如 @Jiaqi），默认被 @ 的就是「我（用户本人）」，研判潜台词和雷区必须站在「我是被点名当事人」的立场，绝不把被 @ 的人当成第三方。
-- 【群聊多发言人严格隔离】当上下文包含群成员发言标签（如 `[对方·A]`、`[对方·B]`，或混有 `[对方]` 与 `[对方·B]`）时，必须严格按每条消息各自的发言人标签区分归属，严禁把成员 A 发的吐槽、长段说明或 `[图片]` 截图内容算到仅回复短句围观/附和的成员 B 头上！潜台词和雷区必须明确区分「谁在吐槽/抛问题」与「谁在围观接茬」，绝不将两位群成员混为一谈。
+- 【群聊多发言人严格隔离】当上下文包含群成员发言标签（如 `[对方·A]`、`[对方·B]`，或混有 `[对方]` 与 `[对方·B]`）时，必须严格按每条消息各自的发言人标签区分归属，严禁把成员 A 发的吐槽、长段说明或 `[图片]` 截图内容算到仅回复短句围观/附和的成员 B 头上！潜台词和雷区必须明确区分「谁在吐槽/抛问题」与「谁在围观接茬」，绝不将两位群成员混为一谈。$datingCalibrationRule
 
 JSON 字段规范：
 {
@@ -119,7 +125,7 @@ $contextText
             BuiltInScenarioPacks.ID_FRIENDS ->
                 "4. 【字数与场景分层 · 熟人/日常朋友】默认 4～18 字，允许省略主语、懒散、轻自嘲或反将一军，说完就停不圆场。"
             BuiltInScenarioPacks.ID_DATING ->
-                "4. 【字数与场景分层 · 恋爱/一对一社交】默认 10～25 字，保留口语呼吸感（不机械省字成发电报），只顺 1 个具体细节轻接半步，单轮最多 1 个轻问题。"
+                "4. 【字数与场景分层 · 恋爱/一对一社交】默认 10～25 字，单条尽量 <= 20 字（两小句用空格断句、少用句号），保留口语呼吸感，禁用「看到你也…刚好我也…」式铺垫胶水词和 AI 交友套话，只顺 1 个具体细节轻接半步。"
             else ->
                 "4. 【字数与场景分层 · 职场/专业顾问】默认 12～35 字，直给结论、时间点或边界，删掉「没问题收到 / 我这边抓紧 / 旨在 / 非常抱歉」等公文客服腔。"
         }
@@ -149,7 +155,20 @@ $contextText
                 scenarioLengthRule.replaceFirst("4. ", "5. "),
                 punctuationRule.replaceFirst("5. ", "6. "),
                 "7. 【禁词与高频网梗黑名单】严格禁用：行啊（句首应承）、蹲个链接、别到时候又鸽了、懂的都懂、这波稳了、安排上了、笑死我了、超级治愈、看到你也…刚好我也…、确实（句首垫词）、某种意义上、咱们、您（非极正式外部商务不用）、完全理解你的感受、这听起来太棒了、无论发生什么我都支持你。",
-                "8. 严格服从给定研判结论中的雷区提示与节奏建议，不要为了讨好而越界。"
+                "8. 【最高优先级硬禁令 · 绝对服从第一阶段研判雷区】下方「局势研判结论」中的雷区（riskReason）与高风险警戒提示（caution）属于最高优先级硬禁令，所有候选回复必须逐条严守——凡是雷区明确禁止的行为（如「别查户口」「别连环追问细节」「别催回」「别把客套当热情」），草稿中绝不可输出任何触犯该雷区的句子或变相追问。",
+                "9. 【末句为「[我]」未获回复防连发保护】若上下文最后一条明确是 `[我]` 发出的问句且对方尚未回复，严禁继续连发追问或替对方猜答案；仅在必要时给极低压力的不催回轻缓冲或留白收住，绝不连环查户口。"
+            )
+        }
+
+        if (scenarioPack.id == BuiltInScenarioPacks.ID_DATING) {
+            rules.add(
+                "${rules.size + 1}. 【恋爱社交 · 反问卷化问号上限】3 条候选回复里最多只允许 1 条以问句结尾；严禁「是不是… / 几点下班 / 周末去哪 / A 还是 B」类封闭盘问与选择题。"
+            )
+            rules.add(
+                "${rules.size + 1}. 【恋爱社交 · 3 槽位强制异构（禁止同义改写凑数）】3 条候选必须分别承担不同功能，严禁同义句换词凑数：\n" +
+                    "   - 槽位 1（陈述 / 轻自嘲留白）：接住对方末句，不带问号；\n" +
+                    "   - 槽位 2（轻自我暴露 / 生活切片）：用短白描带一点我方真实状态或感受，换对方自然接茬（严禁编造「全局我的档案」里没有的事实）；\n" +
+                    "   - 槽位 3（轻换题或微开放轻球）：聊具体画面/吃喝体验，最多 1 条轻问句，不查作息与行程。"
             )
         }
 
@@ -283,6 +302,13 @@ $jsonSchemaHint
 
         val strictChecklist = buildStrictChecklist(selfProfile)
         val knowledgeBlock = formatKnowledge(contextText, scenarioPack)
+        val cautionHintText = judge.cautionBanner?.takeIf { it.isNotBlank() }
+            ?: if (judge.risk >= scenarioPack.judgeSchema.cautionThreshold) scenarioPack.judgeSchema.cautionHint else null
+        val cautionLine = if (!cautionHintText.isNullOrBlank()) {
+            "\n- 高风险警戒（caution，最高优先级硬禁令）：$cautionHintText"
+        } else {
+            ""
+        }
 
         return """
 【真实时间锚点】
@@ -293,10 +319,11 @@ ${formatSelfProfile(selfProfile)}
 
 ${formatPersona(persona)}$knowledgeBlock
 
-【局势研判结论】
+【局势研判结论（其中雷区/caution 为最高优先级硬禁令，严禁任何候选触犯）】
 - 意图：${judge.intent}（置信度 ${(judge.confidence * 100).toInt()}%）
 - 潜台词：${judge.subtext}
-- ${judge.riskLabel}：${judge.risk}/9（${judge.riskReason}）
+- ${judge.riskLabel}：${judge.risk}/9
+- 雷区硬禁令（必须绝对服从，禁止输出任何违反此条的句子）：${judge.riskReason}$cautionLine
 - 节奏建议：${judge.pacing}
 - 推荐档位：${judge.recommendedTones.joinToString("、")}
 

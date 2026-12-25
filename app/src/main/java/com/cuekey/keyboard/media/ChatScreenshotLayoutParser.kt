@@ -63,7 +63,8 @@ object ChatScreenshotLayoutParser {
     private const val HEADER_MAX_Y = 0.105f
     private const val HEADER_CORE_MIN_Y = 0.045f
     private const val HEADER_CORE_MAX_Y = 0.095f
-    private const val BOTTOM_INPUT_MIN_Y = 0.88f
+    private const val BOTTOM_INPUT_FALLBACK_MIN_Y = 0.925f
+    private const val BOTTOM_INPUT_DETECT_MIN_Y = 0.88f
     const val IMAGE_HEAVY_CHAR_THRESHOLD = 12
     const val IMAGE_PLACEHOLDER = "[图片]"
     private const val TINY_IMAGE_HEIGHT_RATIO_TO_BODY = 0.50f
@@ -86,8 +87,20 @@ object ChatScreenshotLayoutParser {
     )
 
     private val bottomChromeKeywords = listOf(
-        "按住说话", "按住 说话", "发送", "复制示例消息", "填入直白草稿",
+        "按住说话", "按住 说话", "复制示例消息", "填入直白草稿",
         "沙盒输入框", "在这里测试", "点击键盘里的候选", "先研判局势"
+    )
+
+    private val bottomInputPlaceholderRegex = Regex(
+        "^(?:信息(?:\\.{2,3}|…)?|发消息(?:\\.{2,3}|…)?|输入消息(?:\\.{2,3}|…)?|输入内容(?:\\.{2,3}|…)?|按住\\s*说话|说点什么(?:\\.{2,3}|…)?|聊点什么(?:\\.{2,3}|…)?|Message(?:\\.{2,3}|…)?|Type a message(?:\\.{2,3}|…)?|Send a message(?:\\.{2,3}|…)?|Write a message(?:\\.{2,3}|…)?|Say something(?:\\.{2,3}|…)?)$",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val bottomSendButtonRegex = Regex("^(?:发送|Send)$", RegexOption.IGNORE_CASE)
+
+    private val bubbleDeliveryStatusRegex = Regex(
+        "^(?:已发送|已送达|已送達|已读|已讀|未读|未讀|发送中|发送失败|Sent|Delivered|Read|Seen|Sending)$",
+        RegexOption.IGNORE_CASE
     )
 
     // Distinctive UI strings belonging to our own IME panel (for auto-cropping if user forgot to hide keyboard)
@@ -149,13 +162,22 @@ object ChatScreenshotLayoutParser {
 
         // 0. Detect if our own AI keyboard is visible in the screenshot and crop everything from its top bar down
         val ownKeyboardCutoffY = detectOwnKeyboardTopY(cleaned)
+        // 0.5 Dynamically anchor bottom cutoff just above the host app's input bar when present,
+        //     falling back to 0.925f so bottom-most replies at y ~ 0.88-0.91 are preserved after IME hides.
+        val dynamicBottomInputY = detectBottomInputBarTopY(cleaned, ownKeyboardCutoffY)
+        val effectiveBottomCutoffY = dynamicBottomInputY?.let { it - 0.008f }
+            ?: BOTTOM_INPUT_FALLBACK_MIN_Y
 
         // 1. Remove top status bar, our own keyboard area (if open), & bottom keyboard/input area
         val bodyAndHeader = cleaned.filter { line ->
             val inStatusBar = line.bottomRatio <= STATUS_BAR_MAX_Y || line.topRatio < 0.036f
             val inOwnKeyboard = ownKeyboardCutoffY != null && line.topRatio >= ownKeyboardCutoffY - 0.006f
-            val inBottomArea = line.topRatio >= BOTTOM_INPUT_MIN_Y
-            val isBottomControl = line.topRatio >= 0.72f && isBottomChromeLine(line.text)
+            val inBottomArea = line.topRatio >= effectiveBottomCutoffY
+            val isBottomControl = line.topRatio >= 0.72f && (
+                isBottomChromeLine(line.text) ||
+                    isBottomSendButton(line) ||
+                    isBottomInputPlaceholder(line.text)
+                )
             val isAppChrome = isAppChromeLine(line.text)
             !inStatusBar && !inOwnKeyboard && !inBottomArea && !isBottomControl && !isAppChrome
         }
@@ -172,6 +194,7 @@ object ChatScreenshotLayoutParser {
             if (line.topRatio <= headerCutoffY) continue
             if (isSystemNotice(line)) continue
             if (isBottomChromeLine(line.text)) continue
+            if (isBubbleDeliveryStatus(line)) continue
             if (isStandaloneFileCardStatus(line.text)) continue
             if (isChatTimestamp(line)) {
                 timestampLines.add(line)
@@ -403,6 +426,41 @@ object ChatScreenshotLayoutParser {
             .minOfOrNull { it.topRatio }
 
         return if (row1Above != null) minOf(anchorY, row1Above) else anchorY
+    }
+
+    private fun detectBottomInputBarTopY(
+        lines: List<OcrTextLine>,
+        ownKeyboardCutoffY: Float?
+    ): Float? {
+        val candidates = lines.filter { line ->
+            val inBottomZone = line.topRatio >= BOTTOM_INPUT_DETECT_MIN_Y
+            val justAboveOwnKeyboard = ownKeyboardCutoffY != null &&
+                line.topRatio in (ownKeyboardCutoffY - 0.09f)..(ownKeyboardCutoffY - 0.006f)
+            (inBottomZone || justAboveOwnKeyboard) &&
+                (isBottomInputPlaceholder(line.text) || isBottomSendButton(line) || isBottomChromeLine(line.text))
+        }
+        return candidates.minOfOrNull { it.topRatio }
+    }
+
+    private fun isBottomInputPlaceholder(text: String): Boolean {
+        return bottomInputPlaceholderRegex.matches(text.trim())
+    }
+
+    private fun isBottomSendButton(line: OcrTextLine): Boolean {
+        val t = line.text.trim()
+        if (!bottomSendButtonRegex.matches(t)) return false
+        return line.leftRatio >= 0.70f || line.widthRatio <= 0.25f
+    }
+
+    private fun isBubbleDeliveryStatus(line: OcrTextLine): Boolean {
+        val t = line.text.trim()
+        if (!bubbleDeliveryStatusRegex.matches(t)) return false
+        // Small delivery/read status caption right underneath a right-side self bubble
+        // (e.g., Tinder/iMessage "已发送", "已读", "Sent", "Delivered", "Read"), never a left-side reply.
+        return line.rightRatio >= 0.72f &&
+            line.centerXRatio >= 0.65f &&
+            line.widthRatio <= 0.24f &&
+            line.pixelToneHint != PixelToneHint.SELF_TINT
     }
 
     private fun isBottomChromeLine(text: String): Boolean {

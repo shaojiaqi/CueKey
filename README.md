@@ -7,11 +7,11 @@
 [![Release](https://img.shields.io/github/v/release/shaojiaqi/CueKey?style=flat-square&color=4f6f44)](https://github.com/shaojiaqi/CueKey/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B%20(11%2B%20One--Tap%20Capture)-3ddc84?style=flat-square&logo=android&logoColor=white)](#quick-start)
-[![Tests](https://img.shields.io/badge/Unit%20Tests-132%20Passing-brightgreen?style=flat-square)](#build-from-source)
+[![Tests](https://img.shields.io/badge/Unit%20Tests-133%20Passing-brightgreen?style=flat-square)](#build-from-source)
 
 **English** | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md)
 
-[Download APK (v2.3.0)](https://github.com/shaojiaqi/CueKey/releases/latest) · [5-Min Guide](https://jiaqi.chat/en/cuekey/guide/) · [ScenarioPack Spec](docs/SCENARIO_PACK_SPEC.md) · [Product Page](https://jiaqi.chat/cuekey/) · [Chinese Tech Handbook](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) · [Use Cases](#typical-use-cases) · [Capabilities](#capabilities-by-priority) · [Screenshots](#real-device-screenshots) · [Quick Start](#quick-start) · [Privacy Pledge](#privacy--security-pledge)
+[Download APK (v2.3.1)](https://github.com/shaojiaqi/CueKey/releases/latest) · [5-Min Guide](https://jiaqi.chat/en/cuekey/guide/) · [ScenarioPack Spec](docs/SCENARIO_PACK_SPEC.md) · [Product Page](https://jiaqi.chat/cuekey/) · [Chinese Tech Handbook](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) · [Use Cases](#typical-use-cases) · [Capabilities](#capabilities-by-priority) · [Screenshots](#real-device-screenshots) · [Quick Start](#quick-start) · [Privacy Pledge](#privacy--security-pledge)
 
 </div>
 
@@ -123,7 +123,7 @@ All screenshots were captured on a **Google Pixel 8** using desensitized sandbox
 
 > Prefer an illustrated step-by-step walkthrough? Read the **[5-Min Guide](https://jiaqi.chat/en/cuekey/guide/)** on [jiaqi.chat](https://jiaqi.chat/cuekey/), or check the [Chinese Tech Handbook](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) for full technical details.
 
-1. **Download & Install**: Grab `CueKey-v2.3.0.apk` (`~58.9 MB`) from [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/latest) and install on Android 8.0+ (Android 11+ recommended for optional One-Tap In-Memory Capture). Future releases can be installed directly via **Appearance & System → Check for Updates**.
+1. **Download & Install**: Grab `CueKey-v2.3.1.apk` (`~58.9 MB`) from [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/latest) and install on Android 8.0+ (Android 11+ recommended for optional One-Tap In-Memory Capture). Future releases can be installed directly via **Appearance & System → Check for Updates**.
 2. **Configure Your Own API Key (BYOK)**:
    - Open **CueKey** → **Models & Voice** tab → tap the SiliconFlow preset (or enter any OpenAI-compatible Base URL such as `https://api.siliconflow.cn/v1` or `https://api.openai.com/v1`).
    - Example SiliconFlow stack:
@@ -155,7 +155,7 @@ All screenshots were captured on a **Google Pixel 8** using desensitized sandbox
 ```sh
 ./gradlew testDebugUnitTest assembleDebug
 ```
-Runs **126 passing unit tests** (plus 6 live-API tests skipped unless `SILICONFLOW_API_KEY` is set; 132 total) and emits `app/build/outputs/apk/debug/app-debug.apk` (~58.9 MB, bundling offline ML Kit Chinese OCR models and Sherpa-ONNX native libraries while keeping both SenseVoice ~155 MB and WenetSpeech-Wu ~111 MB weights strictly on-demand).
+Runs **133 passing unit tests** (plus 6 live-API tests skipped unless `SILICONFLOW_API_KEY` is set; 139 total) and emits `app/build/outputs/apk/debug/app-debug.apk` (~58.9 MB, bundling offline ML Kit Chinese OCR models and Sherpa-ONNX native libraries while keeping both SenseVoice ~155 MB and WenetSpeech-Wu ~111 MB weights strictly on-demand).
 
 ### Install via ADB
 ```sh

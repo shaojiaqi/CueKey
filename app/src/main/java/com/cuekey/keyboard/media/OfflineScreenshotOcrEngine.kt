@@ -43,13 +43,16 @@ object OfflineScreenshotOcrEngine {
                 }
         }
 
+        val canvasLuma = sampleCanvasLuma(bitmap)
+        val isDarkCanvas = BubbleToneClassifier.isDarkCanvasLuma(canvasLuma)
+
         val ocrLines = mutableListOf<OcrTextLine>()
         for (block in visionText.textBlocks) {
             for (line in block.lines) {
                 val box = line.boundingBox ?: continue
                 val cleanText = line.text.trim()
                 if (cleanText.isEmpty()) continue
-                val toneHint = sampleBubbleToneHint(bitmap, box)
+                val toneHint = sampleBubbleToneHint(bitmap, box, isDarkCanvas)
                 ocrLines.add(
                     OcrTextLine(
                         text = cleanText,
@@ -68,13 +71,46 @@ object OfflineScreenshotOcrEngine {
     }
 
     /**
-     * Samples adaptive padding points around the text glyph bounding box (inside the chat bubble
-     * padding) to distinguish green/blue self-bubbles from white/dark-gray other-bubbles.
+     * Estimates the main chat page canvas luminance by sampling sparse margin and center pixels
+     * across the chat body region (`y in [0.14, 0.82]`). Median suppresses avatars and bubbles.
      */
-    private fun sampleBubbleToneHint(bitmap: Bitmap, box: Rect): PixelToneHint {
+    private fun sampleCanvasLuma(bitmap: Bitmap): Int {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w < 20 || h < 20) return 255
+
+        val xRatios = floatArrayOf(0.01f, 0.99f, 0.50f)
+        val samples = ArrayList<Triple<Int, Int, Int>>(42)
+        for (row in 0 until 14) {
+            val yRatio = 0.14f + row * (0.68f / 13f)
+            val y = (yRatio * h).toInt().coerceIn(0, h - 1)
+            for (xr in xRatios) {
+                val x = (xr * w).toInt().coerceIn(0, w - 1)
+                val px = bitmap.getPixel(x, y)
+                samples.add(Triple(Color.red(px), Color.green(px), Color.blue(px)))
+            }
+        }
+        return BubbleToneClassifier.estimateCanvasLuma(samples)
+    }
+
+    /**
+     * Samples adaptive padding points around the text glyph bounding box (inside the chat bubble
+     * padding) to distinguish self-bubbles from incoming bubbles on both light and dark canvases.
+     */
+    private fun sampleBubbleToneHint(
+        bitmap: Bitmap,
+        box: Rect,
+        isDarkCanvas: Boolean
+    ): PixelToneHint {
         val w = bitmap.width
         val h = bitmap.height
         if (w < 10 || h < 10) return PixelToneHint.UNKNOWN
+
+        val leftRatio = (box.left / w.toFloat()).coerceIn(0f, 1f)
+        val rightRatio = (box.right / w.toFloat()).coerceIn(0f, 1f)
+        val rightMargin = (1f - rightRatio).coerceAtLeast(0f)
+        val centerXRatio = (leftRatio + rightRatio) / 2f
+        val isRightAligned = centerXRatio >= 0.50f && leftRatio > rightMargin + 0.03f
 
         val lineH = (box.bottom - box.top).coerceAtLeast(12)
         val padX = (lineH * 0.28f).toInt().coerceIn(6, 16)
@@ -110,7 +146,9 @@ object OfflineScreenshotOcrEngine {
             BubbleToneClassifier.classifyRgb(
                 r = Color.red(pixel),
                 g = Color.green(pixel),
-                b = Color.blue(pixel)
+                b = Color.blue(pixel),
+                isDarkCanvas = isDarkCanvas,
+                isRightAligned = isRightAligned
             )
         }
         return BubbleToneClassifier.aggregateVotes(votes)
