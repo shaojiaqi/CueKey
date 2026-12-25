@@ -11,7 +11,7 @@
 
 **English** | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md)
 
-[Download APK (v2.3.0)](https://github.com/shaojiaqi/CueKey/releases/latest) · [ScenarioPack Spec](docs/SCENARIO_PACK_SPEC.md) · [Product Page](https://jiaqi.chat/cuekey/) · [Chinese Tech Handbook](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) · [Use Cases](#typical-use-cases) · [Capabilities](#capabilities-by-priority) · [Screenshots](#real-device-screenshots) · [Quick Start](#quick-start) · [Privacy Pledge](#privacy--security-pledge)
+[Download APK (v2.3.0)](https://github.com/shaojiaqi/CueKey/releases/latest) · [5-Min Guide](https://jiaqi.chat/en/cuekey/guide/) · [ScenarioPack Spec](docs/SCENARIO_PACK_SPEC.md) · [Product Page](https://jiaqi.chat/cuekey/) · [Chinese Tech Handbook](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) · [Use Cases](#typical-use-cases) · [Capabilities](#capabilities-by-priority) · [Screenshots](#real-device-screenshots) · [Quick Start](#quick-start) · [Privacy Pledge](#privacy--security-pledge)
 
 </div>
 
@@ -120,6 +120,8 @@ All screenshots were captured on a **Google Pixel 8** using desensitized sandbox
 ---
 
 ## Quick Start
+
+> Prefer an illustrated step-by-step walkthrough? Read the **[5-Min Guide](https://jiaqi.chat/en/cuekey/guide/)** on [jiaqi.chat](https://jiaqi.chat/cuekey/), or check the [Chinese Tech Handbook](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) for full technical details.
 
 1. **Download & Install**: Grab `CueKey-v2.3.0.apk` (`~58.9 MB`) from [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/latest) and install on Android 8.0+ (Android 11+ recommended for optional One-Tap In-Memory Capture). Future releases can be installed directly via **Appearance & System → Check for Updates**.
 2. **Configure Your Own API Key (BYOK)**:
