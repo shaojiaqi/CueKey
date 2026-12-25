@@ -1,6 +1,7 @@
 package com.cuekey.keyboard.capture
 
 import android.graphics.Bitmap
+import com.cuekey.keyboard.model.OneTapCapturePreference
 
 enum class ScreenshotCaptureRoute {
     ONE_TAP_ACCESSIBILITY,
@@ -11,15 +12,22 @@ enum class ScreenshotCaptureRoute {
  * Pure-Kotlin capture route decision helper (JVM-testable).
  */
 object ScreenshotRouteResolver {
-    const val MIN_ACCESSIBILITY_SCREENSHOT_SDK = 30
+    const val MIN_ACCESSIBILITY_SCREENSHOT_SDK = AccessibilityCapturePolicy.MIN_ONE_TAP_SCREENSHOT_SDK
 
     fun resolve(
         accessibilityServiceRunning: Boolean,
         sdkInt: Int,
-        forceMediaStore: Boolean = false
+        forceMediaStore: Boolean = false,
+        preference: OneTapCapturePreference = OneTapCapturePreference.FOLLOW_SYSTEM
     ): ScreenshotCaptureRoute {
         if (forceMediaStore) return ScreenshotCaptureRoute.MEDIA_STORE_FALLBACK
-        return if (accessibilityServiceRunning && sdkInt >= MIN_ACCESSIBILITY_SCREENSHOT_SDK) {
+        return if (
+            AccessibilityCapturePolicy.isEffectiveOneTapReady(
+                sdkInt = sdkInt,
+                serviceRunning = accessibilityServiceRunning,
+                preference = preference
+            )
+        ) {
             ScreenshotCaptureRoute.ONE_TAP_ACCESSIBILITY
         } else {
             ScreenshotCaptureRoute.MEDIA_STORE_FALLBACK

@@ -30,6 +30,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import com.cuekey.keyboard.BuildConfig
 import com.cuekey.keyboard.R
+import com.cuekey.keyboard.capture.AccessibilityCapturePolicy
+import com.cuekey.keyboard.capture.AccessibilityCaptureStatus
 import com.cuekey.keyboard.capture.ScreenCaptureAccessibilityService
 import com.cuekey.keyboard.core.AiApiClient
 import com.cuekey.keyboard.core.KeyboardHeightCalculator
@@ -46,6 +48,7 @@ import com.cuekey.keyboard.model.AppLanguage
 import com.cuekey.keyboard.model.BuiltInScenarioPacks
 import com.cuekey.keyboard.model.ColorPalette
 import com.cuekey.keyboard.model.LocalAsrModelType
+import com.cuekey.keyboard.model.OneTapCapturePreference
 import com.cuekey.keyboard.model.PersonaProfile
 import com.cuekey.keyboard.model.ReplyLanguage
 import com.cuekey.keyboard.model.ScreenshotEngineMode
@@ -98,6 +101,8 @@ class MainActivity : AppCompatActivity() {
     private var downloadingLocalModelType: LocalAsrModelType? = null
     private val lastLocalModelErrors = mutableMapOf<LocalAsrModelType, String>()
     private var localVoiceTestJob: Job? = null
+    private var pendingAccessibilitySetupReturn = false
+    private var updatingAccessibilitySwitch = false
 
     private val unknownSourcesPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -257,6 +262,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        handleAccessibilityReturnIfNeeded()
         refreshHomeStatus()
         loadAppearanceControls()
         loadModelForm()
@@ -321,12 +327,7 @@ class MainActivity : AppCompatActivity() {
             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
         binding.btnOpenAccessibilitySettings.setOnClickListener {
-            Toast.makeText(
-                this,
-                "请在无障碍列表中找到「CueKey 分寸键盘 · 一键内存截屏」开启",
-                Toast.LENGTH_LONG
-            ).show()
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            handleAccessibilityEnableEntry()
         }
         binding.btnCopySample1.setOnClickListener {
             val sample = "算了，你最近好像也挺忙的，这周本来还想问你要不要去看那家新开的展"
@@ -387,11 +388,21 @@ class MainActivity : AppCompatActivity() {
             hasMic
         )
 
-        val hasAccessibility = ScreenCaptureAccessibilityService.isEnabledInSystemSettings(this)
+        val a11yStatus = ScreenCaptureAccessibilityService.resolveStatus(
+            this,
+            repository.getConfig().oneTapCapturePreference
+        )
+        val a11yStatusText = when (a11yStatus) {
+            AccessibilityCaptureStatus.ACTIVE -> getString(R.string.a11y_home_status_active)
+            AccessibilityCaptureStatus.PAUSED_IN_APP -> getString(R.string.a11y_home_status_paused)
+            AccessibilityCaptureStatus.SERVICE_DISCONNECTED -> getString(R.string.a11y_home_status_disconnected)
+            AccessibilityCaptureStatus.DISABLED -> getString(R.string.a11y_home_status_disabled)
+            AccessibilityCaptureStatus.UNSUPPORTED_OS -> getString(R.string.a11y_home_status_unsupported)
+        }
         setStatusText(
             binding.tvStatusAccessibility,
-            "• 一键截屏无障碍服务：${if (hasAccessibility) "已开启（内存截屏 0 写相册）" else "未开启（可选）"}",
-            hasAccessibility
+            a11yStatusText,
+            a11yStatus == AccessibilityCaptureStatus.ACTIVE
         )
     }
 
@@ -1350,6 +1361,17 @@ class MainActivity : AppCompatActivity() {
         binding.btnExportFullBackup.setOnClickListener { showExportBackupDialog() }
         binding.btnRestoreFullBackup.setOnClickListener { showRestoreBackupDialog() }
 
+        binding.switchAccessibilityOneTap.setOnCheckedChangeListener { _, isChecked ->
+            if (updatingAccessibilitySwitch) return@setOnCheckedChangeListener
+            handleAccessibilitySwitchChanged(isChecked)
+        }
+        binding.btnOpenAppInfoForRestricted.setOnClickListener {
+            openAppInfoForRestrictedSettings()
+        }
+        binding.btnOpenAccessibilityFromSettings.setOnClickListener {
+            openSystemAccessibilitySettings()
+        }
+
         binding.switchTempDebugMode.setOnCheckedChangeListener { _, isChecked ->
             if (isChecked) {
                 observability.enableTemporaryDebugMode()
@@ -1671,6 +1693,7 @@ class MainActivity : AppCompatActivity() {
             )
         )
         renderKeyboardHeightUi(config.normalizedKeyboardHeightPercent())
+        refreshAccessibilityCaptureCard()
         binding.tvCurrentVersionBadge.text = "v${BuildConfig.VERSION_NAME}"
         if (binding.etUpdateMirrorPrefix.text?.toString().orEmpty() != config.updateMirrorPrefix) {
             binding.etUpdateMirrorPrefix.setText(config.updateMirrorPrefix)
@@ -1742,6 +1765,191 @@ class MainActivity : AppCompatActivity() {
                 (clamped == AiConfig.DEFAULT_KEYBOARD_HEIGHT_PERCENT) to binding.btnHeightStandard,
                 (clamped == AiConfig.SPACIOUS_KEYBOARD_HEIGHT_PERCENT) to binding.btnHeightSpacious
             )
+        )
+    }
+
+    private fun handleAccessibilityReturnIfNeeded() {
+        if (!pendingAccessibilitySetupReturn) return
+        val currentConfig = repository.getConfig()
+        val osReady = ScreenCaptureAccessibilityService.isEnabled() ||
+            ScreenCaptureAccessibilityService.isEnabledInSystemSettings(this)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && osReady) {
+            if (currentConfig.oneTapCapturePreference != OneTapCapturePreference.FOLLOW_SYSTEM) {
+                repository.saveConfig(
+                    currentConfig.copy(oneTapCapturePreference = OneTapCapturePreference.FOLLOW_SYSTEM)
+                )
+            }
+            pendingAccessibilitySetupReturn = false
+            Toast.makeText(this, getString(R.string.a11y_toast_enabled_auto), Toast.LENGTH_LONG).show()
+            if (!ScreenCaptureAccessibilityService.isEnabled()) {
+                binding.root.postDelayed({
+                    if (!isDestroyed && !isFinishing) {
+                        refreshHomeStatus()
+                        refreshAccessibilityCaptureCard()
+                    }
+                }, 450L)
+            }
+        }
+    }
+
+    private fun handleAccessibilityEnableEntry() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            Toast.makeText(this, getString(R.string.a11y_toast_unsupported), Toast.LENGTH_LONG).show()
+            return
+        }
+        val current = repository.getConfig()
+        val status = ScreenCaptureAccessibilityService.resolveStatus(this, current.oneTapCapturePreference)
+        if (status == AccessibilityCaptureStatus.PAUSED_IN_APP) {
+            repository.saveConfig(current.copy(oneTapCapturePreference = OneTapCapturePreference.FOLLOW_SYSTEM))
+            refreshHomeStatus()
+            refreshAccessibilityCaptureCard()
+            Toast.makeText(this, getString(R.string.a11y_toast_resumed), Toast.LENGTH_SHORT).show()
+            return
+        }
+        showAccessibilityOneTapGuideDialog()
+    }
+
+    private fun handleAccessibilitySwitchChanged(isChecked: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            Toast.makeText(this, getString(R.string.a11y_toast_unsupported), Toast.LENGTH_LONG).show()
+            refreshAccessibilityCaptureCard()
+            return
+        }
+        val current = repository.getConfig()
+        val status = ScreenCaptureAccessibilityService.resolveStatus(this, current.oneTapCapturePreference)
+        if (isChecked) {
+            when (status) {
+                AccessibilityCaptureStatus.ACTIVE -> Unit
+                AccessibilityCaptureStatus.PAUSED_IN_APP -> {
+                    repository.saveConfig(
+                        current.copy(oneTapCapturePreference = OneTapCapturePreference.FOLLOW_SYSTEM)
+                    )
+                    refreshHomeStatus()
+                    refreshAccessibilityCaptureCard()
+                    Toast.makeText(this, getString(R.string.a11y_toast_resumed), Toast.LENGTH_SHORT).show()
+                }
+                AccessibilityCaptureStatus.DISABLED,
+                AccessibilityCaptureStatus.SERVICE_DISCONNECTED,
+                AccessibilityCaptureStatus.UNSUPPORTED_OS -> {
+                    // Keep switch synced to real OS state until user actually enables the service
+                    refreshAccessibilityCaptureCard()
+                    showAccessibilityOneTapGuideDialog()
+                }
+            }
+        } else {
+            if (current.oneTapCapturePreference != OneTapCapturePreference.DISABLED_BY_USER) {
+                repository.saveConfig(
+                    current.copy(oneTapCapturePreference = OneTapCapturePreference.DISABLED_BY_USER)
+                )
+            }
+            pendingAccessibilitySetupReturn = false
+            refreshHomeStatus()
+            refreshAccessibilityCaptureCard()
+            Toast.makeText(this, getString(R.string.a11y_toast_paused), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun showAccessibilityOneTapGuideDialog() {
+        val showRestricted = AccessibilityCapturePolicy.shouldShowRestrictedSettingsGuide(
+            sdkInt = Build.VERSION.SDK_INT,
+            installerPackageName = ScreenCaptureAccessibilityService.getInstallerPackageName(this)
+        )
+        val body = getString(
+            if (showRestricted) R.string.a11y_dialog_body_restricted else R.string.a11y_dialog_body_standard
+        )
+        val builder = AlertDialog.Builder(this)
+            .setTitle(getString(R.string.a11y_dialog_title))
+            .setMessage(body)
+            .setPositiveButton(getString(R.string.a11y_dialog_btn_a11y)) { _, _ ->
+                openSystemAccessibilitySettings()
+            }
+            .setNegativeButton(getString(R.string.a11y_dialog_btn_later), null)
+        if (showRestricted) {
+            builder.setNeutralButton(getString(R.string.a11y_dialog_btn_app_info)) { _, _ ->
+                openAppInfoForRestrictedSettings()
+            }
+        }
+        builder.show()
+    }
+
+    private fun openAppInfoForRestrictedSettings() {
+        pendingAccessibilitySetupReturn = true
+        val current = repository.getConfig()
+        if (current.oneTapCapturePreference != OneTapCapturePreference.FOLLOW_SYSTEM) {
+            repository.saveConfig(current.copy(oneTapCapturePreference = OneTapCapturePreference.FOLLOW_SYSTEM))
+        }
+        Toast.makeText(this, getString(R.string.a11y_toast_app_info_hint), Toast.LENGTH_LONG).show()
+        startActivity(
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", packageName, null)
+            )
+        )
+    }
+
+    private fun openSystemAccessibilitySettings() {
+        pendingAccessibilitySetupReturn = true
+        val current = repository.getConfig()
+        if (current.oneTapCapturePreference != OneTapCapturePreference.FOLLOW_SYSTEM) {
+            repository.saveConfig(current.copy(oneTapCapturePreference = OneTapCapturePreference.FOLLOW_SYSTEM))
+        }
+        Toast.makeText(this, getString(R.string.a11y_toast_a11y_hint), Toast.LENGTH_LONG).show()
+        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+    }
+
+    private fun refreshAccessibilityCaptureCard() {
+        val config = repository.getConfig()
+        val status = ScreenCaptureAccessibilityService.resolveStatus(this, config.oneTapCapturePreference)
+        val showRestricted = AccessibilityCapturePolicy.shouldShowRestrictedSettingsGuide(
+            sdkInt = Build.VERSION.SDK_INT,
+            installerPackageName = ScreenCaptureAccessibilityService.getInstallerPackageName(this)
+        )
+
+        updatingAccessibilitySwitch = true
+        binding.switchAccessibilityOneTap.isEnabled = status != AccessibilityCaptureStatus.UNSUPPORTED_OS
+        binding.switchAccessibilityOneTap.isChecked = status == AccessibilityCaptureStatus.ACTIVE
+        updatingAccessibilitySwitch = false
+
+        val badgeRes = when (status) {
+            AccessibilityCaptureStatus.ACTIVE -> R.string.a11y_badge_active
+            AccessibilityCaptureStatus.PAUSED_IN_APP -> R.string.a11y_badge_paused
+            AccessibilityCaptureStatus.SERVICE_DISCONNECTED -> R.string.a11y_badge_disconnected
+            AccessibilityCaptureStatus.DISABLED -> R.string.a11y_badge_disabled
+            AccessibilityCaptureStatus.UNSUPPORTED_OS -> R.string.a11y_badge_unsupported
+        }
+        binding.tvAccessibilityBadge.text = getString(badgeRes)
+        when (status) {
+            AccessibilityCaptureStatus.ACTIVE -> {
+                binding.tvAccessibilityBadge.setBackgroundResource(R.drawable.bg_chip_recommended)
+                binding.tvAccessibilityBadge.setTextColor(
+                    ThemeAndLocaleHelper.resolveColor(this, com.google.android.material.R.attr.colorOnPrimaryContainer)
+                )
+            }
+            AccessibilityCaptureStatus.SERVICE_DISCONNECTED -> {
+                binding.tvAccessibilityBadge.setBackgroundResource(R.drawable.bg_badge_risk_mid)
+                binding.tvAccessibilityBadge.setTextColor(ContextCompat.getColor(this, R.color.risk_mid_text))
+            }
+            else -> {
+                binding.tvAccessibilityBadge.setBackgroundResource(R.drawable.bg_badge_neutral)
+                binding.tvAccessibilityBadge.setTextColor(
+                    ThemeAndLocaleHelper.resolveColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant)
+                )
+            }
+        }
+
+        val supportedOs = status != AccessibilityCaptureStatus.UNSUPPORTED_OS
+        binding.accessibilityRestrictedGuideBox.visibility =
+            if (supportedOs && showRestricted && status != AccessibilityCaptureStatus.ACTIVE) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
+        binding.btnOpenAppInfoForRestricted.visibility =
+            if (supportedOs && showRestricted) View.VISIBLE else View.GONE
+        binding.btnOpenAccessibilityFromSettings.visibility =
+            if (supportedOs) View.VISIBLE else View.GONE
+        binding.btnOpenAccessibilityFromSettings.text = getString(
+            if (showRestricted) R.string.a11y_btn_open_a11y_step2 else R.string.a11y_btn_open_a11y_direct
         )
     }
 

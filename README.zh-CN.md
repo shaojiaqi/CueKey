@@ -7,11 +7,11 @@
 [![Release](https://img.shields.io/github/v/release/shaojiaqi/CueKey?style=flat-square&color=4f6f44)](https://github.com/shaojiaqi/CueKey/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B%20(11%2B%20支持一键截屏)-3ddc84?style=flat-square&logo=android&logoColor=white)](#快速上手)
-[![Tests](https://img.shields.io/badge/单元测试-143%20全部通过-brightgreen?style=flat-square)](#源码构建指南)
+[![Tests](https://img.shields.io/badge/单元测试-148%20全部通过-brightgreen?style=flat-square)](#源码构建指南)
 
 [English](README.md) | **简体中文** | [繁體中文](README.zh-TW.md)
 
-[下载安装包 (v2.3.2)](https://github.com/shaojiaqi/CueKey/releases/latest) · [5 分钟上手指南](https://jiaqi.chat/cuekey/guide/) · [场景包 JSON 规范](docs/SCENARIO_PACK_SPEC.md) · [产品介绍页](https://jiaqi.chat/cuekey/) · [中文技术手册](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) · [适用场景](#典型适用场景) · [能力分级](#能力按轻重缓急分级) · [真机实测截图](#真机实测截图) · [快速上手](#快速上手) · [隐私与安全承诺](#隐私与安全承诺)
+[下载安装包 (v2.4.0)](https://github.com/shaojiaqi/CueKey/releases/latest) · [5 分钟上手指南](https://jiaqi.chat/cuekey/guide/) · [场景包 JSON 规范](docs/SCENARIO_PACK_SPEC.md) · [产品介绍页](https://jiaqi.chat/cuekey/) · [中文技术手册](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) · [适用场景](#典型适用场景) · [能力分级](#能力按轻重缓急分级) · [真机实测截图](#真机实测截图) · [快速上手](#快速上手) · [隐私与安全承诺](#隐私与安全承诺)
 
 </div>
 
@@ -38,7 +38,7 @@
 
 ### P0 · 核心主线（每天都在用）
 - **先研判、再起草（语境准确 + 不跑偏）**：
-  - **249 ms 本地离线 OCR + 可选一键内存截屏**：内置 Google ML Kit 中文离线 OCR（Pixel 8 温启动实测 249 ms，纯文字聊天截图零视觉 Token、不出设备）；Android 11+ 可按需开启极克制的无障碍内存截屏（`canRetrieveWindowContent="false"`、`canTakeScreenshot="true"`），零相册写入；遇到纯图片/表情包再按需点「用 VL 看图」复用同一帧内存截图。
+  - **249 ms 本地离线 OCR + 无障碍一键内存截屏与 Android 13+ 受限设置引导（v2.4.0）**：内置 Google ML Kit 中文离线 OCR（Pixel 8 温启动实测 249 ms，纯文字聊天截图零视觉 Token、不出设备）；Android 11+ 可在 **「外观与系统」** 或 **「首页」** 主动开启极克制的无障碍一键内存截屏（基于原生 `AccessibilityService.takeScreenshot()`，默认关闭、`canRetrieveWindowContent="false"`、`canTakeScreenshot="true"`），点击「读截图 / 一键截屏」自动收起键盘避开遮挡并内存直传 OCR / 研判（0 写相册、绕开旧截图过期提醒），关闭或未开启时平滑回退相册读图（继续受 v2.3.2 三档旧截图阈值保护）；针对 Android 13+ 侧载安装常见「受限设置」灰色拦截，内置一步跳转「应用信息（`⋮ → 允许受限设置`）」与「系统无障碍设置」的分步引导弹窗及返回自动检测；遇到纯图片/表情包可按需点「用 VL 看图」复用同一帧内存截图。
   - **深色模式多行气泡与引用条准确归属**：结合 RGB/饱和度气泡底色采样（覆盖微信浅/深绿 `#95EC69`/`#49BF88`/`#3EB575`/`#2AAE67`/`#286446`、蓝气泡与深灰对方气泡）、同气泡短末行垂直邻接继承、右对齐深灰引用条归并（折叠为 `（引用：...）`）以及独立语音时长气泡隔离。
   - **繁体书面普通话、粤语与上海话准确区分**：Stage 1 研判明确将繁体字书写的普通话/国语（如「這樣、給我、嗎、解釋」）归类为 `ZH_CN` 并隐藏冗余「原意：」条，准确区分粤语口语（`ZH_HK`）与上海话/吴语口语（`ZH_SH`），`自动` 模式下识别到对方说沪语自动跟回地道上海话。
   - **换人自动解绑防串台、旧截图三档阻断与「可不回」分寸提示（v2.3.2）**：离线 OCR 识别到顶部标题栏昵称换人且未建档时，自动解绑回「通用（不绑对象）」模式、突出 `+建档` 引导，并双重阻断把新人信息写脏到旧档案；相册读图改为三档新鲜度护栏（`<= 3 分钟` 无告警、`3–15 分钟` 状态栏轻提醒、`> 15 分钟` 在解码/OCR/LLM 前默认阻断并提供「仍要读取旧图」二次确认卡）；当局势为「随口客套 + 适度留白降温」且对方末句已属自然收尾时，研判卡补充「本轮也可直接不回，留白结束」提示并完整保留候选供按需选用。
@@ -124,7 +124,7 @@
 
 > 想看图文精排版一步步配通？直接阅读 **[5 分钟上手指南](https://jiaqi.chat/cuekey/guide/)**；更多介绍与完整技术细节可查阅 [产品介绍页](https://jiaqi.chat/cuekey/) 与 [中文技术手册](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045)。
 
-1. **下载安装**：前往 [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/latest) 下载最新 `CueKey-v2.3.2.apk`（约 `58.9 MB`）并安装（支持 Android 8.0+，推荐 Android 11+ 以使用可选一键内存截屏）。后续版本可直接在 **「外观与系统 → 检查更新」** 中一键升级。
+1. **下载安装**：前往 [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/latest) 下载最新 `CueKey-v2.4.0.apk`（约 `58.9 MB`）并安装（支持 Android 8.0+，推荐 Android 11+ 以使用可选无障碍一键内存截屏）。后续版本可直接在 **「外观与系统 → 检查更新」** 中一键升级。
 2. **配置自有 API Key（BYOK）**：
    - 打开 **CueKey 分寸键盘** → **「模型与语音」** 页 → 一键填入 **硅基流动预设**（或填写任意 OpenAI 兼容 Base URL，如 `https://api.siliconflow.cn/v1`）。
    - 推荐硅基流动模型组合：
@@ -137,7 +137,7 @@
 3. **启用输入法与权限**：
    - 在 **「首页」** 依次完成 **1. 启用 CueKey 分寸键盘** 与 **2. 切换当前输入法**。
    - 授予 **麦克风权限**（按住说话与语音润色）和 **相册权限**（未开无障碍时读取最新截图）。
-   - *（可选）* 在系统无障碍中开启 **CueKey 一键内存截屏**，获得自动收键盘 + 零相册写入的一键截屏研判体验。
+   - *（可选，默认关闭）* 如需无感一键截屏，在 **「外观与系统 → 无障碍一键截屏」** 或首页快捷引导中按分步指引开启 **CueKey 一键内存截屏**（Android 13+ 侧载安装包若遇到灰色「受限设置」，可按内置引导先一键跳「应用信息」点右上角 `⋮ → 允许受限设置`，再开启无障碍，返回即自动刷新生效）；不开启或随时关闭均平滑回退相册读图。
 4. **即刻试玩**：直接点击首页自带的 **即时体验沙盒** 输入框，体验读截图、读剪贴板、跨语言回译、`@符` 快捷条与按住说话。
 
 ---
@@ -156,7 +156,7 @@
 ```sh
 ./gradlew testDebugUnitTest assembleDebug
 ```
-运行 **143 项全部通过的单元测试**（另有 6 项需配置 `SILICONFLOW_API_KEY` 的实时联调测试默认跳过，总计 149 项），编译产物位于 `app/build/outputs/apk/debug/app-debug.apk`（约 58.9 MB，内含离线 ML Kit 中文 OCR 模型与 Sherpa-ONNX 推理库，SenseVoice ~155 MB 与 WenetSpeech-Wu ~111 MB 权重均按需下载、不内置进安装包）。
+运行 **148 项全部通过的单元测试**（另有 6 项需配置 `SILICONFLOW_API_KEY` 的实时联调测试默认跳过，总计 154 项），编译产物位于 `app/build/outputs/apk/debug/app-debug.apk`（约 58.9 MB，内含离线 ML Kit 中文 OCR 模型与 Sherpa-ONNX 推理库，SenseVoice ~155 MB 与 WenetSpeech-Wu ~111 MB 权重均按需下载、不内置进安装包）。
 
 ### 通过 ADB 安装与授权
 ```sh
@@ -173,7 +173,7 @@ adb shell ime set com.cuekey.keyboard/.ime.AiReplyInputMethodService
 
 - **无中转服务器**：全部模型推理与语音转写请求均从你的手机直连自有配置的端点，项目不设任何云端中转或遥测统计。
 - **硬件级本地加密**：API Key 与「我的档案」个人事实均通过 Android Keystore（`AES256-GCM`）驱动的 `EncryptedSharedPreferences` 加密保存。
-- **克制的最小权限边界**：可选无障碍服务严格锁定 `canRetrieveWindowContent="false"` + `canTakeScreenshot="true"`，**无法读取任何第三方 App 界面控件树、不写入系统相册、不落盘、不自动点击、永不自动发送**。
+- **克制的最小权限边界**：可选无障碍一键截屏服务**默认保持关闭**，仅在用户主动开启并手动点击键盘「读截图 / 一键截屏」瞬间通过 Android 11+ `AccessibilityService.takeScreenshot()` 截取当前画面一次（仅内存直传，**不写入系统相册、不落盘**），并严格锁定 `canRetrieveWindowContent="false"` + `canTakeScreenshot="true"`，**绝不读取任何第三方 App 界面控件树、不后台常驻监听、不自动上传、不自动点击、永不自动发送**。
 - **无密钥本地备份**：导出的 `cuekey-backup.json` 默认严格剥离全部 API Key，换机迁移对象档案与场景包零密钥泄露风险。
 
 ---

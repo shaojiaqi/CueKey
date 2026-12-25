@@ -27,8 +27,8 @@ android {
         applicationId = "com.cuekey.keyboard"
         minSdk = 26
         targetSdk = 35
-        versionCode = 23
-        versionName = "2.3.2"
+        versionCode = 24
+        versionName = "2.4.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

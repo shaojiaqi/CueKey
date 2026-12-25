@@ -33,7 +33,9 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.cuekey.keyboard.R
+import com.cuekey.keyboard.capture.AccessibilityCaptureException
 import com.cuekey.keyboard.capture.CachedFrame
+import com.cuekey.keyboard.capture.CaptureFailureReason
 import com.cuekey.keyboard.capture.InMemoryScreenshotCache
 import com.cuekey.keyboard.capture.ScreenCaptureAccessibilityService
 import com.cuekey.keyboard.capture.ScreenshotCaptureRoute
@@ -194,6 +196,7 @@ class AiReplyInputMethodService : InputMethodService() {
     private lateinit var idleFollowUpsContainer: LinearLayout
     private lateinit var cardIdleScreenshot: LinearLayout
     private lateinit var tvIdleScreenshotTitle: TextView
+    private lateinit var tvIdleScreenshotSub: TextView
     private lateinit var cardIdleClipboard: LinearLayout
     private lateinit var btnIdleAppendClip: TextView
     private lateinit var cardIdleDraft: LinearLayout
@@ -533,6 +536,7 @@ class AiReplyInputMethodService : InputMethodService() {
         idleFollowUpsContainer = view.findViewById(R.id.idleFollowUpsContainer)
         cardIdleScreenshot = view.findViewById(R.id.cardIdleScreenshot)
         tvIdleScreenshotTitle = view.findViewById(R.id.tvIdleScreenshotTitle)
+        tvIdleScreenshotSub = view.findViewById(R.id.tvIdleScreenshotSub)
         cardIdleClipboard = view.findViewById(R.id.cardIdleClipboard)
         btnIdleAppendClip = view.findViewById(R.id.btnIdleAppendClip)
         cardIdleDraft = view.findViewById(R.id.cardIdleDraft)
@@ -1310,7 +1314,8 @@ class AiReplyInputMethodService : InputMethodService() {
         val preferOfflineOcr = !forceCloudVl && config.screenshotEngineMode == ScreenshotEngineMode.OFFLINE_OCR_FIRST
         val useOneTapCapture = ScreenshotRouteResolver.resolve(
             accessibilityServiceRunning = ScreenCaptureAccessibilityService.isEnabled(),
-            sdkInt = Build.VERSION.SDK_INT
+            sdkInt = Build.VERSION.SDK_INT,
+            preference = config.oneTapCapturePreference
         ) == ScreenshotCaptureRoute.ONE_TAP_ACCESSIBILITY
 
         setAskLoading(
@@ -1796,9 +1801,33 @@ class AiReplyInputMethodService : InputMethodService() {
             requestShowSelf(0)
         }
         val bitmap = result.getOrElse { err ->
-            throw IllegalStateException(err.message ?: "一键内存截屏失败，请稍后重试。")
+            val localized = formatAccessibilityCaptureError(err)
+            if (err is AccessibilityCaptureException &&
+                (err.reason == CaptureFailureReason.SERVICE_NOT_RUNNING ||
+                    err.reason == CaptureFailureReason.NO_ACCESSIBILITY_ACCESS)
+            ) {
+                refreshHeaderAndChips()
+            }
+            throw IllegalStateException(localized)
         }
         return InMemoryScreenshotCache.put(bitmap, System.currentTimeMillis())
+    }
+
+    private fun formatAccessibilityCaptureError(err: Throwable): String {
+        val a11yErr = err as? AccessibilityCaptureException ?: return err.message
+            ?: themedContext.getString(R.string.a11y_capture_err_generic)
+        return when (a11yErr.reason) {
+            CaptureFailureReason.INTERVAL_TOO_SHORT -> themedContext.getString(R.string.a11y_capture_err_interval)
+            CaptureFailureReason.SERVICE_NOT_RUNNING,
+            CaptureFailureReason.NO_ACCESSIBILITY_ACCESS -> themedContext.getString(R.string.a11y_capture_err_no_access)
+            CaptureFailureReason.SECURE_WINDOW -> themedContext.getString(R.string.a11y_capture_err_secure)
+            CaptureFailureReason.INVALID_DISPLAY -> themedContext.getString(R.string.a11y_capture_err_display)
+            CaptureFailureReason.TIMEOUT -> themedContext.getString(R.string.a11y_capture_err_timeout)
+            CaptureFailureReason.UNSUPPORTED_OS -> themedContext.getString(R.string.a11y_toast_unsupported)
+            CaptureFailureReason.ALREADY_IN_FLIGHT -> a11yErr.message
+            CaptureFailureReason.BUFFER_ERROR,
+            CaptureFailureReason.UNKNOWN -> themedContext.getString(R.string.a11y_capture_err_generic)
+        }
     }
 
     private fun showQuickCreatePersonaPrompt(detectedName: String?) {
@@ -1837,7 +1866,8 @@ class AiReplyInputMethodService : InputMethodService() {
         val cachedInMemory = if (reuseInMemoryIfAvailable) InMemoryScreenshotCache.peek() else null
         val useOneTapCapture = cachedInMemory == null && ScreenshotRouteResolver.resolve(
             accessibilityServiceRunning = ScreenCaptureAccessibilityService.isEnabled(),
-            sdkInt = Build.VERSION.SDK_INT
+            sdkInt = Build.VERSION.SDK_INT,
+            preference = initialConfig.oneTapCapturePreference
         ) == ScreenshotCaptureRoute.ONE_TAP_ACCESSIBILITY
 
         setLoading(
@@ -1950,7 +1980,7 @@ class AiReplyInputMethodService : InputMethodService() {
                         )
                         observability.recordDebugTrace(
                             label = "OFFLINE_OCR",
-                            sanitizedOcrStructure = "lines=${ocr.lines.size}, msgs=${parsed.messages.size}, chars=${parsed.totalCharCount}, group=${parsed.isGroupChat}, hasHeader=${!parsed.detectedContactName.isNullOrBlank()}"
+                            sanitizedOcrStructure = "route=${if (sourceIsInMemory) "ONE_TAP_RAM" else "GALLERY"}, lines=${ocr.lines.size}, msgs=${parsed.messages.size}, chars=${parsed.totalCharCount}, group=${parsed.isGroupChat}, hasHeader=${!parsed.detectedContactName.isNullOrBlank()}"
                         )
 
                         val bindingResolution = ContactPersonaMatcher.resolveOcrContactBinding(
@@ -3337,12 +3367,18 @@ class AiReplyInputMethodService : InputMethodService() {
 
         val oneTapReady = ScreenshotRouteResolver.resolve(
             accessibilityServiceRunning = ScreenCaptureAccessibilityService.isEnabled(),
-            sdkInt = Build.VERSION.SDK_INT
+            sdkInt = Build.VERSION.SDK_INT,
+            preference = config.oneTapCapturePreference
         ) == ScreenshotCaptureRoute.ONE_TAP_ACCESSIBILITY
         tvIdleScreenshotTitle.text = if (oneTapReady) {
             themedContext.getString(R.string.ime_idle_onetap_title)
         } else {
             themedContext.getString(R.string.ime_idle_screenshot_title)
+        }
+        tvIdleScreenshotSub.text = if (oneTapReady) {
+            themedContext.getString(R.string.ime_idle_onetap_sub)
+        } else {
+            themedContext.getString(R.string.ime_idle_screenshot_sub)
         }
         btnAskScreenshot.text = if (oneTapReady) {
             themedContext.getString(R.string.ime_ask_onetap_screenshot)

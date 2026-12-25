@@ -329,7 +329,7 @@ class ObservabilityStore(
             appendLine("ScenarioPack: $activeScenarioPackId | ReplyLang: ${config.replyLanguage.name} | UiLang: ${config.appLanguage.name}")
             appendLine("Endpoint: ${DiagnosticSanitizer.maskEndpointUrl(config.baseUrl)}")
             appendLine("Models: text=${config.textModel} | fallback=${config.fallbackTextModel.ifBlank { "(none)" }} | vl=${config.visionModel}")
-            appendLine("VoiceEngine: ${config.voiceEngineType.name} | LocalModel: ${config.localAsrModelType.name} | ScreenshotEngine: ${config.screenshotEngineMode.name}")
+            appendLine("VoiceEngine: ${config.voiceEngineType.name} | LocalModel: ${config.localAsrModelType.name} | ScreenshotEngine: ${config.screenshotEngineMode.name} | OneTapPref: ${config.oneTapCapturePreference.name}")
             appendLine("PrivacyMode: ${if (isDebugModeActive()) "TEMP_DEBUG_IN_MEMORY" else "STRICT_METADATA_ONLY"}")
             appendLine()
             appendLine("--- Usage Summary (last ${summary.totalEvents} records) ---")

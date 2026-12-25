@@ -7,11 +7,11 @@
 [![Release](https://img.shields.io/github/v/release/shaojiaqi/CueKey?style=flat-square&color=4f6f44)](https://github.com/shaojiaqi/CueKey/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B%20(11%2B%20One--Tap%20Capture)-3ddc84?style=flat-square&logo=android&logoColor=white)](#quick-start)
-[![Tests](https://img.shields.io/badge/Unit%20Tests-143%20Passing-brightgreen?style=flat-square)](#build-from-source)
+[![Tests](https://img.shields.io/badge/Unit%20Tests-148%20Passing-brightgreen?style=flat-square)](#build-from-source)
 
 **English** | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md)
 
-[Download APK (v2.3.2)](https://github.com/shaojiaqi/CueKey/releases/latest) · [5-Min Guide](https://jiaqi.chat/en/cuekey/guide/) · [ScenarioPack Spec](docs/SCENARIO_PACK_SPEC.md) · [Product Page](https://jiaqi.chat/cuekey/) · [Chinese Tech Handbook](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) · [Use Cases](#typical-use-cases) · [Capabilities](#capabilities-by-priority) · [Screenshots](#real-device-screenshots) · [Quick Start](#quick-start) · [Privacy Pledge](#privacy--security-pledge)
+[Download APK (v2.4.0)](https://github.com/shaojiaqi/CueKey/releases/latest) · [5-Min Guide](https://jiaqi.chat/en/cuekey/guide/) · [ScenarioPack Spec](docs/SCENARIO_PACK_SPEC.md) · [Product Page](https://jiaqi.chat/cuekey/) · [Chinese Tech Handbook](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) · [Use Cases](#typical-use-cases) · [Capabilities](#capabilities-by-priority) · [Screenshots](#real-device-screenshots) · [Quick Start](#quick-start) · [Privacy Pledge](#privacy--security-pledge)
 
 </div>
 
@@ -38,7 +38,7 @@
 
 ### P0 · Core Workflow
 - **Judge-First Pipeline & Context Accuracy**:
-  - **249 ms On-Device Offline OCR**: Bundled ML Kit Chinese OCR (`com.google.mlkit:text-recognition-chinese:16.0.1`) runs locally without Google Play Services; pure-text chat screenshots never leave your phone. Optional Android 11+ **One-Tap In-Memory Capture** (`canRetrieveWindowContent="false"`, `canTakeScreenshot="true"`) hides the keyboard, captures in memory with zero gallery writes, and falls back to on-demand Cloud VL only for image-heavy screens.
+  - **249 ms On-Device Offline OCR + One-Tap In-Memory Capture & Android 13+ Restricted Settings Guide (v2.4.0)**: Bundled ML Kit Chinese OCR (`com.google.mlkit:text-recognition-chinese:16.0.1`) runs locally without Google Play Services; pure-text chat screenshots never leave your phone. On Android 11+, users can opt in under **System → One-Tap Accessibility Capture** (off by default, built on native `AccessibilityService.takeScreenshot()` with `canRetrieveWindowContent="false"` and `canTakeScreenshot="true"`): tapping Screenshot / Capture hides the keyboard to avoid self-occlusion and streams the screen strictly in RAM with 0 gallery writes (bypassing stale-screenshot prompts), while turning it off smoothly falls back to MediaStore gallery reading with v2.3.2's 3-tier stale guard. Includes a built-in step-by-step **Android 13+ sideloaded APK "Restricted Settings"** walkthrough (one-tap jump to App Info `⋮ → Allow restricted settings`, then Accessibility Settings, with automatic status refresh on return) and reuses the cached RAM frame when falling back to Cloud VL for image-heavy screens.
   - **Dark-Mode Bubble & Quote-Bar Attribution**: Combines RGB/chroma bubble sampling (`#2AAE67` / `#3EB575` / `#49BF88` dark green, blue, and dark gray), vertical same-bubble continuation merging (fixing short trailing lines with `centerX < 0.5`), attached reply quote-bar folding (`（引用：...）`), and standalone voice-bubble isolation.
   - **Traditional Mandarin, Cantonese & Shanghainese Distinction**: Stage 1 Judge classifies Traditional-script Mandarin (`這樣/給我/嗎/解釋`) as `ZH_CN` rather than mislabeling it as `ZH_HK`, distinguishes genuine Cantonese (`ZH_HK`) and Shanghainese / Wu dialect (`ZH_SH`), auto-follows `ZH_SH` in `Auto` mode, and suppresses redundant "Meaning" banners when both sides share Mandarin.
   - **Anti-Mixup Auto-Unbind, 3-Tier Stale Screenshot Guard & Optional No-Reply Hint (v2.3.2)**: When OCR detects a top-bar contact header that does not match any saved persona, CueKey automatically unbinds back to **Generic**, highlights **`+Profile`**, and blocks dirty fact writes into the previous contact's profile. Gallery screenshots use 3-tier freshness thresholds (`<= 3 min` silent fresh; `3–15 min` mild notice; `> 15 min` blocked before decoding/OCR/LLM with an explicit **"Read Old Anyway"** confirmation card). When Stage 1 judges casual politeness + cool-down pacing on a natural closing reply, the judge card adds a calm **"本轮也可直接不回，留白结束"** strategy hint while keeping all candidate replies available.
@@ -124,7 +124,7 @@ All screenshots were captured on a **Google Pixel 8** using desensitized sandbox
 
 > Prefer an illustrated step-by-step walkthrough? Read the **[5-Min Guide](https://jiaqi.chat/en/cuekey/guide/)** on [jiaqi.chat](https://jiaqi.chat/cuekey/), or check the [Chinese Tech Handbook](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) for full technical details.
 
-1. **Download & Install**: Grab `CueKey-v2.3.2.apk` (`~58.9 MB`) from [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/latest) and install on Android 8.0+ (Android 11+ recommended for optional One-Tap In-Memory Capture). Future releases can be installed directly via **Appearance & System → Check for Updates**.
+1. **Download & Install**: Grab `CueKey-v2.4.0.apk` (`~58.9 MB`) from [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/latest) and install on Android 8.0+ (Android 11+ recommended for optional One-Tap In-Memory Capture). Future releases can be installed directly via **Appearance & System → Check for Updates**.
 2. **Configure Your Own API Key (BYOK)**:
    - Open **CueKey** → **Models & Voice** tab → tap the SiliconFlow preset (or enter any OpenAI-compatible Base URL such as `https://api.siliconflow.cn/v1` or `https://api.openai.com/v1`).
    - Example SiliconFlow stack:
@@ -137,7 +137,7 @@ All screenshots were captured on a **Google Pixel 8** using desensitized sandbox
 3. **Enable Keyboard & Permissions**:
    - In the **Home** tab, tap **1. Enable CueKey** and **2. Switch Keyboard**.
    - Grant **Microphone** (Hold-to-Talk & Voice Polish) and **Photos/Media** (reading latest screenshots when Accessibility is off).
-   - *(Optional)* Enable **CueKey One-Tap In-Memory Capture** in Android Accessibility settings for zero-gallery-write instant screenshot analysis.
+   - *(Optional, off by default)* Enable **One-Tap Accessibility Capture** under **System → One-Tap Accessibility Capture** (or Home Quick Setup) for zero-gallery-write instant RAM capture. On Android 13+ sideloaded installs, follow the built-in 2-step **Restricted Settings** guide (`App Info → ⋮ → Allow restricted settings` → `Accessibility Settings`); CueKey auto-detects and refreshes status on return, and disabling it smoothly falls back to gallery reading.
 4. **Try It Immediately**: Tap the built-in **Live Sandbox** text field on the Home tab to test screenshot/clipboard analysis, cross-lingual replies, `@#` quick symbols, and Hold-to-Talk right away.
 
 ---
@@ -156,7 +156,7 @@ All screenshots were captured on a **Google Pixel 8** using desensitized sandbox
 ```sh
 ./gradlew testDebugUnitTest assembleDebug
 ```
-Runs **143 passing unit tests** (plus 6 live-API tests skipped unless `SILICONFLOW_API_KEY` is set; 149 total) and emits `app/build/outputs/apk/debug/app-debug.apk` (~58.9 MB, bundling offline ML Kit Chinese OCR models and Sherpa-ONNX native libraries while keeping both SenseVoice ~155 MB and WenetSpeech-Wu ~111 MB weights strictly on-demand).
+Runs **148 passing unit tests** (plus 6 live-API tests skipped unless `SILICONFLOW_API_KEY` is set; 154 total) and emits `app/build/outputs/apk/debug/app-debug.apk` (~58.9 MB, bundling offline ML Kit Chinese OCR models and Sherpa-ONNX native libraries while keeping both SenseVoice ~155 MB and WenetSpeech-Wu ~111 MB weights strictly on-demand).
 
 ### Install via ADB
 ```sh
@@ -173,7 +173,7 @@ adb shell ime set com.cuekey.keyboard/.ime.AiReplyInputMethodService
 
 - **Zero Relay Servers**: All model and ASR calls go directly from your device to the endpoint you configure. CueKey runs no backend and collects no telemetry.
 - **Hardware-Backed Encryption**: API keys and your personal `SelfProfile` are stored locally in `EncryptedSharedPreferences` backed by Android Keystore (`AES256-GCM`).
-- **Strict Permission Boundaries**: The optional `ScreenCaptureAccessibilityService` enforces `canRetrieveWindowContent="false"` + `canTakeScreenshot="true"` — it **cannot** read third-party app view hierarchies, **never** writes screenshots to disk/gallery, and **never** clicks or auto-sends messages.
+- **Strict Permission Boundaries**: The optional `ScreenCaptureAccessibilityService` stays **off by default** and triggers **only once in RAM** when you explicitly opt in and tap Screenshot / Capture on the keyboard via Android 11+ `AccessibilityService.takeScreenshot()` (**0 gallery writes, never saved to disk**). It enforces `canRetrieveWindowContent="false"` + `canTakeScreenshot="true"` — it **cannot** read third-party app view hierarchies, **never** monitors in background, **never** auto-uploads, and **never** clicks or auto-sends messages.
 - **Key-Stripped Backups**: Local JSON backups (`cuekey-backup.json`) automatically strip all API keys before export so you can safely migrate personas and ScenarioPacks across devices.
 
 ---

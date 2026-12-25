@@ -107,6 +107,14 @@ enum class ScreenshotEngineMode(val label: String) {
 }
 
 @Serializable
+enum class OneTapCapturePreference {
+    /** Active whenever Android 11+ AccessibilityService is explicitly enabled by the user (OFF by default). */
+    FOLLOW_SYSTEM,
+    /** Explicitly paused in CueKey settings; falls back to MediaStore gallery even if OS service is enabled. */
+    DISABLED_BY_USER
+}
+
+@Serializable
 enum class VoiceEngineType {
     CLOUD_ASR,
     SYSTEM_ON_DEVICE,
@@ -425,6 +433,7 @@ data class AiConfig(
     val jevModel: String = "systemone",
     val replyLanguage: ReplyLanguage = ReplyLanguage.AUTO,
     val screenshotEngineMode: ScreenshotEngineMode = ScreenshotEngineMode.OFFLINE_OCR_FIRST,
+    val oneTapCapturePreference: OneTapCapturePreference = OneTapCapturePreference.FOLLOW_SYSTEM,
     val keyboardHeightPercent: Int = DEFAULT_KEYBOARD_HEIGHT_PERCENT,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val colorPalette: ColorPalette = ColorPalette.DYNAMIC,
