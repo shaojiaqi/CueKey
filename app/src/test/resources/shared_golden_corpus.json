@@ -1,0 +1,185 @@
+{
+  "schemaVersion": 1,
+  "description": "Cross-platform sanitized golden corpus shared between CueKey Android and iOS differential tests.",
+  "ocr_layout_cases": [
+    {
+      "id": "wechat_wide_self_bubble_with_2char_tail",
+      "description": "Wide right-side green SELF bubble starting at left=0.185 with a 2-char wrapped tail at left=0.185 must merge into 1 SELF message.",
+      "lines": [
+        { "text": "林川", "left": 0.43, "top": 0.065, "right": 0.57, "bottom": 0.095, "tone": "UNKNOWN" },
+        { "text": "我刚刚把这份新版方案和截屏都整理好发你了你可以先", "left": 0.185, "top": 0.280, "right": 0.800, "bottom": 0.304, "tone": "SELF_TINT" },
+        { "text": "看看", "left": 0.185, "top": 0.309, "right": 0.270, "bottom": 0.333, "tone": "SELF_TINT" }
+      ],
+      "expected": {
+        "detectedContactName": "林川",
+        "messageCount": 1,
+        "lastSpeaker": "SELF",
+        "messages": [
+          { "speaker": "SELF", "text": "我刚刚把这份新版方案和截屏都整理好发你了你可以先看看" }
+        ]
+      }
+    },
+    {
+      "id": "wechat_group_pinned_and_gray_quote",
+      "description": "WeChat group header with count, pinned top announcement filtered out, SELF green bubble + attached gray quote bar folded into SELF.",
+      "lines": [
+        { "text": "<", "left": 0.03, "top": 0.064, "right": 0.06, "bottom": 0.092, "tone": "UNKNOWN" },
+        { "text": "AI研发群(19)", "left": 0.34, "top": 0.064, "right": 0.66, "bottom": 0.094, "tone": "UNKNOWN" },
+        { "text": "...", "left": 0.90, "top": 0.064, "right": 0.96, "bottom": 0.092, "tone": "UNKNOWN" },
+        { "text": "Jiaqi: hello 各位，本周四晚八点同步进度", "left": 0.12, "top": 0.114, "right": 0.84, "bottom": 0.136, "tone": "OTHER_TINT" },
+        { "text": "昨天睡着了，账号被封了", "left": 0.34, "top": 0.320, "right": 0.84, "bottom": 0.346, "tone": "SELF_TINT" },
+        { "text": "Jiaqi：另外还有账号问题", "left": 0.36, "top": 0.360, "right": 0.84, "bottom": 0.378, "tone": "OTHER_TINT" }
+      ],
+      "expected": {
+        "detectedContactName": "AI研发群",
+        "isGroupChat": true,
+        "messageCount": 1,
+        "lastSpeaker": "SELF",
+        "mustNotContain": ["hello 各位"],
+        "mustContain": ["昨天睡着了，账号被封了", "Jiaqi：另外还有账号问题"],
+        "messages": [
+          { "speaker": "SELF", "text": "昨天睡着了，账号被封了（引用：Jiaqi：另外还有账号问题）" }
+        ]
+      }
+    },
+    {
+      "id": "wechat_embedded_screenshot_microtext_and_sticker",
+      "description": "Normal OTHER bubble, tiny embedded screenshot microtext (heightRatio=0.008), sticker fragments 小） and ZZZ, and SELF green bubble -> only 2 valid messages remain.",
+      "lines": [
+        { "text": "林晚", "left": 0.44, "top": 0.064, "right": 0.56, "bottom": 0.094, "tone": "UNKNOWN" },
+        { "text": "刚忙完准备回家了", "left": 0.16, "top": 0.220, "right": 0.56, "bottom": 0.246, "tone": "OTHER_TINT" },
+        { "text": "build_status=ok commit_sha=9a8b7c", "left": 0.20, "top": 0.310, "right": 0.62, "bottom": 0.318, "tone": "UNKNOWN" },
+        { "text": "小）", "left": 0.22, "top": 0.360, "right": 0.29, "bottom": 0.382, "tone": "UNKNOWN" },
+        { "text": "ZZZ", "left": 0.24, "top": 0.410, "right": 0.33, "bottom": 0.432, "tone": "UNKNOWN" },
+        { "text": "辛苦啦，路上注意安全", "left": 0.38, "top": 0.500, "right": 0.84, "bottom": 0.526, "tone": "SELF_TINT" }
+      ],
+      "expected": {
+        "detectedContactName": "林晚",
+        "messageCount": 2,
+        "lastSpeaker": "SELF",
+        "mustNotContain": ["build_status=ok", "小）", "ZZZ"],
+        "messages": [
+          { "speaker": "OTHER", "text": "刚忙完准备回家了" },
+          { "speaker": "SELF", "text": "辛苦啦，路上注意安全" }
+        ]
+      }
+    },
+    {
+      "id": "wechat_unread_badge_contact_header",
+      "description": "Top bar merged unread badge '(3) 林川' strips badge cleanly to '林川'.",
+      "lines": [
+        { "text": "(3) 林川", "left": 0.24, "top": 0.065, "right": 0.58, "bottom": 0.095, "tone": "UNKNOWN" },
+        { "text": "周末有空一起吃个饭吗", "left": 0.16, "top": 0.240, "right": 0.64, "bottom": 0.266, "tone": "OTHER_TINT" }
+      ],
+      "expected": {
+        "detectedContactName": "林川",
+        "messageCount": 1,
+        "lastSpeaker": "OTHER",
+        "messages": [
+          { "speaker": "OTHER", "text": "周末有空一起吃个饭吗" }
+        ]
+      }
+    },
+    {
+      "id": "cross_day_timestamps",
+      "description": "Cross-day timestamps '昨天 23:40' and '上午 7:11' are both preserved and never allow bubbles to merge across timestamps.",
+      "lines": [
+        { "text": "林川", "left": 0.44, "top": 0.064, "right": 0.56, "bottom": 0.094, "tone": "UNKNOWN" },
+        { "text": "昨天 23:40", "left": 0.40, "top": 0.160, "right": 0.60, "bottom": 0.180, "tone": "UNKNOWN" },
+        { "text": "明天一早去医院", "left": 0.16, "top": 0.205, "right": 0.52, "bottom": 0.231, "tone": "OTHER_TINT" },
+        { "text": "上午 7:11", "left": 0.41, "top": 0.252, "right": 0.59, "bottom": 0.272, "tone": "UNKNOWN" },
+        { "text": "出发了吗", "left": 0.58, "top": 0.295, "right": 0.84, "bottom": 0.321, "tone": "SELF_TINT" }
+      ],
+      "expected": {
+        "detectedContactName": "林川",
+        "messageCount": 2,
+        "lastSpeaker": "SELF",
+        "timestamps": ["昨天 23:40", "上午 7:11"],
+        "messages": [
+          { "speaker": "OTHER", "text": "明天一早去医院" },
+          { "speaker": "SELF", "text": "出发了吗" }
+        ]
+      }
+    },
+    {
+      "id": "non_chat_settings_page",
+      "description": "System settings menu screenshot must not be misclassified as a valid chat conversation.",
+      "lines": [
+        { "text": "设置", "left": 0.44, "top": 0.064, "right": 0.56, "bottom": 0.094, "tone": "UNKNOWN" },
+        { "text": "WLAN", "left": 0.14, "top": 0.180, "right": 0.30, "bottom": 0.206, "tone": "UNKNOWN" },
+        { "text": "蓝牙", "left": 0.14, "top": 0.250, "right": 0.28, "bottom": 0.276, "tone": "UNKNOWN" },
+        { "text": "通知", "left": 0.14, "top": 0.320, "right": 0.28, "bottom": 0.346, "tone": "UNKNOWN" },
+        { "text": "显示与亮度", "left": 0.14, "top": 0.390, "right": 0.40, "bottom": 0.416, "tone": "UNKNOWN" },
+        { "text": "电池", "left": 0.14, "top": 0.460, "right": 0.28, "bottom": 0.486, "tone": "UNKNOWN" },
+        { "text": "关于手机", "left": 0.14, "top": 0.530, "right": 0.36, "bottom": 0.556, "tone": "UNKNOWN" }
+      ],
+      "expected": {
+        "messageCount": 0,
+        "looksLikeImageHeavy": true
+      }
+    }
+  ],
+  "sanitizer_cases": [
+    {
+      "id": "friends_keep_question_strip_trailing_period",
+      "scenarioPackId": "friends",
+      "input": "账号还找得回来吗？还是只能重来。",
+      "expected": "账号还找得回来吗？还是只能重来"
+    },
+    {
+      "id": "friends_keep_commas_strip_trailing_period",
+      "scenarioPackId": "friends",
+      "input": "昨天睡着了，不知道在打什么，要重新注册一个。",
+      "expected": "昨天睡着了，不知道在打什么，要重新注册一个"
+    },
+    {
+      "id": "workplace_keep_commas_and_trailing_period",
+      "scenarioPackId": "workplace",
+      "input": "收到，我下午三点前把方案发过去。",
+      "expected": "收到，我下午三点前把方案发过去。"
+    },
+    {
+      "id": "strip_suggestion_prefix_and_quotes",
+      "scenarioPackId": "friends",
+      "input": "建议1. \"好的，马上看\"",
+      "expected": "好的，马上看"
+    },
+    {
+      "id": "collapse_repeated_exclamation_marks",
+      "scenarioPackId": "friends",
+      "input": "太棒了！！！",
+      "expected": "太棒了！"
+    }
+  ],
+  "backup_compat_cases": [
+    {
+      "id": "minimal_legacy_v1_backup",
+      "description": "Minimal legacy v1.0 backup missing newer AiConfig and bundle fields must decode with safe defaults.",
+      "json": "{\"schemaVersion\":1,\"config\":{\"baseUrl\":\"https://api.siliconflow.cn/v1\",\"textModel\":\"deepseek-ai/DeepSeek-V4.1-Flash\"},\"personas\":[{\"id\":\"default_friend\",\"name\":\"默认朋友\",\"relationshipStage\":\"熟人/日常朋友\",\"preferencesAndTaboos\":\"轻松直接\",\"myPositioning\":\"真诚自然\"}]}",
+      "expected": {
+        "apiKeysExcluded": true,
+        "baseUrl": "https://api.siliconflow.cn/v1",
+        "textModel": "deepseek-ai/DeepSeek-V4.1-Flash",
+        "minPersonaCount": 1,
+        "minScenarioPackCount": 1
+      }
+    },
+    {
+      "id": "cross_platform_ios_full_backup_with_ios_extra_fields",
+      "description": "Full cross-platform cuekey-backup.json carrying iOS-specific config fields must decode losslessly and round-trip cleanly.",
+      "json": "{\"schemaVersion\":1,\"exportedAtEpochMs\":1770000000000,\"apiKeysExcluded\":true,\"config\":{\"baseUrl\":\"https://api.siliconflow.cn/v1\",\"textModel\":\"deepseek-ai/DeepSeek-V4.1-Flash\",\"fallbackTextModel\":\"Qwen/Qwen3-30B-A3B-Instruct-2507\",\"visionModel\":\"Qwen/Qwen3-VL-30B-A3B-Instruct\",\"asrModel\":\"FunAudioLLM/SenseVoiceSmall\",\"voiceEngineType\":\"CLOUD_ASR\",\"localAsrModelType\":\"SENSEVOICE_MULTI\",\"voiceAutoCleanFillers\":true,\"voiceHotwordsAndReplacements\":\"CueKey, 分词=分寸\",\"disableThinking\":true,\"replyLanguage\":\"AUTO\",\"screenshotEngineMode\":\"OFFLINE_OCR_FIRST\",\"keyboardHeightPercent\":48,\"themeMode\":\"SYSTEM\",\"colorPalette\":\"DYNAMIC\",\"appLanguage\":\"ZH_CN\",\"enableBackgroundVoiceKeepAlive\":true,\"voiceIdleTimeoutSeconds\":300},\"selfProfile\":{\"facts\":\"常驻上海\",\"styleAndTaboos\":\"不用咱俩\",\"strictNoFabrication\":true},\"personas\":[{\"id\":\"p_linchuan\",\"name\":\"林川\",\"relationshipStage\":\"熟人朋友\",\"preferencesAndTaboos\":\"不客套\",\"myPositioning\":\"自然松弛\",\"scenarioId\":\"friends\"}],\"activePersonaId\":\"p_linchuan\",\"scenarioPacks\":[{\"schemaVersion\":1,\"id\":\"friends\",\"name\":\"日常朋友\",\"icon\":\"☕\",\"description\":\"熟人闲聊\",\"defaultLanguage\":\"AUTO\",\"tones\":[{\"id\":\"natural\",\"name\":\"自然接话\",\"guidance\":\"自然口语\"}],\"builtIn\":true}],\"activeScenarioPackId\":\"friends\",\"appPackageBindings\":{\"com.tencent.mm\":\"friends\"}}",
+      "expected": {
+        "apiKeysExcluded": true,
+        "baseUrl": "https://api.siliconflow.cn/v1",
+        "textModel": "deepseek-ai/DeepSeek-V4.1-Flash",
+        "activePersonaId": "p_linchuan",
+        "activeScenarioPackId": "friends",
+        "keyboardHeightPercent": 48,
+        "selfFacts": "常驻上海",
+        "hotwords": "CueKey, 分词=分寸",
+        "minPersonaCount": 1,
+        "minScenarioPackCount": 1
+      }
+    }
+  ]
+}

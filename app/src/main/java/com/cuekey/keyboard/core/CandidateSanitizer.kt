@@ -124,20 +124,25 @@ object CandidateSanitizer {
         var text = raw.trim()
         text = text.replace("\r\n", "\n").replace("\n", " ").replace(Regex("\\s+"), " ")
         text = markdownEmphasisRegex.replace(text, "")
-        text = leadingNumberRegex.replace(text, "").trim()
-        text = unwrapMatchingQuotes(text)
-        text = leadingNumberRegex.replace(text, "").trim()
+        // Fixed-point prefix & quote unwrapping ensures strict idempotency: clean(clean(x)) == clean(x)
+        repeat(4) {
+            val before = text
+            text = leadingNumberRegex.replace(text, "").trim()
+            text = unwrapMatchingQuotes(text)
+            text = leadingNumberRegex.replace(text, "").trim()
+            if (text == before) return@repeat
+        }
         text = repeatedBangRegex.replace(text, "！")
         text = repeatedQuestionRegex.replace(text, "？")
-        if (text.endsWith("！") && text.count { it == '！' || it == '!' } >= 2) {
-            text = text.dropLast(1)
-        }
         // Programmatic de-AI safety net for informal Chinese chat (friends / dating):
-        // Strip formal trailing Chinese full-stop '。' on short Chinese replies (keep ?/？/~/etc.)
+        // Strip formal trailing Chinese full-stop '。' on short Chinese replies (keep ?/？/，/~/etc.)
         if (isInformalScenario(scenarioPackId) && cjkCharRegex.containsMatchIn(text)) {
             if (text.endsWith("。") && !text.endsWith("。。")) {
                 text = text.dropLast(1).trimEnd()
             }
+        }
+        if (text.endsWith("！") && text.count { it == '！' || it == '!' } >= 2) {
+            text = text.dropLast(1)
         }
         return text.trim()
     }

@@ -126,7 +126,7 @@ object ChatScreenshotLayoutParser {
     )
 
     private val groupCountSuffixRegex = Regex("\\s*[（(]\\s*\\d+\\s*[)）]\\s*$")
-    private val leadingUnreadBadgeRegex = Regex("^\\s*[（(\\[]?\\d+\\+?[)）\\]]?\\s+")
+    private val leadingUnreadBadgeRegex = Regex("^\\s*(?:[（(\\[]\\d+\\+?[)）\\]]\\s*|\\d+\\+?\\s+)")
     private val pureUnreadBadgeRegex = Regex("^[<←‹«\\s（(\\[]*\\d+\\+?[)）\\]\\s>]*$")
     private val leadingArrowRegex = Regex("^[<←‹«\\s]+")
     private val trailingMenuRegex = Regex("[…·•⋮\\s]+$")
@@ -134,6 +134,20 @@ object ChatScreenshotLayoutParser {
     private val quoteBarPrefixRegex = Regex("^([^:：\\n]{1,22})([:：])\\s*(\\S.*)$")
     private val nonQuoteSchemeRegex = Regex("^(?:https?|ftp|mailto|tel|file|ssh|\\d{1,2})$", RegexOption.IGNORE_CASE)
     private val voiceDurationRegex = Regex("^\\d{1,3}\\s*[\"”'’″]+$")
+    private val stickerSleepNoiseRegex = Regex("^[zZ]{2,6}$")
+    private val pinnedBannerKeywords = listOf("群公告", "置顶", "Pinned")
+    private val nonChatSettingsHeaders = setOf(
+        "设置", "系统设置", "Settings", "通用", "General", "辅助功能", "无障碍",
+        "应用信息", "App info", "关于手机", "关于本机"
+    )
+    private val nonChatSettingsMenuTokens = setOf(
+        "WLAN", "Wi-Fi", "无线局域网", "蓝牙", "Bluetooth", "移动网络", "蜂窝网络",
+        "飞行模式", "个人热点", "通知", "Notifications", "声音", "声音与振动",
+        "显示", "显示与亮度", "壁纸", "壁纸与个性化", "电池", "Battery",
+        "存储", "存储空间", "隐私", "安全", "安全与隐私", "无障碍", "辅助功能",
+        "通用", "系统", "系统更新", "软件更新", "关于手机", "关于本机",
+        "应用", "应用管理", "密码与账号", "面容 ID 与密码", "位置信息", "VPN"
+    )
     private val headerFileStatusNoiseRegex = Regex(
         "(?:(?:^|[^A-Za-z])\\d+(?:\\.\\d+)?\\s*(?:KB|MB|GB|TB)(?![A-Za-z])|未下载|已下载|已过期|下载中|正在下载|已失效|查看原图)",
         RegexOption.IGNORE_CASE
@@ -196,11 +210,27 @@ object ChatScreenshotLayoutParser {
             if (isBottomChromeLine(line.text)) continue
             if (isBubbleDeliveryStatus(line)) continue
             if (isStandaloneFileCardStatus(line.text)) continue
+            if (isGroupPinnedAnnouncement(line, headerCutoffY, headerResult.isGroupChat)) continue
+            if (isStickerOrEmojiNoise(line)) continue
             if (isChatTimestamp(line)) {
                 timestampLines.add(line)
             } else {
                 chatLines.add(line)
             }
+        }
+
+        // 3.5 Guard against non-chat system settings/menu pages being misparsed as chat turns
+        if (looksLikeNonChatSettingsPage(detectedContactName, chatLines, timestampLines)) {
+            return ParsedChatScreenshot(
+                detectedContactName = null,
+                messages = emptyList(),
+                formattedTranscript = "",
+                totalCharCount = 0,
+                looksLikeImageHeavy = true,
+                rawLineCount = cleaned.size,
+                timestamps = emptyList(),
+                isGroupChat = false
+            )
         }
 
         // 4. Classify each speaker line as OTHER / SELF (with explicit prefix & pixel-tone support)
@@ -509,7 +539,7 @@ object ChatScreenshotLayoutParser {
             }
         }
 
-        val isStrictLeftAvatarEdge = line.leftRatio < 0.20f && center <= 0.44f && rightMargin > leftMargin + 0.05f
+        val isStrictLeftAvatarEdge = line.leftRatio < 0.15f && center <= 0.44f && rightMargin > leftMargin + 0.05f
 
         val speaker = when {
             // Very clear right-side bubble (also keeps right-aligned gray quote bars on the SELF side)
@@ -561,7 +591,7 @@ object ChatScreenshotLayoutParser {
                 curr.speaker == MessageSpeaker.OTHER &&
                 !hasInterveningTimestamp &&
                 verticalGap in -0.008f..maxIntraBubbleGap &&
-                curr.line.leftRatio >= 0.21f &&
+                curr.line.leftRatio >= 0.15f &&
                 abs(curr.line.leftRatio - bubbleLeft) <= 0.045f &&
                 curr.line.rightRatio <= bubbleRight + 0.04f &&
                 curr.line.pixelToneHint != PixelToneHint.OTHER_TINT
@@ -662,10 +692,16 @@ object ChatScreenshotLayoutParser {
                 j++
             }
 
-            val isDenseTinyBlock = cluster.size >= 2 ||
-                (curr.line.heightRatio < referenceBodyHeight * 0.35f &&
-                    curr.text.length >= 10 &&
-                    !looksLikeQuoteBarText(curr.text))
+            val isDenseTinyBlock = cluster.size >= 3
+            val isStrayMicrotext = cluster.all { item ->
+                item.line.heightRatio <= 0.0095f &&
+                    item.line.heightRatio < referenceBodyHeight * 0.48f &&
+                    !looksLikeQuoteBarText(item.text) &&
+                    !(item.speaker == MessageSpeaker.OTHER &&
+                        lines.getOrNull(j)?.let { nextNormal ->
+                            nextNormal.speaker == MessageSpeaker.OTHER && looksLikeGroupSenderName(item, nextNormal)
+                        } == true)
+            }
 
             if (isDenseTinyBlock) {
                 val selfCount = cluster.count { it.speaker == MessageSpeaker.SELF }
@@ -686,7 +722,7 @@ object ChatScreenshotLayoutParser {
                         isImagePlaceholder = true
                     )
                 )
-            } else {
+            } else if (!isStrayMicrotext) {
                 result.addAll(cluster)
             }
             i = j
@@ -839,7 +875,7 @@ object ChatScreenshotLayoutParser {
         if (hasInterveningTimestamp) return false
 
         val verticalGap = cand.line.topRatio - parentLastLine.bottomRatio
-        val maxQuoteGap = max(0.042f, parentLastLine.heightRatio * 2.4f)
+        val maxQuoteGap = max(0.048f, parentLastLine.heightRatio * 2.6f)
         if (verticalGap < 0f || verticalGap > maxQuoteGap) return false
 
         if (!looksLikeQuoteBarText(cand.line.text)) return false
@@ -849,10 +885,10 @@ object ChatScreenshotLayoutParser {
                 // WeChat/IM quote bars under a SELF bubble are neutral gray (never green/blue SELF_TINT),
                 // positioned on the right side aligned with the parent bubble's right edge.
                 if (cand.line.pixelToneHint == PixelToneHint.SELF_TINT) return false
-                if (cand.line.leftRatio < 0.22f) return false
-                val rightAligned = cand.line.rightRatio >= 0.72f ||
-                    abs(cand.line.rightRatio - parentBubbleRight) <= 0.08f ||
-                    cand.line.centerXRatio >= 0.54f
+                if (cand.line.leftRatio < 0.15f) return false
+                val rightAligned = cand.line.rightRatio >= 0.68f ||
+                    abs(cand.line.rightRatio - parentBubbleRight) <= 0.10f ||
+                    cand.line.centerXRatio >= 0.50f
                 val tintTransitionOrCompact = (parentHasSelfTint && cand.line.pixelToneHint != PixelToneHint.SELF_TINT) ||
                     cand.line.heightRatio <= parentLastLine.heightRatio * 1.05f
                 rightAligned && tintTransitionOrCompact
@@ -878,6 +914,61 @@ object ChatScreenshotLayoutParser {
         // Exclude raw URLs such as "https://example.com/..."
         if (separator == ":" && body.startsWith("//")) return false
         return true
+    }
+
+    private fun isGroupPinnedAnnouncement(
+        line: OcrTextLine,
+        headerCutoffY: Float,
+        isGroupChat: Boolean
+    ): Boolean {
+        if (!isGroupChat) return false
+        if (line.pixelToneHint == PixelToneHint.SELF_TINT) return false
+        val upperBandLimit = max(0.185f, headerCutoffY + 0.075f)
+        if (line.topRatio > upperBandLimit || line.bottomRatio > upperBandLimit + 0.03f) return false
+        val t = line.text.trim()
+        if (pinnedBannerKeywords.any { t.contains(it, ignoreCase = true) }) return true
+        // WeChat pinned group message strip sits right under the group title bar and starts with "Sender: ..."
+        return line.leftRatio <= 0.24f && looksLikeQuoteBarText(t)
+    }
+
+    private fun isStickerOrEmojiNoise(line: OcrTextLine): Boolean {
+        val t = line.text.trim()
+        if (t.isEmpty()) return true
+        if (t in commonShortReplies || isVoiceDurationToken(t)) return false
+        // Sleep/sticker artifacts such as "ZZZ" / "zzz"
+        if (line.pixelToneHint != PixelToneHint.SELF_TINT && stickerSleepNoiseRegex.matches(t)) {
+            return true
+        }
+        // Broken 1-3 char sticker OCR shards with unmatched parentheses/brackets (e.g., "小）", "）", "（小")
+        if (t.length <= 3) {
+            val openCount = t.count { it in "(（[【" }
+            val closeCount = t.count { it in ")）]】" }
+            if (openCount != closeCount && !t.startsWith(":") && !t.startsWith(";")) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun looksLikeNonChatSettingsPage(
+        headerName: String?,
+        chatLines: List<OcrTextLine>,
+        timestampLines: List<OcrTextLine>
+    ): Boolean {
+        if (timestampLines.isNotEmpty()) return false
+        val hasAnyChatBubbleTint = chatLines.any {
+            it.pixelToneHint == PixelToneHint.SELF_TINT || it.pixelToneHint == PixelToneHint.OTHER_TINT
+        }
+        if (hasAnyChatBubbleTint) return false
+
+        val matchedMenuCount = chatLines.count { line ->
+            val t = line.text.trim()
+            t in nonChatSettingsMenuTokens ||
+                nonChatSettingsMenuTokens.any { token -> token.equals(t, ignoreCase = true) }
+        }
+        val headerIsSettings = headerName != null &&
+            nonChatSettingsHeaders.any { it.equals(headerName.trim(), ignoreCase = true) }
+        return (headerIsSettings && matchedMenuCount >= 2) || matchedMenuCount >= 3
     }
 
     private fun isVoiceDurationToken(raw: String): Boolean {

@@ -1,6 +1,7 @@
 package com.cuekey.keyboard.core
 
 import com.cuekey.keyboard.model.AiConfig
+import com.cuekey.keyboard.model.BuiltInScenarioPacks
 import com.cuekey.keyboard.model.PersonaProfile
 import com.cuekey.keyboard.model.ScenarioPack
 import com.cuekey.keyboard.model.SelfProfile
@@ -17,12 +18,12 @@ data class AppBackupBundle(
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
     val exportedAtEpochMs: Long = System.currentTimeMillis(),
     val apiKeysExcluded: Boolean = true,
-    val config: AiConfig,
-    val selfProfile: SelfProfile,
-    val personas: List<PersonaProfile>,
-    val activePersonaId: String,
-    val scenarioPacks: List<ScenarioPack>,
-    val activeScenarioPackId: String,
+    val config: AiConfig = AiConfig(),
+    val selfProfile: SelfProfile = SelfProfile(),
+    val personas: List<PersonaProfile> = PersonaProfile.defaults(),
+    val activePersonaId: String = PersonaProfile.defaults().first().id,
+    val scenarioPacks: List<ScenarioPack> = BuiltInScenarioPacks.all(),
+    val activeScenarioPackId: String = BuiltInScenarioPacks.ID_FRIENDS,
     val appPackageBindings: Map<String, String> = emptyMap()
 ) {
     companion object {
@@ -34,6 +35,7 @@ object LocalBackupCodec {
 
     private val prettyJson = Json {
         ignoreUnknownKeys = true
+        coerceInputValues = true
         encodeDefaults = true
         prettyPrint = true
     }
