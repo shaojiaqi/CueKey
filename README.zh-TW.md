@@ -167,6 +167,13 @@ adb shell ime enable com.cuekey.keyboard/.ime.AiReplyInputMethodService
 adb shell ime set com.cuekey.keyboard/.ime.AiReplyInputMethodService
 ```
 
+### 執行聲明式端到端測試（Maestro）
+安裝 [Maestro CLI](https://maestro.mobile.dev/) 並連接 Android 實機／模擬器後（自動偵測 ADB 裝置，亦可用 `ANDROID_SERIAL` 指定），一鍵執行 `.maestro/` 全套非破壞性 E2E 測試（四分頁瀏覽、三引擎語音切換、外觀／更新／微信二維碼彈窗、本機沙盒 IME 呼出冒煙）：
+```sh
+./scripts/maestro_qa.sh
+```
+測試摘要、HTML 報告與截圖預設輸出至已忽略嘅 `app/build/maestro-qa/` 目錄。
+
 ---
 
 ## 私隱與安全承諾

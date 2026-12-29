@@ -1,0 +1,7 @@
+# CueKey Android Maestro E2E Test Suite
+# Run via: ./scripts/maestro_qa.sh
+flows:
+  - "01_app_launch_and_tabs.yaml"
+  - "02_voice_and_model_controls.yaml"
+  - "03_appearance_update_and_qr.yaml"
+  - "04_ime_smoke_check.yaml"

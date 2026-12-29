@@ -1,0 +1,88 @@
+appId: com.cuekey.keyboard
+name: "01 - App Launch & 4 Main Tabs Traversal"
+---
+- launchApp:
+    clearState: false
+    stopApp: true
+
+# Tab 1: Home / Guide & Live Sandbox
+- extendedWaitUntil:
+    visible:
+      id: "tvAppTitle"
+    timeout: 15000
+- assertVisible:
+    id: "tvSubtitle"
+- assertVisible:
+    id: "sandboxCardContainer"
+- assertVisible:
+    id: "etSandboxInput"
+- scrollUntilVisible:
+    element:
+      id: "tvStatusImeEnabled"
+    direction: DOWN
+    timeout: 10000
+- assertVisible:
+    id: "tvStatusApiKey"
+- assertVisible:
+    id: "tvStatusAccessibility"
+
+# Tab 2: Profiles & Scenario Packs
+- tapOn:
+    id: "nav_profiles"
+- extendedWaitUntil:
+    visible:
+      id: "btnSubTabSelfProfile"
+    timeout: 8000
+- assertVisible:
+    id: "btnSubTabPersonas"
+- assertVisible:
+    id: "btnSubTabPacks"
+- assertVisible:
+    id: "selfProfileSection"
+- tapOn:
+    id: "btnSubTabPersonas"
+- extendedWaitUntil:
+    visible:
+      id: "btnAddPersona"
+    timeout: 5000
+- tapOn:
+    id: "btnSubTabPacks"
+- extendedWaitUntil:
+    visible:
+      id: "tvPackSummaryTitle"
+    timeout: 5000
+- tapOn:
+    id: "btnSubTabSelfProfile"
+- assertVisible:
+    id: "selfProfileSection"
+
+# Tab 3: Models & Voice
+- tapOn:
+    id: "nav_models"
+- extendedWaitUntil:
+    visible:
+      id: "btnPresetSiliconFlow"
+    timeout: 8000
+- assertVisible:
+    id: "etBaseUrl"
+- assertVisible:
+    id: "etTextModel"
+
+# Tab 4: Appearance & System
+- tapOn:
+    id: "nav_appearance"
+- extendedWaitUntil:
+    visible:
+      id: "btnThemeSystem"
+    timeout: 8000
+- assertVisible:
+    id: "btnPaletteDynamic"
+- assertVisible:
+    id: "btnAppLangZhCn"
+
+# Return cleanly to Home
+- tapOn:
+    id: "nav_home"
+- assertVisible:
+    id: "tvAppTitle"
+- takeScreenshot: "01_app_launch_and_tabs"

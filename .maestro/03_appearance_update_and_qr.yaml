@@ -1,0 +1,97 @@
+appId: com.cuekey.keyboard
+name: "03 - Appearance, App Updates & WeChat QR Dialogs"
+---
+- launchApp:
+    clearState: false
+    stopApp: true
+
+- extendedWaitUntil:
+    visible:
+      id: "nav_appearance"
+    timeout: 15000
+
+- tapOn:
+    id: "nav_appearance"
+
+# Verify theme, palette, and language selectors (without mutating user locale/theme)
+- extendedWaitUntil:
+    visible:
+      id: "btnThemeSystem"
+    timeout: 8000
+- assertVisible:
+    id: "btnThemeLight"
+- assertVisible:
+    id: "btnThemeDark"
+- assertVisible:
+    id: "btnPaletteDynamic"
+- assertVisible:
+    id: "btnPaletteSlate"
+- assertVisible:
+    id: "btnPaletteWarm"
+- assertVisible:
+    id: "btnAppLangZhCn"
+- assertVisible:
+    id: "btnAppLangZhHk"
+- assertVisible:
+    id: "btnAppLangEn"
+
+# Scroll to Keyboard Height & Accessibility Capture card
+- scrollUntilVisible:
+    element:
+      id: "tvKeyboardHeightValue"
+    direction: DOWN
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: "tvAccessibilityBadge"
+    direction: DOWN
+    timeout: 10000
+
+# Scroll to App Updates card
+- scrollUntilVisible:
+    element:
+      id: "btnCheckAppUpdate"
+    direction: DOWN
+    timeout: 12000
+- assertVisible:
+    id: "tvCurrentVersionBadge"
+- assertVisible:
+    id: "btnCheckAppUpdate"
+
+# Scroll to Feedback & Support QR card
+- scrollUntilVisible:
+    element:
+      id: "btnWeChatContactQr"
+    direction: DOWN
+    timeout: 12000
+- assertVisible:
+    id: "btnWeChatSponsorQr"
+
+# Open and close WeChat Contact QR preview dialog
+- tapOn:
+    id: "btnWeChatContactQr"
+- extendedWaitUntil:
+    visible:
+      id: "android:id/button1"
+    timeout: 8000
+- takeScreenshot: "03_wechat_contact_qr_dialog"
+- tapOn:
+    id: "android:id/button1"
+- extendedWaitUntil:
+    visible:
+      id: "btnWeChatSponsorQr"
+    timeout: 5000
+
+# Open and close WeChat Sponsor QR preview dialog
+- tapOn:
+    id: "btnWeChatSponsorQr"
+- extendedWaitUntil:
+    visible:
+      id: "android:id/button1"
+    timeout: 8000
+- tapOn:
+    id: "android:id/button1"
+- extendedWaitUntil:
+    visible:
+      id: "supportCard"
+    timeout: 5000

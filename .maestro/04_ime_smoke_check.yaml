@@ -1,0 +1,64 @@
+appId: com.cuekey.keyboard
+name: "04 - IME Smoke Check in Local Live Sandbox"
+---
+# Keep stopApp: false so Android does not force-stop and reset CueKey IME before the check
+- launchApp:
+    clearState: false
+    stopApp: false
+
+# Ensure we are on Home tab where CueKey's built-in Live Sandbox lives (never touch external chat apps)
+- extendedWaitUntil:
+    visible:
+      id: "nav_home"
+    timeout: 15000
+- tapOn:
+    id: "nav_home"
+
+- extendedWaitUntil:
+    visible:
+      id: "etSandboxInput"
+    timeout: 10000
+- assertVisible:
+    id: "sandboxCardContainer"
+
+# Focus sandbox input to summon CueKey IME and verify zero crash / ANR
+- tapOn:
+    id: "etSandboxInput"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: "04_ime_sandbox_open"
+
+# Fallback dismissal first ONLY if a non-CueKey IME was active (avoid double-dismiss BACK)
+- runFlow:
+    when:
+      notVisible:
+        id: "btnModeReply"
+    commands:
+      - hideKeyboard
+
+# When CueKey IME is active, assert core IME controls and dismiss cleanly via Hide button
+- runFlow:
+    when:
+      visible:
+        id: "btnModeReply"
+    commands:
+      - assertVisible:
+          id: "btnModeAskAi"
+      - assertVisible:
+          id: "cardIdleScreenshot"
+      - assertVisible:
+          id: "idleVoiceHeroCard"
+      - assertVisible:
+          id: "btnHideForScreenshot"
+      - tapOn:
+          id: "btnHideForScreenshot"
+      - waitForAnimationToEnd:
+          timeout: 3000
+
+# Confirm host app remains responsive with zero crash / ANR after IME dismiss
+- extendedWaitUntil:
+    visible:
+      id: "tvAppTitle"
+    timeout: 5000
+- assertVisible:
+    id: "sandboxCardContainer"

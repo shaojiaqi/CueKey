@@ -1,0 +1,92 @@
+appId: com.cuekey.keyboard
+name: "02 - Voice 3-Engine & Model Controls (Non-Destructive)"
+---
+- launchApp:
+    clearState: false
+    stopApp: true
+
+- extendedWaitUntil:
+    visible:
+      id: "nav_models"
+    timeout: 15000
+
+- tapOn:
+    id: "nav_models"
+- extendedWaitUntil:
+    visible:
+      id: "etBaseUrl"
+    timeout: 8000
+
+# Scroll to 3-engine voice recognition selector without touching API Key
+- scrollUntilVisible:
+    element:
+      id: "btnVoiceEngineCloud"
+    direction: DOWN
+    timeout: 12000
+
+- assertVisible:
+    id: "btnVoiceEngineCloud"
+- assertVisible:
+    id: "btnVoiceEngineSystem"
+- assertVisible:
+    id: "btnVoiceEngineLocal"
+
+# Switch to System On-Device Offline Speech
+- tapOn:
+    id: "btnVoiceEngineSystem"
+- scrollUntilVisible:
+    element:
+      id: "tvSystemVoiceStatus"
+    direction: DOWN
+    timeout: 8000
+- assertVisible:
+    id: "voiceSystemPanel"
+- assertVisible:
+    id: "tvSystemVoiceStatus"
+
+# Switch to Local Sherpa-ONNX Offline Speech (dual model switcher; never delete/download)
+- tapOn:
+    id: "btnVoiceEngineLocal"
+- scrollUntilVisible:
+    element:
+      id: "tvLocalModelStatus"
+    direction: DOWN
+    timeout: 8000
+- assertVisible:
+    id: "voiceLocalSherpaPanel"
+- assertVisible:
+    id: "btnLocalModelSenseVoice"
+- assertVisible:
+    id: "btnLocalModelWenetWu"
+- tapOn:
+    id: "btnLocalModelWenetWu"
+- assertVisible:
+    id: "tvLocalModelStatus"
+- tapOn:
+    id: "btnLocalModelSenseVoice"
+- assertVisible:
+    id: "tvLocalModelStatus"
+- takeScreenshot: "02_voice_local_sherpa"
+
+# Restore Cloud ASR engine and verify Cloud ASR subpanel & action buttons
+- tapOn:
+    id: "btnVoiceEngineCloud"
+- scrollUntilVisible:
+    element:
+      id: "etAsrModel"
+    direction: DOWN
+    timeout: 8000
+- assertVisible:
+    id: "voiceCloudPanel"
+- assertVisible:
+    id: "btnAsrSenseVoice"
+- assertVisible:
+    id: "btnAsrQwen3"
+
+- scrollUntilVisible:
+    element:
+      id: "btnSaveModelConfig"
+    direction: DOWN
+    timeout: 10000
+- assertVisible:
+    id: "btnTestConnection"

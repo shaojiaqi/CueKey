@@ -167,6 +167,13 @@ adb shell ime enable com.cuekey.keyboard/.ime.AiReplyInputMethodService
 adb shell ime set com.cuekey.keyboard/.ime.AiReplyInputMethodService
 ```
 
+### Declarative E2E Tests (Maestro)
+With [Maestro CLI](https://maestro.mobile.dev/) installed and an Android device/emulator connected via ADB (auto-detected, or set `ANDROID_SERIAL`), run the non-destructive `.maestro/` E2E suite (4-tab navigation, 3-engine voice controls, appearance/updates/QR dialogs, and local Live Sandbox IME smoke check):
+```sh
+./scripts/maestro_qa.sh
+```
+Reports and screenshots are saved under the git-ignored `app/build/maestro-qa/` directory.
+
 ---
 
 ## Privacy & Security Pledge
