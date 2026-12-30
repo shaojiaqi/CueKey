@@ -569,7 +569,8 @@ class JudgeDraftPipeline(
             judge = effectiveJudge,
             selfProfile = selfProfile,
             scenarioPackId = scenarioPack.id,
-            maxCount = 3
+            maxCount = 3,
+            dedupJaccardThreshold = 0.85f
         )
             .ifEmpty { throw IllegalStateException("语音润色未生成有效候选，请重试。") }
 

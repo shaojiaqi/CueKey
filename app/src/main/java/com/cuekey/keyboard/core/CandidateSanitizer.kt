@@ -157,7 +157,8 @@ object CandidateSanitizer {
         selfProfile: SelfProfile,
         scenarioPackId: String?,
         maxCount: Int = 3,
-        mirrorTelemetry: MirrorTelemetry? = null
+        mirrorTelemetry: MirrorTelemetry? = null,
+        dedupJaccardThreshold: Float = 0.55f
     ): List<ReplyCandidate> {
         if (candidates.isEmpty()) return emptyList()
         val groundedSource = "$contextText\n${selfProfile.facts}".lowercase()
@@ -225,16 +226,28 @@ object CandidateSanitizer {
             ScoredCandidate(updated, updated.fitScore - penalty, penalty, hitsCustomTaboo)
         }.sortedByDescending { it.effectiveScore }
 
-        // 4. Character-bigram Jaccard + semantic-strategy deduplication so 3 candidates stay distinct
+        // 4. Character-bigram Jaccard + semantic-strategy deduplication so candidates stay distinct
         val distinct = mutableListOf<ScoredCandidate>()
+        val nearDupBackup = mutableListOf<ScoredCandidate>()
         for (sc in cleaned) {
+            val isExactDup = distinct.any { it.candidate.text.equals(sc.candidate.text, ignoreCase = true) }
+            if (isExactDup) continue
             val isNearDup = distinct.any { existing ->
-                bigramJaccard(existing.candidate.text, sc.candidate.text) > 0.55f ||
+                bigramJaccard(existing.candidate.text, sc.candidate.text) > dedupJaccardThreshold ||
                     (scheduleDeferralRegex.containsMatchIn(existing.candidate.text) &&
                         scheduleDeferralRegex.containsMatchIn(sc.candidate.text))
             }
             if (!isNearDup) {
                 distinct.add(sc)
+            } else {
+                nearDupBackup.add(sc)
+            }
+        }
+        // Never collapse to 1 candidate purely due to near-dup similarity on short phrases (e.g. voice polish)
+        if (distinct.size < 2 && nearDupBackup.isNotEmpty()) {
+            for (backup in nearDupBackup) {
+                if (distinct.size >= 2) break
+                distinct.add(backup)
             }
         }
 
