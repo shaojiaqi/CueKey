@@ -13,6 +13,8 @@
 
 [下載安裝包 (v2.4.1)](https://github.com/shaojiaqi/CueKey/releases/latest) · [5 分鐘上手指南](https://jiaqi.chat/cuekey/guide/) · [場景包 JSON 規範](docs/SCENARIO_PACK_SPEC.md) · [產品介紹頁](https://jiaqi.chat/cuekey/) · [中文技術手冊](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) · [適用場景](#典型適用場景) · [能力分級](#能力按輕重緩急分級) · [實機截圖展示](#實機截圖展示) · [快速上手](#快速上手) · [私隱與安全承諾](#私隱與安全承諾)
 
+iOS 用戶可直接加入 **[TestFlight 公開測試](https://testflight.apple.com/join/AKhtmvSK)**（上限 200 人，開源倉庫見 [shaojiaqi/CueKey-iOS](https://github.com/shaojiaqi/CueKey-iOS)）
+
 </div>
 
 ---

@@ -13,6 +13,8 @@
 
 [Download APK (v2.4.1)](https://github.com/shaojiaqi/CueKey/releases/latest) · [5-Min Guide](https://jiaqi.chat/en/cuekey/guide/) · [ScenarioPack Spec](docs/SCENARIO_PACK_SPEC.md) · [Product Page](https://jiaqi.chat/cuekey/) · [Chinese Tech Handbook](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) · [Use Cases](#typical-use-cases) · [Capabilities](#capabilities-by-priority) · [Screenshots](#real-device-screenshots) · [Quick Start](#quick-start) · [Privacy Pledge](#privacy--security-pledge)
 
+Using iOS? Join the **[TestFlight public beta](https://testflight.apple.com/join/AKhtmvSK)** directly (limited to 200 testers; open-source repo at [shaojiaqi/CueKey-iOS](https://github.com/shaojiaqi/CueKey-iOS))
+
 </div>
 
 ---
