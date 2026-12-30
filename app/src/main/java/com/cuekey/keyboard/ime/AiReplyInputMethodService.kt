@@ -142,6 +142,7 @@ class AiReplyInputMethodService : InputMethodService() {
     private var voiceTranscribeJob: Job? = null
     private var voiceFeedbackResetJob: Job? = null
     private var voiceStopJob: Job? = null
+    private var backspaceRepeatJob: Job? = null
     private lateinit var voiceRecorder: PcmWavVoiceRecorder
     private var speechRecognizer: SpeechRecognizer? = null
 
@@ -202,6 +203,10 @@ class AiReplyInputMethodService : InputMethodService() {
 
     // Idle 2x2 grid + giant press-to-talk hero views
     private lateinit var idleActionGrid: LinearLayout
+    private lateinit var coolDownIdleStrip: LinearLayout
+    private lateinit var tvCoolDownIdleText: TextView
+    private lateinit var btnCoolDownRecall: TextView
+    private lateinit var btnCoolDownDiscard: TextView
     private lateinit var idleFollowUpsScroll: HorizontalScrollView
     private lateinit var idleFollowUpsContainer: LinearLayout
     private lateinit var cardIdleScreenshot: LinearLayout
@@ -246,7 +251,11 @@ class AiReplyInputMethodService : InputMethodService() {
     private lateinit var btnStaleForceRead: TextView
     private lateinit var btnStaleHideAndCapture: TextView
     private lateinit var judgeCard: LinearLayout
+    private lateinit var tactRiskGauge: TactRiskGaugeView
     private lateinit var judgeDetailsContainer: LinearLayout
+    private lateinit var judgeRestraintRow: LinearLayout
+    private lateinit var tvMirrorBadge: TextView
+    private lateinit var btnCoolDownHold: TextView
     private lateinit var tvJudgeIntent: TextView
     private lateinit var tvJudgeRisk: TextView
     private lateinit var tvJudgePacing: TextView
@@ -298,6 +307,7 @@ class AiReplyInputMethodService : InputMethodService() {
     private var lastMode: AssistMode? = null
     private var lastContextText: String = ""
     private var lastJudge: JudgeResult? = null
+    private var lastMirrorTelemetry: com.cuekey.keyboard.core.MirrorTelemetry? = null
     private var selectedToneName: String? = null
     private var lastCandidates: List<ReplyCandidate> = emptyList()
     private var lastVisionTranscript: String? = null
@@ -428,6 +438,7 @@ class AiReplyInputMethodService : InputMethodService() {
         if (rootView != null) {
             applyImeWindowStyle(repository.getConfig(), rootView!!)
             clearTransientVoiceFeedback()
+            refreshCoolDownIdleBanner()
             applyKeyboardHeight()
             refreshHeaderAndChips()
             val shouldShowNumeric = NumericInputDetector.shouldAutoShowNumericPad(info?.inputType ?: 0)
@@ -457,6 +468,7 @@ class AiReplyInputMethodService : InputMethodService() {
         }
         if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
             InMemoryScreenshotCache.clear()
+            OfflineScreenshotOcrEngine.release()
             judgeCache.clear()
             LocalSenseVoiceRecognizer.release()
         }
@@ -480,9 +492,10 @@ class AiReplyInputMethodService : InputMethodService() {
         observability.onAppBackgrounded()
         repository.unregisterConfigChangeListener(configPrefListener)
         InMemoryScreenshotCache.clear()
-        voiceRecorder.cancel()
+        voiceRecorder.cancelAsync()
         voiceFeedbackResetJob?.cancel()
         voiceStopJob?.cancel()
+        backspaceRepeatJob?.cancel()
         voiceTranscribeJob?.cancel()
         stopVoiceListening()
         speechRecognizer?.destroy()
@@ -537,6 +550,7 @@ class AiReplyInputMethodService : InputMethodService() {
         lastMode = null
         lastContextText = ""
         lastJudge = null
+        lastMirrorTelemetry = null
         lastCandidates = emptyList()
         lastVisionTranscript = null
         selectedToneName = null
@@ -604,6 +618,10 @@ class AiReplyInputMethodService : InputMethodService() {
         targetLangMenuList = view.findViewById(R.id.targetLangMenuList)
 
         idleActionGrid = view.findViewById(R.id.idleActionGrid)
+        coolDownIdleStrip = view.findViewById(R.id.coolDownIdleStrip)
+        tvCoolDownIdleText = view.findViewById(R.id.tvCoolDownIdleText)
+        btnCoolDownRecall = view.findViewById(R.id.btnCoolDownRecall)
+        btnCoolDownDiscard = view.findViewById(R.id.btnCoolDownDiscard)
         idleFollowUpsScroll = view.findViewById(R.id.idleFollowUpsScroll)
         idleFollowUpsContainer = view.findViewById(R.id.idleFollowUpsContainer)
         cardIdleScreenshot = view.findViewById(R.id.cardIdleScreenshot)
@@ -647,7 +665,11 @@ class AiReplyInputMethodService : InputMethodService() {
         btnStaleForceRead = view.findViewById(R.id.btnStaleForceRead)
         btnStaleHideAndCapture = view.findViewById(R.id.btnStaleHideAndCapture)
         judgeCard = view.findViewById(R.id.judgeCard)
+        tactRiskGauge = view.findViewById(R.id.tactRiskGauge)
         judgeDetailsContainer = view.findViewById(R.id.judgeDetailsContainer)
+        judgeRestraintRow = view.findViewById(R.id.judgeRestraintRow)
+        tvMirrorBadge = view.findViewById(R.id.tvMirrorBadge)
+        btnCoolDownHold = view.findViewById(R.id.btnCoolDownHold)
         tvJudgeIntent = view.findViewById(R.id.tvJudgeIntent)
         tvJudgeRisk = view.findViewById(R.id.tvJudgeRisk)
         tvJudgePacing = view.findViewById(R.id.tvJudgePacing)
@@ -751,6 +773,20 @@ class AiReplyInputMethodService : InputMethodService() {
             beginSubtleTransition(resultPanelContainer)
             judgeDetailsContainer.visibility =
                 if (judgeDetailsContainer.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        }
+        btnCoolDownHold.setOnClickListener {
+            ImeHaptics.confirm(it)
+            handleStashCoolDownHold()
+        }
+        btnCoolDownRecall.setOnClickListener {
+            ImeHaptics.keyTap(it)
+            handleRecallCoolDownHold()
+        }
+        btnCoolDownDiscard.setOnClickListener {
+            ImeHaptics.subtleTick(it)
+            com.cuekey.keyboard.core.CoolDownHoldStore.clear()
+            refreshCoolDownIdleBanner()
+            setReplyStatusBanner("已清空冷静舱暂存")
         }
         btnQuickTypoFix.setOnClickListener {
             ImeHaptics.keyTap(it)
@@ -930,16 +966,7 @@ class AiReplyInputMethodService : InputMethodService() {
             lastCommittedText = ""
             setStatusBannerForActiveMode("已清空输入框")
         }
-        btnBackspace.setOnClickListener {
-            ImeHaptics.keyTap(it)
-            val ic = currentInputConnection ?: return@setOnClickListener
-            val selected = ic.getSelectedText(0)
-            if (!selected.isNullOrEmpty()) {
-                ic.commitText("", 1)
-            } else {
-                ic.deleteSurroundingText(1, 0)
-            }
-        }
+        setupBackspaceLongPressListener()
         btnSwitchKeyboard.setOnClickListener {
             ImeHaptics.keyTap(it)
             switchToSystemKeyboard()
@@ -1026,15 +1053,97 @@ class AiReplyInputMethodService : InputMethodService() {
         resultPanelContainer.visibility = if (isIdle) View.GONE else View.VISIBLE
         btnBackToIdle.visibility = if (isIdle) View.GONE else View.VISIBLE
         btnToggleCoEdit.visibility = if (!isIdle && lastCandidates.isNotEmpty()) View.VISIBLE else View.GONE
+        btnPrivacyClear.visibility = if (!isIdle || clipboardBuffer.count() > 0) View.VISIBLE else View.GONE
         if (isIdle) {
             setCoEditExpanded(false)
             refineSession.clear()
             staleScreenshotCard.visibility = View.GONE
             errorStateCard.visibility = View.GONE
             tvContextBanner.text = ""
+            refreshCoolDownIdleBanner()
         }
         syncContextStatusRowVisibility()
         syncVoiceBarVisibility()
+    }
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private fun setupBackspaceLongPressListener() {
+        btnBackspace.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.isPressed = true
+                    ImeHaptics.keyTap(v)
+                    performSingleBackspace()
+                    backspaceRepeatJob?.cancel()
+                    backspaceRepeatJob = serviceScope.launch {
+                        delay(360L)
+                        var stepDelay = 95L
+                        while (true) {
+                            ImeHaptics.subtleTick(v)
+                            performSingleBackspace()
+                            delay(stepDelay)
+                            stepDelay = (stepDelay - 6L).coerceAtLeast(42L)
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.isPressed = false
+                    backspaceRepeatJob?.cancel()
+                    backspaceRepeatJob = null
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun handleStashCoolDownHold() {
+        val judge = lastJudge
+        val draft = readCurrentInputFieldText().trim()
+        val personaName = repository.getActivePersona().name
+        com.cuekey.keyboard.core.CoolDownHoldStore.hold(
+            draftText = draft,
+            contextSummary = lastContextText.take(60),
+            riskScore = judge?.risk ?: 6,
+            riskReason = judge?.riskReason.orEmpty(),
+            personaName = personaName
+        )
+        if (draft.isNotEmpty()) {
+            clearCurrentInputField()
+        }
+        Toast.makeText(applicationContext, "已存进冷静舱（10 分钟后再决定是否发送）", Toast.LENGTH_SHORT).show()
+        applyReplyPanelState(ReplyPanelState.IDLE)
+        requestHideSelf(0)
+    }
+
+    private fun handleRecallCoolDownHold() {
+        val item = com.cuekey.keyboard.core.CoolDownHoldStore.peek() ?: return
+        com.cuekey.keyboard.core.CoolDownHoldStore.clear()
+        refreshCoolDownIdleBanner()
+        if (item.draftText.isNotEmpty()) {
+            insertTextIntoInput(item.draftText, replaceDraft = false)
+            setReplyStatusBanner("已从冷静舱取回草稿（未发送）")
+        } else if (item.contextSummary.isNotEmpty()) {
+            setReplyStatusBanner("冷静回看 · 风险 ${item.riskScore}/9：${item.riskReason.take(24)}")
+        }
+    }
+
+    private fun refreshCoolDownIdleBanner() {
+        if (rootView == null) return
+        val item = com.cuekey.keyboard.core.CoolDownHoldStore.peek()
+        if (item == null) {
+            coolDownIdleStrip.visibility = View.GONE
+            return
+        }
+        coolDownIdleStrip.visibility = View.VISIBLE
+        val snippet = item.previewSnippet()
+        val countdown = item.formatCountdownLabel()
+        tvCoolDownIdleText.text = if (snippet.isNotEmpty()) {
+            "⏸ $countdown · 「$snippet」"
+        } else {
+            "⏸ $countdown · ${item.personaName}"
+        }
     }
 
     /**
@@ -1953,6 +2062,7 @@ class AiReplyInputMethodService : InputMethodService() {
         lastMode = null
         lastContextText = ""
         lastJudge = null
+        lastMirrorTelemetry = null
         lastCandidates = emptyList()
         lastVisionTranscript = null
         lastProcessedScreenshotKey = null
@@ -2314,7 +2424,11 @@ class AiReplyInputMethodService : InputMethodService() {
                             return@launch
                         }
 
-                        btnFallbackToVl.text = themedContext.getString(R.string.ime_btn_use_vl)
+                        btnFallbackToVl.text = if (parsed.hasRecentImageOrUncertainMedia) {
+                            "含图片/背景 · VL 精读"
+                        } else {
+                            themedContext.getString(R.string.ime_btn_use_vl)
+                        }
                         btnFallbackToVl.visibility = View.VISIBLE
                         val elapsedLabel = if (ocr.elapsedMs >= 1000L) String.format("%.1fs", ocr.elapsedMs / 1000f) else "${ocr.elapsedMs}ms"
                         finalBannerText = when {
@@ -2686,7 +2800,18 @@ class AiReplyInputMethodService : InputMethodService() {
         voiceTranscribeJob?.cancel()
         isTranscribingVoice = false
 
-        val startResult = voiceRecorder.start { elapsedMs, level01, dbfs ->
+        val startResult = voiceRecorder.start(
+            onFocusLost = {
+                rootView?.post {
+                    if (isRecordingCloudVoice) {
+                        isRecordingCloudVoice = false
+                        holdToTalkActive = false
+                        holdToTalkCancelling = false
+                        showVoiceWarning("音频焦点被其他应用打断，已自动停止录音", badge = "已中断")
+                    }
+                }
+            }
+        ) { elapsedMs, level01, dbfs ->
             rootView?.post {
                 if (!isRecordingCloudVoice) return@post
                 lastVoiceElapsedMs = elapsedMs
@@ -3183,7 +3308,11 @@ class AiReplyInputMethodService : InputMethodService() {
         btnHoldToTalk.setBackgroundResource(R.drawable.bg_badge_risk_mid)
         btnHoldToTalk.setTextColor(warnText)
         btnHoldToTalk.text = reason.take(24)
-        setStatusBannerForActiveMode(banner.topBanner)
+        // In Reply Idle mode, render the warning exclusively inside the Hero Voice Panel
+        // (zero duplicate text & zero layout jump above the 2x2 action grid!)
+        if (currentMode == KeyboardMode.ASK_AI || replyPanelState != ReplyPanelState.IDLE) {
+            setStatusBannerForActiveMode(banner.topBanner)
+        }
         scheduleVoiceVisualAutoReset(3200L)
     }
 
@@ -3338,7 +3467,7 @@ class AiReplyInputMethodService : InputMethodService() {
             isRecordingCloudVoice = false
             holdToTalkActive = false
             holdToTalkCancelling = false
-            voiceRecorder.cancel()
+            voiceRecorder.cancelAsync()
         }
         try {
             speechRecognizer?.stopListening()
@@ -3385,6 +3514,11 @@ class AiReplyInputMethodService : InputMethodService() {
 
         activeJob?.cancel()
         val requestToken = langSwitchCoordinator.beginGeneralRequest()
+        lastMirrorTelemetry = if (repository.getActiveScenarioPackId() != com.cuekey.keyboard.model.BuiltInScenarioPacks.ID_AI_PROMPT) {
+            com.cuekey.keyboard.core.ConversationMirrorAnalyzer.analyze(lastContextText)
+        } else {
+            null
+        }
         applyReplyPanelState(ReplyPanelState.RESULT)
         setLoading(true, label)
 
@@ -3461,6 +3595,11 @@ class AiReplyInputMethodService : InputMethodService() {
         staleScreenshotCard.visibility = View.GONE
         activeJob?.cancel()
         val requestToken = langSwitchCoordinator.beginGeneralRequest()
+        lastMirrorTelemetry = if (repository.getActiveScenarioPackId() != com.cuekey.keyboard.model.BuiltInScenarioPacks.ID_AI_PROMPT) {
+            com.cuekey.keyboard.core.ConversationMirrorAnalyzer.analyze(contextText)
+        } else {
+            null
+        }
         applyReplyPanelState(ReplyPanelState.RESULT)
         setLoading(true, loadingLabel)
 
@@ -3516,6 +3655,18 @@ class AiReplyInputMethodService : InputMethodService() {
         tvPlaceholder.visibility = View.GONE
         judgeCard.visibility = View.VISIBLE
         judgeDetailsContainer.visibility = if (coEditExpanded) View.GONE else View.VISIBLE
+        tactRiskGauge.setRisk(judge.risk, animate = true)
+
+        val showMirror = lastMirrorTelemetry != null
+        if (showMirror) {
+            tvMirrorBadge.visibility = View.VISIBLE
+            tvMirrorBadge.text = lastMirrorTelemetry!!.compactBadge
+        } else {
+            tvMirrorBadge.visibility = View.GONE
+        }
+        val showCoolDown = judge.risk >= 6 || !judge.optionalNoReplyHint.isNullOrBlank()
+        btnCoolDownHold.visibility = if (showCoolDown) View.VISIBLE else View.GONE
+        judgeRestraintRow.visibility = if (showMirror || showCoolDown) View.VISIBLE else View.GONE
 
         tvJudgeIntent.text = "${judge.intent} · ${(judge.confidence * 100).toInt()}%"
         tvJudgeRisk.text = "${judge.riskLabel} ${judge.risk}/9"
@@ -3656,6 +3807,7 @@ class AiReplyInputMethodService : InputMethodService() {
     private fun renderResponse(response: PipelineResponse) {
         selectedToneName = response.activeTone
         lastCandidates = response.candidates
+        lastMirrorTelemetry = response.mirrorTelemetry
         clearTransientVoiceFeedback()
         ImeHaptics.subtleTick(rootView)
         renderJudgeOnly(response.judge)

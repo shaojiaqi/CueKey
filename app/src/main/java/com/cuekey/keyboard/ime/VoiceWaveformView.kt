@@ -40,17 +40,18 @@ class VoiceWaveformView @JvmOverloads constructor(
     private val frameRunnable = object : Runnable {
         override fun run() {
             if (!animRunning || mode == Mode.IDLE) return
-            phase += 0.34f
+            phase += 0.14f
             updateBarTargets()
             var needsMore = false
             for (i in 0 until barCount) {
                 val diff = targetHeights[i] - barHeights[i]
-                barHeights[i] += diff * 0.32f
-                if (kotlin.math.abs(diff) > 0.008f) needsMore = true
+                barHeights[i] += diff * 0.22f
+                if (kotlin.math.abs(diff) > 0.006f) needsMore = true
             }
             invalidate()
             if (mode != Mode.IDLE || needsMore) {
-                postOnAnimationDelayed(this, 32L)
+                // Run at full native display refresh rate (120Hz on Pixel 8) with zero per-frame allocations
+                postOnAnimation(this)
             } else {
                 animRunning = false
             }

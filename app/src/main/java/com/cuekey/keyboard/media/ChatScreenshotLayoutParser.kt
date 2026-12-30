@@ -50,7 +50,8 @@ data class ParsedChatScreenshot(
     val looksLikeImageHeavy: Boolean,
     val rawLineCount: Int,
     val timestamps: List<String> = emptyList(),
-    val isGroupChat: Boolean = false
+    val isGroupChat: Boolean = false,
+    val hasRecentImageOrUncertainMedia: Boolean = false
 )
 
 /**
@@ -74,8 +75,8 @@ object ChatScreenshotLayoutParser {
             "(?:(?:昨天|前天|今天)\\s*)?(?:上午|下午|晚上|凌晨|中午|早上)?\\s*\\d{1,2}[:：]\\d{2}" +
             "|(?:AM|PM)\\s*\\d{1,2}[:：]\\d{2}" +
             "|\\d{1,2}[:：]\\d{2}\\s*(?:AM|PM)" +
-            "|\\d{4}[-/年]\\d{1,2}[-/月]\\d{1,2}日?(?:\\s*(?:上午|下午|晚上|凌晨|中午|早上|AM|PM)?\\s*\\d{1,2}[:：]\\d{2})?" +
-            "|\\d{1,2}月\\d{1,2}日(?:\\s*(?:上午|下午|晚上|凌晨|中午|早上|AM|PM)?\\s*\\d{1,2}[:：]\\d{2})?" +
+            "|\\d{4}[-/年]\\d{1,2}[-/月]\\d{1,2}日?(?:\\s*(?:星期|周)[一二三四五六日天])?(?:\\s*(?:上午|下午|晚上|凌晨|中午|早上|AM|PM)?\\s*\\d{1,2}[:：]\\d{2})?" +
+            "|\\d{1,2}月\\d{1,2}日(?:\\s*(?:星期|周)[一二三四五六日天])?(?:\\s*(?:上午|下午|晚上|凌晨|中午|早上|AM|PM)?\\s*\\d{1,2}[:：]\\d{2})?" +
             "|(?:星期|周)[一二三四五六日天](?:\\s*(?:上午|下午|晚上|凌晨|中午|早上|AM|PM)?\\s*\\d{1,2}[:：]\\d{2})?" +
             "|(?:Yesterday|Today|Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:,?\\s*(?:AM|PM)?\\s*\\d{1,2}:\\d{2}(?:\\s*(?:AM|PM))?)?" +
             ")$",
@@ -83,7 +84,22 @@ object ChatScreenshotLayoutParser {
     )
 
     private val systemNoticeRegex = Regex(
-        "(?:撤回了一条消息|已是好友|以下为新消息|拍了拍|邀请.*加入群聊|开启了朋友验证|以上是打招呼的内容|你已添加了|现在可以开始聊天了|消息已发出，但被对方拒收|对方正在输入)"
+        "(?:撤回了一条消息|已是好友|以下为新消息|拍了拍|邀请.*加入群聊|移出群聊|修改群名为|开启了朋友验证|以上是打招呼的内容|你已添加了|现在可以开始聊天了|消息已发出，但被对方拒收|对方正在输入|^重新编辑$|YOU MATCHED WITH|end-to-end encrypted|messages and calls are end-to-end|Security code changed)",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Structured WeChat / IM non-text cards (red packets, transfers, call statuses, mini-program footers)
+    private val structuredCardNoiseRegex = Regex(
+        "^(?:微信红包|恭喜发财[，,\\s]*大吉大利|微信转账|待收款|已收款|已退还|已过期|通话时长\\s*\\d{1,2}:\\d{2}(?::\\d{2})?|对方已拒绝|对方已取消|已取消|已拒绝|未接听|小程序|视频号|公众号名片|个人名片|位置共享)$",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val currencyAmountOnlyRegex = Regex("^[¥￥$€£]\\s*\\d+(?:\\.\\d{1,2})?$")
+
+    // Inline WhatsApp / Telegram / Tinder bubble timestamp with optional read checkmarks (e.g. "14:32 ✓✓")
+    private val inlineBubbleTimeCheckRegex = Regex(
+        "^(?:\\d{1,2}:\\d{2}(?:\\s*(?:AM|PM))?\\s*[✓✔]{1,2}|[✓✔]{1,2}\\s*\\d{1,2}:\\d{2})$",
+        RegexOption.IGNORE_CASE
     )
 
     private val bottomChromeKeywords = listOf(
@@ -210,6 +226,8 @@ object ChatScreenshotLayoutParser {
             if (isBottomChromeLine(line.text)) continue
             if (isBubbleDeliveryStatus(line)) continue
             if (isStandaloneFileCardStatus(line.text)) continue
+            if (isStructuredCardNoise(line, bodyAndHeader)) continue
+            if (isInlineBubbleTimeWithChecks(line)) continue
             if (isGroupPinnedAnnouncement(line, headerCutoffY, headerResult.isGroupChat)) continue
             if (isStickerOrEmojiNoise(line)) continue
             if (isChatTimestamp(line)) {
@@ -277,6 +295,13 @@ object ChatScreenshotLayoutParser {
         val totalChars = messages.sumOf { msg ->
             if (msg.text == IMAGE_PLACEHOLDER) 0 else msg.text.replace(Regex("\\s+"), "").length
         }
+        val recentHasImage = messages.takeLast(2).any { it.text == IMAGE_PLACEHOLDER }
+        val unknownTintRatio = if (chatLines.isNotEmpty()) {
+            chatLines.count { it.pixelToneHint == PixelToneHint.UNKNOWN }.toFloat() / chatLines.size.toFloat()
+        } else {
+            0f
+        }
+        val highUnknownWallpaper = chatLines.size >= 3 && unknownTintRatio >= 0.75f
         return ParsedChatScreenshot(
             detectedContactName = detectedContactName,
             messages = messages,
@@ -285,7 +310,8 @@ object ChatScreenshotLayoutParser {
             looksLikeImageHeavy = totalChars < IMAGE_HEAVY_CHAR_THRESHOLD,
             rawLineCount = cleaned.size,
             timestamps = timestampLines.map { it.text },
-            isGroupChat = headerResult.isGroupChat || messages.any { !it.senderName.isNullOrBlank() }
+            isGroupChat = headerResult.isGroupChat || messages.any { !it.senderName.isNullOrBlank() },
+            hasRecentImageOrUncertainMedia = recentHasImage || highUnknownWallpaper
         )
     }
 
@@ -412,6 +438,25 @@ object ChatScreenshotLayoutParser {
 
     private fun isSystemNotice(line: OcrTextLine): Boolean {
         return systemNoticeRegex.containsMatchIn(line.text.trim())
+    }
+
+    private fun isStructuredCardNoise(line: OcrTextLine, allLines: List<OcrTextLine>): Boolean {
+        val t = line.text.trim()
+        if (structuredCardNoiseRegex.matches(t)) return true
+        // Filter standalone transfer amount ("¥128.00") when accompanied by a nearby "微信转账" card label
+        if (currencyAmountOnlyRegex.matches(t)) {
+            val hasNearbyTransfer = allLines.any { other ->
+                other.text.trim() == "微信转账" &&
+                    abs(other.topRatio - line.topRatio) <= 0.12f
+            }
+            if (hasNearbyTransfer) return true
+        }
+        return false
+    }
+
+    private fun isInlineBubbleTimeWithChecks(line: OcrTextLine): Boolean {
+        val t = line.text.trim()
+        return inlineBubbleTimeCheckRegex.matches(t)
     }
 
     private fun isChatTimestamp(line: OcrTextLine): Boolean {

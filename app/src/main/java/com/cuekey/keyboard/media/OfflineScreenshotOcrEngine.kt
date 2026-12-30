@@ -23,8 +23,31 @@ data class OfflineOcrOutput(
  */
 object OfflineScreenshotOcrEngine {
 
-    private val recognizer by lazy {
-        TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
+    private val lock = Any()
+
+    @Volatile
+    private var cachedRecognizer: com.google.mlkit.vision.text.TextRecognizer? = null
+
+    private fun obtainRecognizer(): com.google.mlkit.vision.text.TextRecognizer {
+        return cachedRecognizer ?: synchronized(lock) {
+            cachedRecognizer ?: TextRecognition.getClient(
+                ChineseTextRecognizerOptions.Builder().build()
+            ).also { cachedRecognizer = it }
+        }
+    }
+
+    /**
+     * Releases ML Kit native OCR resources cleanly when IME enters background or receives trimMemory.
+     * Re-created lazily on next screenshot read.
+     */
+    fun release() {
+        synchronized(lock) {
+            try {
+                cachedRecognizer?.close()
+            } catch (_: Exception) {
+            }
+            cachedRecognizer = null
+        }
     }
 
     suspend fun recognize(bitmap: Bitmap): OfflineOcrOutput = withContext(Dispatchers.Default) {
@@ -32,6 +55,7 @@ object OfflineScreenshotOcrEngine {
         val width = bitmap.width.coerceAtLeast(1).toFloat()
         val height = bitmap.height.coerceAtLeast(1).toFloat()
 
+        val recognizer = obtainRecognizer()
         val visionText = suspendCancellableCoroutine { cont ->
             val inputImage = InputImage.fromBitmap(bitmap, 0)
             recognizer.process(inputImage)

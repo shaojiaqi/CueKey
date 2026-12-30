@@ -96,13 +96,13 @@ JSON 字段规范：
             AssistMode.REFINE -> "用户正在微调既有回复的上下文："
         }
         return """
-【真实时间锚点】
-${timeAnchor.formatPromptHeader()}
-
 【当前场景包】${scenarioPack.shortTitle()}（${scenarioPack.description}）
 $selfBlock
 
 $personaBlock$knowledgeBlock
+
+【真实时间锚点（仅用于跨天换算与时段校准，严禁凭此臆测用户刚醒/刚睡等未提及作息）】
+${timeAnchor.formatPromptHeader()}
 
 【当前模式】${mode.label}
 【$taskDesc】
@@ -162,13 +162,19 @@ $contextText
 
         if (scenarioPack.id == BuiltInScenarioPacks.ID_DATING) {
             rules.add(
-                "${rules.size + 1}. 【恋爱社交 · 反问卷化问号上限】3 条候选回复里最多只允许 1 条以问句结尾；严禁「是不是… / 几点下班 / 周末去哪 / A 还是 B」类封闭盘问与选择题。"
+                "${rules.size + 1}. 【恋爱社交 · 反问卷化问号上限】3 条候选回复里最多只允许 1 条以问句结尾；严禁「是不是… / 几点下班 / 周末去哪 / 你想哪天去 / A 还是 B」类封闭盘问与选择题。"
             )
+            val slot2Rule = if (selfProfile.strictNoFabrication && !selfProfile.hasFacts()) {
+                "   - 槽位 2（具体细节承接 / 轻态度回应）：紧扣对方消息里的 1 个具体细节或情绪自然回应，严禁编造「刚醒 / 刚起床 / 我也刷到过 / 我一直想去 / 我最近有点乱」等任何未证实的个人作息、经历或状态；\n"
+            } else {
+                "   - 槽位 2（轻自我暴露 / 生活切片）：用短白描带一点「全局我的档案」中已写明的真实状态或感受，换对方自然接茬（严禁编造「全局我的档案」里没有的作息、刷到过或经历）；\n"
+            }
             rules.add(
                 "${rules.size + 1}. 【恋爱社交 · 3 槽位强制异构（禁止同义改写凑数）】3 条候选必须分别承担不同功能，严禁同义句换词凑数：\n" +
                     "   - 槽位 1（陈述 / 轻自嘲留白）：接住对方末句，不带问号；\n" +
-                    "   - 槽位 2（轻自我暴露 / 生活切片）：用短白描带一点我方真实状态或感受，换对方自然接茬（严禁编造「全局我的档案」里没有的事实）；\n" +
-                    "   - 槽位 3（轻换题或微开放轻球）：聊具体画面/吃喝体验，最多 1 条轻问句，不查作息与行程。"
+                    slot2Rule +
+                    "   - 槽位 3（轻换题或微开放轻球）：聊具体画面/吃喝体验，最多 1 条轻问句，不查作息与行程，严禁替用户编造「我也刷到过/我也想去」；\n" +
+                    "   - angle 标签必须为 3-5 字自然日常中文（如「接住试探」「轻自嘲」「温和推进」「留白接话」），严禁生造拗口标签（如「轻球推进约看」「清晨自曝情绪」）。"
             )
         }
 
@@ -194,7 +200,7 @@ $contextText
         }
 
         rules.add(
-            "${rules.size + 1}. 【真实时间与跨天换算硬规则（最高优先级）】必须根据「真实时间锚点」与对话中的「[时间: ...]」准确判断消息发送时间：若对方在昨天说「明天……」，今天回复必须换算成「今天……」；同理准确换算「今天/明天/后天/昨天/这周/下周/下个月」，绝不照搬已过时的相对词；回复语气必须严格符合「当前真实时段」（例如现在是早上，绝不说「大晚上」「早点睡」「晚安」）。"
+            "${rules.size + 1}. 【真实时间与跨天换算硬规则】必须根据「真实时间锚点」与对话中的「[时间: ...]」准确判断消息发送时间：若对方在昨天说「明天……」，今天回复必须换算成「今天……」；回复语气避免与当前时段冲突（例如现在是早上，绝不说「大晚上」「早点睡」「晚安」）。但**严禁**借时间锚点主动编造用户作息或当下动作（如「刚醒」「刚起床」「刚躺下」「刚下班」）。"
         )
 
         if (scenarioPack.guardrails.isNotEmpty()) {
@@ -310,10 +316,15 @@ $jsonSchemaHint
             ""
         }
 
-        return """
-【真实时间锚点】
-${timeAnchor.formatPromptHeader()}
+        val mirrorBlock = if (scenarioPack.id != BuiltInScenarioPacks.ID_AI_PROMPT) {
+            ConversationMirrorAnalyzer.analyze(contextText)?.let { m ->
+                "\n【镜像刻度尺（自动对齐对方投入度）】\n- ${m.promptDirective}"
+            }.orEmpty()
+        } else {
+            ""
+        }
 
+        return """
 【当前场景包】${scenarioPack.shortTitle()}
 ${formatSelfProfile(selfProfile)}
 
@@ -329,13 +340,16 @@ ${formatPersona(persona)}$knowledgeBlock
 
 【本次选定策略档位】
 - 档位：${selectedTone.name}
-- 策略要求：${selectedTone.guidance}
+- 策略要求：${selectedTone.guidance}$mirrorBlock
+
+【真实时间锚点（仅防时段冲突与跨天换算，严禁脑补「刚醒/刚睡」）】
+${timeAnchor.formatPromptHeader()}
 
 【上下文内容】
 $contextText
 $avoidSection$strictChecklist
 【目标输出语言】${replyLanguage.label}（${replyLanguage.promptInstruction}）
-【时间一致性自检】当前是「${timeAnchor.monthDay} ${timeAnchor.periodZh}（${timeAnchor.timeHm}）」，若对话来自昨天或更早，请务必把对方消息中的「明天/今天/今晚」换算为以当前时刻为基准的正确说法，并保持符合「${timeAnchor.periodZh}」的口吻。
+【时间一致性自检】当前是「${timeAnchor.monthDay} ${timeAnchor.periodZh}（${timeAnchor.timeHm}）」，若对话来自昨天或更早，请务必把对方消息中的「明天/今天/今晚」换算为以当前时刻为基准的正确说法，并避免说出与「${timeAnchor.periodZh}」冲突的问候，且绝不编造「刚醒/刚起床/我也刷到过」等未提及个人状态。
 
 【任务】
 $modeInstruction

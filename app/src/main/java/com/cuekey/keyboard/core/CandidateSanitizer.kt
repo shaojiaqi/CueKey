@@ -1,7 +1,9 @@
 package com.cuekey.keyboard.core
 
 import com.cuekey.keyboard.model.BuiltInScenarioPacks
+import com.cuekey.keyboard.model.JudgeResult
 import com.cuekey.keyboard.model.ReplyCandidate
+import com.cuekey.keyboard.model.SelfProfile
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -118,6 +120,144 @@ object CandidateSanitizer {
             }
         }
         return emptyList()
+    }
+
+    private val defaultAiEmojiRegex = Regex("[😂🙏🔥✨🎉🥰😘🌹👍🤣😭❤️💕]")
+    private val quotedTabooRegex = Regex("[「“\"'『]([^」”\"'』]{1,8})[」”\"'』]")
+
+    private val unverifiedFabricationCues = listOf(
+        "刚醒", "刚起床", "刚睡醒", "刚躺下", "刚下班",
+        "我也刷到过", "我也去过", "我一直想去", "我也想去很久", "我最近有点乱", "我忙起来是有点闷"
+    )
+
+    private val scheduleInterrogationCues = listOf(
+        "你想哪天", "你哪天有空", "哪天有空", "什么时候有空", "几点下班", "周末去哪"
+    )
+
+    /**
+     * Stage 2.5 Deterministic Quality Gate:
+     * Enforces anti-fabrication, riskReason taboo obedience, user custom banned phrases,
+     * default AI emoji removal, dating max-1-question cap, and character-bigram deduplication.
+     */
+    fun applyQualityGate(
+        candidates: List<ReplyCandidate>,
+        contextText: String,
+        judge: JudgeResult?,
+        selfProfile: SelfProfile,
+        scenarioPackId: String?,
+        maxCount: Int = 3
+    ): List<ReplyCandidate> {
+        if (candidates.isEmpty()) return emptyList()
+        val groundedSource = "$contextText\n${selfProfile.facts}"
+        val customTaboos = extractCustomBannedTerms(selfProfile.styleAndTaboos)
+        val riskWarnsNoScheduleProbe = judge?.riskReason?.let { r ->
+            r.contains("追问") || r.contains("查户口") || r.contains("哪天") || r.contains("行程")
+        } == true
+
+        data class ScoredCandidate(val candidate: ReplyCandidate, val effectiveScore: Int, val penalty: Int)
+
+        val cleaned = candidates.mapNotNull { cand ->
+            val noEmojiText = if (!defaultAiEmojiRegex.containsMatchIn(contextText)) {
+                defaultAiEmojiRegex.replace(cand.text, "").replace(Regex("\\s{2,}"), " ").trim()
+            } else {
+                cand.text
+            }
+            val cleanSegments = cand.segments.map { seg ->
+                if (!defaultAiEmojiRegex.containsMatchIn(contextText)) {
+                    defaultAiEmojiRegex.replace(seg, "").trim()
+                } else seg
+            }.filter { it.length >= 2 }
+            val finalText = if (cleanSegments.size >= 2) cleanSegments.joinToString("\n") else noEmojiText
+            if (finalText.length < 2) return@mapNotNull null
+
+            var penalty = 0
+            // 1. User custom taboo terms (strongest penalty)
+            if (customTaboos.any { term -> finalText.contains(term) }) {
+                penalty += 45
+            }
+            // 2. Strict anti-fabrication guard: penalize unverified self-state / past-experience claims
+            if (selfProfile.strictNoFabrication) {
+                val fabricated = unverifiedFabricationCues.any { cue ->
+                    finalText.contains(cue) && !groundedSource.contains(cue)
+                }
+                if (fabricated) penalty += 35
+            }
+            // 3. Stage 1 riskReason taboo obedience
+            if (riskWarnsNoScheduleProbe && scheduleInterrogationCues.any { finalText.contains(it) }) {
+                penalty += 30
+            }
+
+            val updated = cand.copy(
+                text = finalText,
+                segments = cleanSegments,
+                fitScore = (cand.fitScore - penalty / 2).coerceIn(50, 99)
+            )
+            ScoredCandidate(updated, updated.fitScore - penalty, penalty)
+        }.sortedByDescending { it.effectiveScore }
+
+        // 4. Character-bigram Jaccard deduplication (>0.72 similarity dropped so 3 candidates stay distinct)
+        val distinct = mutableListOf<ScoredCandidate>()
+        for (sc in cleaned) {
+            val isNearDup = distinct.any { existing ->
+                bigramJaccard(existing.candidate.text, sc.candidate.text) > 0.72f
+            }
+            if (!isNearDup) {
+                distinct.add(sc)
+            }
+        }
+
+        // 5. Dating scenario max-1-question-ending cap
+        val questionCapped = if (scenarioPackId == BuiltInScenarioPacks.ID_DATING && distinct.size > 1) {
+            var questionCount = 0
+            val kept = mutableListOf<ScoredCandidate>()
+            val demoted = mutableListOf<ScoredCandidate>()
+            for (sc in distinct) {
+                val endsWithQuestion = sc.candidate.text.trimEnd().let { it.endsWith("？") || it.endsWith("?") }
+                if (endsWithQuestion) {
+                    questionCount++
+                    if (questionCount <= 1) kept.add(sc) else demoted.add(sc)
+                } else {
+                    kept.add(sc)
+                }
+            }
+            // Prefer non-question candidates first; only fall back to demoted if fewer than 2 remain
+            if (kept.size >= 2) kept else (kept + demoted)
+        } else {
+            distinct
+        }
+
+        // Prefer penalty-free candidates when enough exist, never returning empty if raw existed
+        val cleanOnly = questionCapped.filter { it.penalty == 0 }
+        val finalPool = if (cleanOnly.size >= 2) cleanOnly else questionCapped
+        return finalPool.take(maxCount).map { it.candidate }
+    }
+
+    internal fun extractCustomBannedTerms(styleAndTaboos: String): List<String> {
+        if (styleAndTaboos.isBlank()) return emptyList()
+        val hasBanCue = styleAndTaboos.contains("不用") ||
+            styleAndTaboos.contains("禁用") ||
+            styleAndTaboos.contains("不要用") ||
+            styleAndTaboos.contains("忌用")
+        if (!hasBanCue) return emptyList()
+        return quotedTabooRegex.findAll(styleAndTaboos)
+            .map { it.groupValues[1].trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .toList()
+    }
+
+    internal fun bigramJaccard(a: String, b: String): Float {
+        val na = a.lowercase().replace(Regex("[\\s，。,.!！?？~～]"), "")
+        val nb = b.lowercase().replace(Regex("[\\s，。,.!！?？~～]"), "")
+        if (na == nb) return 1f
+        if (na.length < 2 || nb.length < 2) return 0f
+        val sa = HashSet<String>(na.length)
+        val sb = HashSet<String>(nb.length)
+        for (i in 0 until na.length - 1) sa.add(na.substring(i, i + 2))
+        for (i in 0 until nb.length - 1) sb.add(nb.substring(i, i + 2))
+        val inter = sa.count { it in sb }
+        val union = sa.size + sb.size - inter
+        return if (union <= 0) 0f else inter.toFloat() / union.toFloat()
     }
 
     fun cleanReplyText(raw: String, scenarioPackId: String? = null): String {

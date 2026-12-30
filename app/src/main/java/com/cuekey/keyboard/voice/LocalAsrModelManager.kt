@@ -135,9 +135,11 @@ object LocalAsrModelManager {
     )
 
     private val downloadClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        com.cuekey.keyboard.core.SharedHttpClients.apiClient
+            .newBuilder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(35, TimeUnit.SECONDS)
+            .callTimeout(0, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .build()

@@ -45,7 +45,14 @@ object BubbleToneClassifier {
         // Feishu / iMessage / QQ / Telegram / Tinder light blue self bubbles
         val isBlueSelf = b == maxC && b >= 120 && (b - r) >= 18 && saturation >= 0.16f
 
-        if (isGreenSelf || isBlueSelf) {
+        // Xiaohongshu coral-pink/red (#FF2442, #FF445C) & Instagram/Messenger purple-violet (#7652F5, #8A4BE2)
+        // Restricted to right-aligned bubbles so left-side stickers/avatars/links never flip to SELF_TINT.
+        val isCoralOrPurpleSelf = isRightAligned && saturation >= 0.35f && maxC >= 130 && (
+            (r == maxC && (r - g) >= 35 && r >= 170) ||
+                (b == maxC && r >= 90 && (b - g) >= 40)
+            )
+
+        if (isGreenSelf || isBlueSelf || isCoralOrPurpleSelf) {
             return PixelToneHint.SELF_TINT
         }
 

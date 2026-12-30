@@ -6,8 +6,15 @@
     android:background="?attr/cueCanvasBg"
     android:orientation="vertical"
     android:paddingHorizontal="10dp"
-    android:paddingTop="8dp"
+    android:paddingTop="0dp"
     android:paddingBottom="42dp">
+
+    <!-- Subtle optical top boundary separating host App from CueKey IME -->
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="0.75dp"
+        android:layout_marginBottom="7dp"
+        android:background="@color/cue_hairline" />
 
     <!-- ===================================================================== -->
     <!-- LAYER 1: CLEAN FLAGSHIP TOP BAR (De-stroked tonal hierarchy)          -->
@@ -369,6 +376,56 @@
                 android:layout_height="0dp"
                 android:layout_weight="1"
                 android:orientation="vertical">
+
+                <!-- Restrained Cool-Down Hold Capsule (shown ONLY when a 10-min Pause & Weigh draft is stashed) -->
+                <LinearLayout
+                    android:id="@+id/coolDownIdleStrip"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="7dp"
+                    android:background="@drawable/bg_card"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="6dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/tvCoolDownIdleText"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:textColor="?attr/colorOnSurface"
+                        android:textSize="11.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnCoolDownRecall"
+                        android:layout_width="wrap_content"
+                        android:layout_height="26dp"
+                        android:layout_marginStart="6dp"
+                        android:background="@drawable/bg_chip_recommended"
+                        android:gravity="center"
+                        android:paddingHorizontal="9dp"
+                        android:text="回看"
+                        android:textColor="?attr/colorOnPrimaryContainer"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnCoolDownDiscard"
+                        android:layout_width="wrap_content"
+                        android:layout_height="26dp"
+                        android:layout_marginStart="4dp"
+                        android:background="@drawable/bg_keycap_subtle"
+                        android:gravity="center"
+                        android:paddingHorizontal="8dp"
+                        android:text="丢弃"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:textSize="11sp" />
+                </LinearLayout>
 
                 <!-- Quick Follow-Ups Strip in Idle ONLY for ai_prompt pack -->
                 <HorizontalScrollView
@@ -876,14 +933,18 @@
                     </HorizontalScrollView>
                 </LinearLayout>
 
-                <!-- Scrollable Result Content -->
+                <!-- Scrollable Result Content (clipToPadding=false + vertical fade prevents 3rd candidate clipping) -->
                 <ScrollView
                     android:id="@+id/panelScrollView"
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
                     android:layout_weight="1"
+                    android:clipToPadding="false"
+                    android:fadingEdgeLength="16dp"
                     android:fillViewport="false"
                     android:overScrollMode="never"
+                    android:paddingBottom="16dp"
+                    android:requiresFadingEdge="vertical"
                     android:scrollbars="vertical">
 
                     <LinearLayout
@@ -984,7 +1045,7 @@
                             </LinearLayout>
                         </LinearLayout>
 
-                        <!-- Compact Native-Language Judge Summary Card (tap to collapse/expand details) -->
+                        <!-- Compact Native-Language Judge Summary Card with Tact Risk Gauge & Mirroring Ruler -->
                         <LinearLayout
                             android:id="@+id/judgeCard"
                             android:layout_width="match_parent"
@@ -994,8 +1055,16 @@
                             android:focusable="true"
                             android:orientation="vertical"
                             android:paddingHorizontal="12dp"
-                            android:paddingVertical="8dp"
+                            android:paddingTop="7dp"
+                            android:paddingBottom="8dp"
                             android:visibility="gone">
+
+                            <!-- Razor-thin animated semantic Tact Risk Gauge ("分寸温标") -->
+                            <com.cuekey.keyboard.ime.TactRiskGaugeView
+                                android:id="@+id/tactRiskGauge"
+                                android:layout_width="match_parent"
+                                android:layout_height="3.5dp"
+                                android:layout_marginBottom="6dp" />
 
                             <LinearLayout
                                 android:layout_width="match_parent"
@@ -1050,7 +1119,18 @@
                                     android:textSize="10sp" />
                             </LinearLayout>
 
-                            <!-- Collapsible details container (auto-collapses when Co-Edit drawer opens so candidates stay visible!) -->
+                            <!-- Always-visible 1-line Taboo reminder (stays visible even when Co-Edit drawer expands!) -->
+                            <TextView
+                                android:id="@+id/tvJudgeRiskReason"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="4dp"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:textColor="?attr/colorOnSurfaceVariant"
+                                android:textSize="11.5sp" />
+
+                            <!-- Collapsible details container -->
                             <LinearLayout
                                 android:id="@+id/judgeDetailsContainer"
                                 android:layout_width="match_parent"
@@ -1062,7 +1142,7 @@
                                     android:id="@+id/tvJudgeOriginalGist"
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginTop="5dp"
+                                    android:layout_marginTop="4dp"
                                     android:background="@drawable/bg_badge_neutral"
                                     android:paddingHorizontal="8dp"
                                     android:paddingVertical="4dp"
@@ -1075,7 +1155,7 @@
                                     android:id="@+id/tvCautionBanner"
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginTop="5dp"
+                                    android:layout_marginTop="4dp"
                                     android:background="@drawable/bg_badge_risk_high"
                                     android:paddingHorizontal="8dp"
                                     android:paddingVertical="4dp"
@@ -1088,23 +1168,55 @@
                                     android:id="@+id/tvJudgeSubtext"
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginTop="5dp"
+                                    android:layout_marginTop="3dp"
                                     android:textColor="?attr/colorOnSurface"
                                     android:textSize="12sp" />
 
-                                <TextView
-                                    android:id="@+id/tvJudgeRiskReason"
+                                <!-- Mirroring Ruler micro-badge + Pause & Weigh Cool-Down Hold pill -->
+                                <LinearLayout
+                                    android:id="@+id/judgeRestraintRow"
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginTop="2dp"
-                                    android:textColor="?attr/colorOnSurfaceVariant"
-                                    android:textSize="11.5sp" />
+                                    android:layout_marginTop="5dp"
+                                    android:gravity="center_vertical"
+                                    android:orientation="horizontal"
+                                    android:visibility="gone">
+
+                                    <TextView
+                                        android:id="@+id/tvMirrorBadge"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:background="@drawable/bg_badge_neutral"
+                                        android:paddingHorizontal="7dp"
+                                        android:paddingVertical="2.5dp"
+                                        android:textColor="?attr/colorOnSurfaceVariant"
+                                        android:textSize="10.5sp"
+                                        android:visibility="gone" />
+
+                                    <View
+                                        android:layout_width="0dp"
+                                        android:layout_height="1dp"
+                                        android:layout_weight="1" />
+
+                                    <TextView
+                                        android:id="@+id/btnCoolDownHold"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="25dp"
+                                        android:background="@drawable/bg_chip_recommended"
+                                        android:gravity="center"
+                                        android:paddingHorizontal="9dp"
+                                        android:text="先存 10 分钟，暂不发"
+                                        android:textColor="?attr/colorOnPrimaryContainer"
+                                        android:textSize="10.5sp"
+                                        android:textStyle="bold"
+                                        android:visibility="gone" />
+                                </LinearLayout>
 
                                 <TextView
                                     android:id="@+id/tvNoReplyHint"
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginTop="5dp"
+                                    android:layout_marginTop="4dp"
                                     android:background="@drawable/bg_chip_recommended"
                                     android:paddingHorizontal="8dp"
                                     android:paddingVertical="4dp"

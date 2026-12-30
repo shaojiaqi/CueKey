@@ -27,9 +27,11 @@ object ApkUpdateDownloader {
     private val APK_MAGIC_BYTES = byteArrayOf(0x50, 0x4B, 0x03, 0x04) // "PK\x03\x04"
 
     private val downloadClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        com.cuekey.keyboard.core.SharedHttpClients.apiClient
+            .newBuilder()
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(45, TimeUnit.SECONDS)
+            .callTimeout(0, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .build()

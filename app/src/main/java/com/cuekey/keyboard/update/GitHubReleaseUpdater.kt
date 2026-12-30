@@ -196,9 +196,11 @@ class GitHubReleaseUpdater(
             return normalizedPrefix + cleanUrl
         }
 
-        private fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+        private fun defaultClient(): OkHttpClient = com.cuekey.keyboard.core.SharedHttpClients.apiClient
+            .newBuilder()
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
+            .callTimeout(25, TimeUnit.SECONDS)
             .build()
     }
 }

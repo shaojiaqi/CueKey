@@ -276,7 +276,8 @@ data class PipelineResponse(
     val candidates: List<ReplyCandidate>,
     val visionTranscript: String? = null,
     val scenarioPackId: String = "friends",
-    val fallbackUsedNotice: String? = null
+    val fallbackUsedNotice: String? = null,
+    val mirrorTelemetry: com.cuekey.keyboard.core.MirrorTelemetry? = null
 )
 
 /**

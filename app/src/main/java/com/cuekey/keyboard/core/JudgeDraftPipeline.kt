@@ -244,16 +244,29 @@ class JudgeDraftPipeline(
             responseSummary = DiagnosticSanitizer.summarizePayloadForDebug(rawDraft)
         )
 
-        val candidates = CandidateSanitizer.parseAndClean(
+        val rawCandidates = CandidateSanitizer.parseAndClean(
             rawContent = rawDraft,
-            maxCount = 3,
+            maxCount = 5,
             scenarioPackId = scenarioPack.id
+        )
+        val candidates = CandidateSanitizer.applyQualityGate(
+            candidates = rawCandidates,
+            contextText = effectiveContext,
+            judge = judgeResult,
+            selfProfile = selfProfile,
+            scenarioPackId = scenarioPack.id,
+            maxCount = 3
         )
             .ifEmpty {
                 throw IllegalStateException("未生成有效候选回复，请点击「换一批」重试。")
             }
 
         val summary = buildContextSummary(mode, effectiveContext)
+        val mirrorTelemetry = if (scenarioPack.id != BuiltInScenarioPacks.ID_AI_PROMPT) {
+            ConversationMirrorAnalyzer.analyze(effectiveContext)
+        } else {
+            null
+        }
         return PipelineResponse(
             mode = mode,
             contextSummary = summary,
@@ -262,7 +275,8 @@ class JudgeDraftPipeline(
             candidates = candidates,
             visionTranscript = visionTranscript,
             scenarioPackId = scenarioPack.id,
-            fallbackUsedNotice = gateway.consumeLastFailoverNotice()
+            fallbackUsedNotice = gateway.consumeLastFailoverNotice(),
+            mirrorTelemetry = mirrorTelemetry
         )
     }
 
@@ -381,11 +395,19 @@ class JudgeDraftPipeline(
             responseSummary = DiagnosticSanitizer.summarizePayloadForDebug(rawDraft)
         )
 
-        val candidates = CandidateSanitizer.parseAndClean(
+        val rawCandidates = CandidateSanitizer.parseAndClean(
             rawContent = rawDraft,
-            maxCount = 3,
+            maxCount = 5,
             expectSplitTwo = splitIntoTwo,
             scenarioPackId = scenarioPack.id
+        )
+        val candidates = CandidateSanitizer.applyQualityGate(
+            candidates = rawCandidates,
+            contextText = contextText.ifBlank { baseReply },
+            judge = cachedJudge,
+            selfProfile = selfProfile,
+            scenarioPackId = scenarioPack.id,
+            maxCount = 3
         ).ifEmpty {
             throw IllegalStateException("微调未生成有效候选，请重试。")
         }
@@ -397,7 +419,8 @@ class JudgeDraftPipeline(
             activeTone = selectedTone.name,
             candidates = candidates,
             scenarioPackId = scenarioPack.id,
-            fallbackUsedNotice = gateway.consumeLastFailoverNotice()
+            fallbackUsedNotice = gateway.consumeLastFailoverNotice(),
+            mirrorTelemetry = ConversationMirrorAnalyzer.analyze(contextText)
         )
     }
 

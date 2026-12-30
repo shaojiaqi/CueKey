@@ -44,6 +44,8 @@ data class CachedFrame<T>(
 /**
  * Pure-Kotlin thread-safe single-slot in-memory cache with deterministic disposal
  * whenever overwritten or cleared (e.g. privacy clear / persona switch / service destroy).
+ * All snapshot cloning runs under the EXACT same monitor lock as put()/clear() to make
+ * concurrent copy-vs-recycle races impossible.
  */
 class SingleSlotFrameCache<T>(
     private val isValid: (T) -> Boolean = { true },
@@ -76,6 +78,12 @@ class SingleSlotFrameCache<T>(
     }
 
     @Synchronized
+    fun <R> withLockedFrame(block: (CachedFrame<T>) -> R?): R? {
+        val frame = peek() ?: return null
+        return block(frame)
+    }
+
+    @Synchronized
     fun hasValidFrame(): Boolean = peek() != null
 
     @Synchronized
@@ -103,22 +111,21 @@ object InMemoryScreenshotCache {
     }
 
     /**
-     * Returns an independent defensive copy of the cached bitmap so background OCR/VL workers
-     * can NEVER crash with recycled-bitmap exceptions if clear()/put() runs concurrently.
-     * Caller owns and must recycle the returned copy's bitmap.
+     * Atomically clones the cached Bitmap under SingleSlotFrameCache's own monitor lock so
+     * concurrent clear()/put() can NEVER recycle the source bitmap mid-copy.
      */
-    @Synchronized
     fun borrowSnapshot(): CachedFrame<Bitmap>? {
-        val frame = slot.peek() ?: return null
-        val bmp = frame.value
-        if (bmp.isRecycled) return null
-        val cfg = bmp.config ?: Bitmap.Config.ARGB_8888
-        val copy = try {
-            bmp.copy(cfg, false)
-        } catch (_: Exception) {
-            null
-        } ?: return null
-        return frame.copy(value = copy)
+        return slot.withLockedFrame { frame ->
+            val bmp = frame.value
+            if (bmp.isRecycled) return@withLockedFrame null
+            val cfg = bmp.config ?: Bitmap.Config.ARGB_8888
+            val copy = try {
+                bmp.copy(cfg, false)
+            } catch (_: Exception) {
+                null
+            } ?: return@withLockedFrame null
+            frame.copy(value = copy)
+        }
     }
 
     fun peek(): CachedFrame<Bitmap>? = slot.peek()

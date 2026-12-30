@@ -10,6 +10,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Build
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 sealed class VoiceRecordingResult {
@@ -26,14 +27,15 @@ sealed class VoiceRecordingResult {
 
 /**
  * Lightweight on-device 16kHz 16-bit mono PCM -> WAV voice recorder using Android AudioRecord.
- * - Keeps audio strictly in memory (never writes to MediaStore or shared storage).
- * - Requests transient exclusive AudioFocus while recording and guarantees abandonment on stop/cancel.
- * - Stops AudioRecord BEFORE joining worker thread so blocking read() wakes immediately without stalling UI.
- * - Terminates cleanly on read() < 0 errors (zero CPU spin loops).
+ * - Serializes start/stop/cancel under a single lifecycleLock so rapid re-presses NEVER race.
+ * - Requests transient exclusive AudioFocus and reacts cleanly to AUDIOFOCUS_LOSS interruptions.
+ * - Supports non-blocking cancelAsync() so onFinishInputView/onDestroy NEVER stall the UI thread.
+ * - Exits cleanly on read() < 0 errors (zero CPU spin loops).
  */
 class PcmWavVoiceRecorder(context: Context? = null) {
 
     private val appContext: Context? = context?.applicationContext
+    private val lifecycleLock = Any()
     private val recording = AtomicBoolean(false)
     private val cancelled = AtomicBoolean(false)
     private val readErrorOccurred = AtomicBoolean(false)
@@ -50,7 +52,19 @@ class PcmWavVoiceRecorder(context: Context? = null) {
     @Volatile
     private var activeFocusRequest: AudioFocusRequest? = null
 
-    private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { }
+    @Volatile
+    private var onFocusLostCallback: (() -> Unit)? = null
+
+    private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        if (focusChange == AudioManager.AUDIOFOCUS_LOSS ||
+            focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+        ) {
+            if (recording.get()) {
+                cancelAsync()
+                onFocusLostCallback?.invoke()
+            }
+        }
+    }
 
     private val pcmLock = Any()
     private var pcmBuffer = ByteArrayOutputStream()
@@ -60,8 +74,9 @@ class PcmWavVoiceRecorder(context: Context? = null) {
 
     @SuppressLint("MissingPermission")
     fun start(
+        onFocusLost: () -> Unit = {},
         onProgress: (elapsedMs: Long, level01: Float, dbfs: Int) -> Unit = { _, _, _ -> }
-    ): Result<Unit> {
+    ): Result<Unit> = synchronized(lifecycleLock) {
         if (recording.get()) {
             return Result.failure(IllegalStateException("正在录音中"))
         }
@@ -84,11 +99,12 @@ class PcmWavVoiceRecorder(context: Context? = null) {
         }
         cancelled.set(false)
         readErrorOccurred.set(false)
+        onFocusLostCallback = onFocusLost
         audioRecord = recorder
         startTimeMs = System.currentTimeMillis()
         requestTransientAudioFocus()
 
-        return try {
+        try {
             recorder.startRecording()
             recording.set(true)
             val thread = Thread({
@@ -103,7 +119,6 @@ class PcmWavVoiceRecorder(context: Context? = null) {
                         -1
                     }
                     if (read < 0) {
-                        // Microphone preempted or audio server error: exit immediately, never spin CPU
                         if (recording.get()) {
                             readErrorOccurred.set(true)
                             recording.set(false)
@@ -123,7 +138,7 @@ class PcmWavVoiceRecorder(context: Context? = null) {
                         }
                     }
                     val elapsed = (System.currentTimeMillis() - startTimeMs).coerceAtLeast(0L)
-                    if (elapsed - lastReportMs >= 70L) {
+                    if (elapsed - lastReportMs >= 50L) {
                         lastReportMs = elapsed
                         onProgress(elapsed, smoothedLevel, latestDbfs)
                     }
@@ -142,21 +157,31 @@ class PcmWavVoiceRecorder(context: Context? = null) {
         }
     }
 
-    fun cancel() {
+    /**
+     * Non-blocking async cancel safe to call from UI lifecycle callbacks (onFinishInputView / onDestroy).
+     */
+    fun cancelAsync() {
         cancelled.set(true)
-        stopInternal()
+        recording.set(false)
+        onFocusLostCallback = null
+        cancelExecutor.execute {
+            cancel()
+        }
+    }
+
+    fun cancel() = synchronized(lifecycleLock) {
+        cancelled.set(true)
+        onFocusLostCallback = null
+        stopInternalLocked()
         synchronized(pcmLock) {
             pcmBuffer.reset()
         }
     }
 
-    /**
-     * Stops recording, releases microphone & audio focus, runs local VAD, and encodes WAV.
-     * Safe and recommended to call from Dispatchers.IO so UI thread never waits on thread join or encoding.
-     */
-    fun stopAndEncodeWav(): VoiceRecordingResult {
+    fun stopAndEncodeWav(): VoiceRecordingResult = synchronized(lifecycleLock) {
         val elapsedMs = (System.currentTimeMillis() - startTimeMs).coerceAtLeast(0L)
-        stopInternal()
+        onFocusLostCallback = null
+        stopInternalLocked()
         if (cancelled.get()) {
             synchronized(pcmLock) { pcmBuffer.reset() }
             return VoiceRecordingResult.Error("已取消录音")
@@ -190,9 +215,8 @@ class PcmWavVoiceRecorder(context: Context? = null) {
         )
     }
 
-    private fun stopInternal() {
+    private fun stopInternalLocked() {
         recording.set(false)
-        // Step 1: stop AudioRecord FIRST to unblock any pending native read() immediately
         val rec = audioRecord
         if (rec != null) {
             try {
@@ -202,7 +226,6 @@ class PcmWavVoiceRecorder(context: Context? = null) {
             } catch (_: Exception) {
             }
         }
-        // Step 2: join worker thread cleanly before releasing native AudioRecord handle
         val thread = workerThread
         workerThread = null
         if (thread != null && thread !== Thread.currentThread()) {
@@ -211,7 +234,6 @@ class PcmWavVoiceRecorder(context: Context? = null) {
             } catch (_: InterruptedException) {
             }
         }
-        // Step 3: release native recorder & abandon audio focus
         releaseRecorderQuietly()
         abandonAudioFocusQuietly()
     }
@@ -308,7 +330,10 @@ class PcmWavVoiceRecorder(context: Context? = null) {
         const val SAMPLE_RATE = WavEncoder.DEFAULT_SAMPLE_RATE
         const val MIN_DURATION_MS = 350L
         const val MAX_DURATION_MS = 60_000L
-        private const val MIN_PCM_BYTES = 2_400 // ~75ms minimal valid PCM payload
-        private const val MAX_PCM_BYTES = SAMPLE_RATE * 2 * 60 // 60s @ 16kHz 16-bit mono (~1.92 MB)
+        private const val MIN_PCM_BYTES = 2_400
+        private const val MAX_PCM_BYTES = SAMPLE_RATE * 2 * 60
+        private val cancelExecutor = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "CueKey-VoiceCancel").apply { isDaemon = true }
+        }
     }
 }

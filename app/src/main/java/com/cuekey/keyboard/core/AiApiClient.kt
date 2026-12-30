@@ -260,7 +260,14 @@ class AiApiClient(
             includeDisableThinking = includeDisableThinking
         )
 
-        val firstAttempt = executePostSafe(endpoint, apiKey, bodyObj.toString())
+        // When a fallback text model is configured, fail over immediately on 502/503/504;
+        // otherwise perform 1 fast transient retry before surfacing error.
+        val hasFallback = config.fallbackTextModel.trim().let { it.isNotEmpty() && it != model }
+        val firstAttempt = if (!usedFallback && !hasFallback) {
+            executePostWithTransientRetry(endpoint, apiKey, bodyObj.toString(), maxTransientRetries = 1)
+        } else {
+            executePostSafe(endpoint, apiKey, bodyObj.toString())
+        }
         if (firstAttempt.isSuccess) {
             val (promptTok, compTok) = extractTokenUsage(firstAttempt.body)
             lastCallMetrics = ApiCallMetrics(
@@ -749,7 +756,7 @@ class AiApiClient(
             val errObj = root["error"] as? JsonObject
             val msg = (errObj?.get("message") as? JsonPrimitive)?.contentOrNull
                 ?: (root["message"] as? JsonPrimitive)?.contentOrNull
-            msg?.replace(Regex("sk-[A-Za-z0-9_-]{8,}"), "[REDACTED]")?.take(80).orEmpty()
+            msg?.let { DiagnosticSanitizer.maskSensitiveText(it) }?.take(80).orEmpty()
         } catch (_: Exception) {
             ""
         }
