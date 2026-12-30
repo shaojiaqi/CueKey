@@ -6,17 +6,30 @@
         <item name="colorOnPrimary">@color/text_on_dark</item>
         <item name="colorPrimaryContainer">@color/accent_soft</item>
         <item name="colorOnPrimaryContainer">@color/accent_primary_dark</item>
+        <item name="colorSecondary">@color/accent_primary</item>
+        <item name="colorOnSecondary">@color/text_on_dark</item>
+        <item name="colorSecondaryContainer">@color/accent_soft</item>
+        <item name="colorOnSecondaryContainer">@color/accent_primary_dark</item>
         <item name="colorSurface">@color/bg_app</item>
         <item name="colorSurfaceContainerLowest">@color/surface_card</item>
         <item name="colorSurfaceContainerLow">@color/bg_ime</item>
-        <item name="colorSurfaceContainer">@color/surface_card</item>
+        <item name="colorSurfaceContainer">@color/bg_ime</item>
         <item name="colorSurfaceContainerHigh">@color/surface_subtle</item>
+        <item name="colorSurfaceContainerHighest">@color/surface_subtle</item>
         <item name="colorOnSurface">@color/text_primary</item>
         <item name="colorOnSurfaceVariant">@color/text_secondary</item>
         <item name="colorOutlineVariant">@color/border_subtle</item>
         <item name="android:colorBackground">@color/bg_app</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+
+        <!-- Light-mode optical elevation: soft tinted canvas, pure white floating cards & keycaps -->
+        <item name="cueCanvasBg">?attr/colorSurfaceContainer</item>
+        <item name="cueCardBg">?attr/colorSurfaceContainerLowest</item>
+        <item name="cueKeyBg">?attr/colorSurfaceContainerLowest</item>
+        <item name="cueKeyTonalBg">?attr/colorSurfaceContainerHigh</item>
     </style>
 
     <!-- Slate Blue explicit palette -->
@@ -28,11 +41,16 @@
         <item name="colorOnPrimary">@color/text_on_dark</item>
         <item name="colorPrimaryContainer">@color/warm_primary_container</item>
         <item name="colorOnPrimaryContainer">@color/warm_on_primary_container</item>
+        <item name="colorSecondary">@color/warm_primary</item>
+        <item name="colorOnSecondary">@color/text_on_dark</item>
+        <item name="colorSecondaryContainer">@color/warm_primary_container</item>
+        <item name="colorOnSecondaryContainer">@color/warm_on_primary_container</item>
         <item name="colorSurface">@color/warm_bg</item>
         <item name="colorSurfaceContainerLowest">@color/warm_surface</item>
         <item name="colorSurfaceContainerLow">@color/warm_bg</item>
-        <item name="colorSurfaceContainer">@color/warm_surface</item>
+        <item name="colorSurfaceContainer">@color/warm_bg</item>
         <item name="colorSurfaceContainerHigh">@color/warm_surface_container</item>
+        <item name="colorSurfaceContainerHighest">@color/warm_surface_container</item>
         <item name="colorOutlineVariant">@color/warm_outline</item>
         <item name="android:colorBackground">@color/warm_bg</item>
     </style>

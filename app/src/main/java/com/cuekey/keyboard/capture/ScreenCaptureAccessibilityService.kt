@@ -14,6 +14,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.math.max
@@ -66,6 +67,13 @@ class ScreenCaptureAccessibilityService : AccessibilityService() {
         private var activeInstance: ScreenCaptureAccessibilityService? = null
 
         private val captureInFlight = AtomicBoolean(false)
+
+        // Dedicated background executor so HardwareBuffer -> ARGB_8888 copy & downscale NEVER block UI thread
+        private val captureExecutor by lazy {
+            Executors.newSingleThreadExecutor { runnable ->
+                Thread(runnable, "CueKey-ScreenCapture").apply { isDaemon = true }
+            }
+        }
 
         fun isEnabled(): Boolean {
             return Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && activeInstance != null
@@ -196,7 +204,7 @@ class ScreenCaptureAccessibilityService : AccessibilityService() {
             return suspendCancellableCoroutine { cont ->
                 service.takeScreenshot(
                     Display.DEFAULT_DISPLAY,
-                    service.mainExecutor,
+                    captureExecutor,
                     object : TakeScreenshotCallback {
                         override fun onSuccess(screenshot: ScreenshotResult) {
                             val converted = convertScreenshotToSoftwareBitmap(screenshot)

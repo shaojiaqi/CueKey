@@ -59,7 +59,7 @@
     <string name="a11y_capture_err_timeout">一键内存截屏超时，请重试。</string>
     <string name="a11y_capture_err_generic">系统一键截屏暂时不可用，请重试或改用相册读图。</string>
     <string name="home_sandbox_title">即时体验沙盒</string>
-    <string name="home_sandbox_hint">点击下方输入框直接唤起 CueKey 分寸键盘体验（点击候选仅填入，绝不自动发送）</string>
+    <string name="home_sandbox_hint">轻点此处唤起 CueKey 键盘（点击候选仅填入，绝不自动发送）</string>
     <string name="home_btn_copy_sample">复制示例消息</string>
     <string name="home_btn_fill_draft">填入直白草稿</string>
 
@@ -152,7 +152,7 @@
     <string name="ime_btn_clear">清屏</string>
     <string name="ime_btn_hide">收起</string>
     <string name="ime_btn_new_chat">新对话</string>
-    <string name="ime_target_lang_auto">自动</string>
+    <string name="ime_target_lang_auto">语·自动</string>
     <string name="ime_target_lang_zh">中</string>
     <string name="ime_target_lang_hk">粤</string>
     <string name="ime_target_lang_sh">沪</string>
@@ -177,7 +177,7 @@
 
     <string name="ime_btn_tune">微调</string>
     <string name="ime_btn_rewrite">提要求改</string>
-    <string name="ime_tap_to_commit">点此上屏</string>
+    <string name="ime_tap_to_commit">点击填入</string>
     <string name="ime_btn_refresh">换一批</string>
     <string name="ime_btn_reanswer">重答上问</string>
     <string name="ime_btn_use_vl">用 VL 看图</string>
@@ -227,6 +227,13 @@
     <string name="ime_ask_append">追加填入</string>
     <string name="ime_ask_replace">替换输入框</string>
     <string name="ime_ask_copy">复制</string>
+    <string name="ime_ask_quick_subtext">解读潜台词</string>
+    <string name="ime_ask_quick_translate">翻成地道英文</string>
+    <string name="ime_ask_quick_shorten">精简润色</string>
+    <string name="ime_error_action_clipboard">改读剪贴板</string>
+    <string name="ime_error_action_icebreaker">直接破冰</string>
+    <string name="ime_error_action_settings">去配置模型</string>
+    <string name="ime_error_action_back">返回待机</string>
 
     <string name="ime_btn_typo_fix">纠错字</string>
     <string name="ime_typo_fixing">正在快速校对错别字…</string>

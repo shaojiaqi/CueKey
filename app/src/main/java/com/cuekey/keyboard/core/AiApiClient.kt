@@ -5,6 +5,8 @@ import com.cuekey.keyboard.model.AssistMode
 import com.cuekey.keyboard.model.PersonaProfile
 import com.cuekey.keyboard.voice.VoiceFillerCleaner
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -16,15 +18,19 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
-import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 class ApiCallException(
     val httpCode: Int?,
@@ -107,11 +113,7 @@ data class ConnectionTestResult(
  * Security: API keys are sent strictly in the Authorization header and are NEVER logged or echoed.
  */
 class AiApiClient(
-    private val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(50, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
-        .build()
+    private val httpClient: OkHttpClient = SharedHttpClients.apiClient
 ) : LlmGateway {
 
     private val json = Json {
@@ -227,7 +229,7 @@ class AiApiClient(
         }
     }
 
-    private fun executeChatWithModel(
+    private suspend fun executeChatWithModel(
         config: AiConfig,
         apiKey: String,
         model: String,
@@ -353,7 +355,7 @@ class AiApiClient(
         )
 
         val startMs = System.currentTimeMillis()
-        val firstAttempt = executePostSafe(endpoint, key, bodyObj.toString())
+        val firstAttempt = executePostWithTransientRetry(endpoint, key, bodyObj.toString(), maxTransientRetries = 1)
         if (firstAttempt.isSuccess) {
             val (promptTok, compTok) = extractTokenUsage(firstAttempt.body)
             lastCallMetrics = ApiCallMetrics(
@@ -495,24 +497,24 @@ class AiApiClient(
             .build()
 
         try {
-            httpClient.newCall(request).execute().use { response ->
-                val raw = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    val failure = mapHttpFailure(response.code, raw, prefix = "语音识别失败")
-                    return@withContext Result.failure(failure)
-                }
-                val parsedText = extractTranscriptionText(raw)
-                val finalText = if (config.voiceAutoCleanFillers) {
-                    VoiceFillerCleaner.clean(parsedText)
-                } else {
-                    VoiceFillerCleaner.stripAsrTagsOnly(parsedText)
-                }
-                if (finalText.isBlank()) {
-                    Result.failure(IllegalStateException("未识别到清晰人声，请靠近麦克风重试。"))
-                } else {
-                    Result.success(finalText)
-                }
+            val httpResult = executeRequestWithTransientRetry(request, maxTransientRetries = 1)
+            if (!httpResult.isSuccess) {
+                val failure = mapHttpFailure(httpResult.code, httpResult.body, prefix = "语音识别失败")
+                return@withContext Result.failure(failure)
             }
+            val parsedText = extractTranscriptionText(httpResult.body)
+            val finalText = if (config.voiceAutoCleanFillers) {
+                VoiceFillerCleaner.clean(parsedText)
+            } else {
+                VoiceFillerCleaner.stripAsrTagsOnly(parsedText)
+            }
+            if (finalText.isBlank()) {
+                Result.failure(IllegalStateException("未识别到清晰人声，请靠近麦克风重试。"))
+            } else {
+                Result.success(finalText)
+            }
+        } catch (e: ApiCallException) {
+            Result.failure(e)
         } catch (e: SocketTimeoutException) {
             Result.failure(ApiCallException(null, true, "语音识别响应超时，请稍后重试", e))
         } catch (e: UnknownHostException) {
@@ -574,22 +576,93 @@ class AiApiClient(
         val body: String
     )
 
-    private fun executePostSafe(url: String, apiKey: String, jsonBody: String): HttpResult {
+    private suspend fun executePostWithTransientRetry(
+        url: String,
+        apiKey: String,
+        jsonBody: String,
+        maxTransientRetries: Int = 1
+    ): HttpResult {
         val request = Request.Builder()
             .url(url)
             .addHeader("Authorization", "Bearer $apiKey")
             .addHeader("Content-Type", "application/json")
             .post(jsonBody.toRequestBody(mediaTypeJson))
             .build()
+        return executeRequestWithTransientRetry(request, maxTransientRetries)
+    }
 
+    private suspend fun executeRequestWithTransientRetry(
+        request: Request,
+        maxTransientRetries: Int
+    ): HttpResult {
+        var attempt = 0
+        while (true) {
+            try {
+                val res = executeRequestCancellable(request)
+                val isTransientHttp = res.code in setOf(502, 503, 504)
+                if (isTransientHttp && attempt < maxTransientRetries) {
+                    attempt++
+                    delay(350L * attempt)
+                    continue
+                }
+                return res
+            } catch (e: ApiCallException) {
+                if (e.isRetryable && attempt < maxTransientRetries) {
+                    attempt++
+                    delay(350L * attempt)
+                    continue
+                }
+                throw e
+            }
+        }
+    }
+
+    private suspend fun executePostSafe(url: String, apiKey: String, jsonBody: String): HttpResult {
+        val request = Request.Builder()
+            .url(url)
+            .addHeader("Authorization", "Bearer $apiKey")
+            .addHeader("Content-Type", "application/json")
+            .post(jsonBody.toRequestBody(mediaTypeJson))
+            .build()
+        return executeRequestCancellable(request)
+    }
+
+    private suspend fun executeRequestCancellable(request: Request): HttpResult {
+        val call = httpClient.newCall(request)
         return try {
-            httpClient.newCall(request).execute().use { response ->
-                val raw = response.body?.string().orEmpty()
-                HttpResult(
-                    code = response.code,
-                    isSuccess = response.isSuccessful,
-                    body = raw
-                )
+            suspendCancellableCoroutine { cont ->
+                cont.invokeOnCancellation {
+                    try {
+                        call.cancel()
+                    } catch (_: Exception) {
+                    }
+                }
+                call.enqueue(object : Callback {
+                    override fun onFailure(call: Call, e: IOException) {
+                        if (!cont.isActive) return
+                        cont.resumeWithException(e)
+                    }
+
+                    override fun onResponse(call: Call, response: Response) {
+                        response.use { resp ->
+                            val raw = try {
+                                resp.body?.string().orEmpty()
+                            } catch (e: IOException) {
+                                if (cont.isActive) cont.resumeWithException(e)
+                                return
+                            }
+                            if (cont.isActive) {
+                                cont.resume(
+                                    HttpResult(
+                                        code = resp.code,
+                                        isSuccess = resp.isSuccessful,
+                                        body = raw
+                                    )
+                                )
+                            }
+                        }
+                    }
+                })
             }
         } catch (e: SocketTimeoutException) {
             throw ApiCallException(

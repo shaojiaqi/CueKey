@@ -2,10 +2,14 @@
 <resources>
     <!-- Light DayNight semantic fallbacks -->
     <color name="bg_app">#F5F7FA</color>
-    <color name="bg_ime">#EFF2F7</color>
+    <color name="bg_ime">#ECEFF4</color>
     <color name="surface_card">#FFFFFF</color>
-    <color name="surface_subtle">#E9EEF5</color>
+    <color name="surface_subtle">#E4E9F2</color>
     <color name="border_subtle">#D8E0EC</color>
+
+    <!-- Subtle optical hairlines (flagship de-stroked surfaces) -->
+    <color name="cue_hairline">#14000000</color>
+    <color name="cue_key_shadow_stroke">#1D000000</color>
 
     <color name="accent_primary">#335C81</color>
     <color name="accent_primary_dark">#234563</color>
@@ -21,9 +25,9 @@
     <color name="chip_rec_stroke">#335C81</color>
 
     <!-- Warm Paper light palette -->
-    <color name="warm_bg">#F7F4EE</color>
+    <color name="warm_bg">#F5F1E9</color>
     <color name="warm_surface">#FFFDF9</color>
-    <color name="warm_surface_container">#EFEAE0</color>
+    <color name="warm_surface_container">#EAE4D8</color>
     <color name="warm_primary">#6B4F3B</color>
     <color name="warm_primary_container">#EDE0D4</color>
     <color name="warm_on_primary_container">#3B2618</color>
@@ -33,9 +37,12 @@
     <color name="risk_low_bg">#E3F5EE</color>
     <color name="risk_low_text">#0F6E56</color>
     <color name="risk_mid_bg">#FEF2D6</color>
-    <color name="risk_mid_text">#A15C07</color>
+    <color name="risk_mid_text">#9A5506</color>
     <color name="risk_high_bg">#FCE4E4</color>
     <color name="risk_high_text">#B42318</color>
+
+    <color name="voice_warn_bg">#FEF3DC</color>
+    <color name="voice_warn_stroke">#DFAA4B</color>
 
     <color name="status_ok">#157F3D</color>
     <color name="status_warn">#A15C07</color>

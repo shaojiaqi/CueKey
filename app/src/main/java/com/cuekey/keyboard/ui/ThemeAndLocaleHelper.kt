@@ -48,9 +48,23 @@ object ThemeAndLocaleHelper {
     fun applyActivityTheme(activity: Activity, config: AiConfig) {
         applyNightMode(config.themeMode)
         activity.setTheme(baseThemeRes(config.colorPalette))
+        applyDynamicColorsOverlay(activity, config)
+    }
+
+    /**
+     * Re-applies Material You dynamic color overlay AFTER super.onCreate() so AppCompat's
+     * night-mode theme re-initialization never strips DynamicColors in Dark Mode.
+     */
+    fun applyDynamicColorsOverlay(activity: Activity, config: AiConfig) {
         if (config.colorPalette == ColorPalette.DYNAMIC && DynamicColors.isDynamicColorAvailable()) {
             DynamicColors.applyToActivityIfAvailable(activity)
         }
+    }
+
+    fun isNightActive(config: AiConfig, systemUiMode: Int): Boolean = when (config.themeMode) {
+        ThemeMode.DARK -> true
+        ThemeMode.LIGHT -> false
+        ThemeMode.SYSTEM -> (systemUiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
     }
 
     /**

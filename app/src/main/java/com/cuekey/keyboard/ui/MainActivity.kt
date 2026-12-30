@@ -201,6 +201,9 @@ class MainActivity : AppCompatActivity() {
         ThemeAndLocaleHelper.applyAppLanguage(initialConfig.appLanguage)
 
         super.onCreate(savedInstanceState)
+        // Re-apply Material You overlay after AppCompat night-mode initialization so Dark Mode
+        // never loses DynamicColors and always matches CueKey IME's exact palette.
+        ThemeAndLocaleHelper.applyDynamicColorsOverlay(this, initialConfig)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 

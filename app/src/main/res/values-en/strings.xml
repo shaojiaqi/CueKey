@@ -62,7 +62,7 @@
     <string name="a11y_capture_err_timeout">In-memory capture timed out. Please try again.</string>
     <string name="a11y_capture_err_generic">One-tap capture is temporarily unavailable. Retry or use gallery reading.</string>
     <string name="home_sandbox_title">Live Sandbox</string>
-    <string name="home_sandbox_hint">Tap below to test CueKey right here (candidates only insert text, never auto-send)</string>
+    <string name="home_sandbox_hint">Tap here to summon CueKey (candidates only insert text, never auto-send)</string>
     <string name="home_btn_copy_sample">Copy Sample</string>
     <string name="home_btn_fill_draft">Fill Rough Draft</string>
 
@@ -158,7 +158,7 @@
     <string name="ime_btn_clear">Clear</string>
     <string name="ime_btn_hide">Hide</string>
     <string name="ime_btn_new_chat">New Chat</string>
-    <string name="ime_target_lang_auto">Auto</string>
+    <string name="ime_target_lang_auto">Lang</string>
     <string name="ime_target_lang_zh">ZH</string>
     <string name="ime_target_lang_hk">HK</string>
     <string name="ime_target_lang_sh">SH</string>
@@ -237,6 +237,13 @@
     <string name="ime_ask_append">Append</string>
     <string name="ime_ask_replace">Replace</string>
     <string name="ime_ask_copy">Copy</string>
+    <string name="ime_ask_quick_subtext">Read subtext</string>
+    <string name="ime_ask_quick_translate">Natural English</string>
+    <string name="ime_ask_quick_shorten">Make concise</string>
+    <string name="ime_error_action_clipboard">Read Clipboard</string>
+    <string name="ime_error_action_icebreaker">Icebreaker</string>
+    <string name="ime_error_action_settings">Configure Model</string>
+    <string name="ime_error_action_back">Back</string>
 
     <!-- V2.3.0 Daily Feel, Numeric Input, Multi-Turn Refine, Voice Typo-Fix & Diagnostics -->
     <string name="ime_btn_typo_fix">Fix Typos</string>

@@ -62,7 +62,7 @@
     <string name="a11y_capture_err_timeout">一鍵記憶體截圖逾時，請重試。</string>
     <string name="a11y_capture_err_generic">系統一鍵截圖暫時未能使用，請重試或改用相簿讀圖。</string>
     <string name="home_sandbox_title">即時試玩沙盒</string>
-    <string name="home_sandbox_hint">撳下面輸入框即刻叫出 CueKey 試用（撳候選只會填入，絕唔自動發送）</string>
+    <string name="home_sandbox_hint">輕點此處叫出 CueKey 試用（撳候選只會填入，絕唔自動發送）</string>
     <string name="home_btn_copy_sample">複製示範訊息</string>
     <string name="home_btn_fill_draft">填入直白草稿</string>
 
@@ -158,7 +158,7 @@
     <string name="ime_btn_clear">清屏</string>
     <string name="ime_btn_hide">收起</string>
     <string name="ime_btn_new_chat">開新對話</string>
-    <string name="ime_target_lang_auto">自動</string>
+    <string name="ime_target_lang_auto">語·自動</string>
     <string name="ime_target_lang_zh">普</string>
     <string name="ime_target_lang_hk">粵</string>
     <string name="ime_target_lang_sh">滬</string>
@@ -185,7 +185,7 @@
     <!-- IME Result & Co-Edit -->
     <string name="ime_btn_tune">微調</string>
     <string name="ime_btn_rewrite">講要求改</string>
-    <string name="ime_tap_to_commit">撳呢度上屏</string>
+    <string name="ime_tap_to_commit">點擊填入</string>
     <string name="ime_btn_refresh">換一批</string>
     <string name="ime_btn_reanswer">重新答</string>
     <string name="ime_btn_use_vl">用 VL 睇圖</string>
@@ -237,6 +237,13 @@
     <string name="ime_ask_append">追加填入</string>
     <string name="ime_ask_replace">替換輸入框</string>
     <string name="ime_ask_copy">複製</string>
+    <string name="ime_ask_quick_subtext">解讀潛台詞</string>
+    <string name="ime_ask_quick_translate">譯做地道英文</string>
+    <string name="ime_ask_quick_shorten">精簡潤色</string>
+    <string name="ime_error_action_clipboard">改讀剪貼板</string>
+    <string name="ime_error_action_icebreaker">直接破冰</string>
+    <string name="ime_error_action_settings">去設定模型</string>
+    <string name="ime_error_action_back">返回待機</string>
 
     <!-- V2.3.0 Daily Feel, Numeric Input, Multi-Turn Refine, Voice Typo-Fix & Diagnostics -->
     <string name="ime_btn_typo_fix">執錯字</string>

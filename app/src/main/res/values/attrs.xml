@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Semantic CueKey surface & keycap elevation tokens (resolve cleanly in Light, Dark, and DynamicColors) -->
+    <attr name="cueCanvasBg" format="color|reference" />
+    <attr name="cueCardBg" format="color|reference" />
+    <attr name="cueKeyBg" format="color|reference" />
+    <attr name="cueKeyTonalBg" format="color|reference" />
+</resources>

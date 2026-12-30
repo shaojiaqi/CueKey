@@ -102,6 +102,25 @@ object InMemoryScreenshotCache {
         return slot.put(bitmap, capturedAtMs)
     }
 
+    /**
+     * Returns an independent defensive copy of the cached bitmap so background OCR/VL workers
+     * can NEVER crash with recycled-bitmap exceptions if clear()/put() runs concurrently.
+     * Caller owns and must recycle the returned copy's bitmap.
+     */
+    @Synchronized
+    fun borrowSnapshot(): CachedFrame<Bitmap>? {
+        val frame = slot.peek() ?: return null
+        val bmp = frame.value
+        if (bmp.isRecycled) return null
+        val cfg = bmp.config ?: Bitmap.Config.ARGB_8888
+        val copy = try {
+            bmp.copy(cfg, false)
+        } catch (_: Exception) {
+            null
+        } ?: return null
+        return frame.copy(value = copy)
+    }
+
     fun peek(): CachedFrame<Bitmap>? = slot.peek()
 
     fun hasValidBitmap(): Boolean = slot.hasValidFrame()

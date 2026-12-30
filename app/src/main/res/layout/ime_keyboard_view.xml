@@ -3,29 +3,29 @@
     android:id="@+id/imeRoot"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="?attr/colorSurfaceContainerLow"
+    android:background="?attr/cueCanvasBg"
     android:orientation="vertical"
     android:paddingHorizontal="10dp"
-    android:paddingTop="7dp"
+    android:paddingTop="8dp"
     android:paddingBottom="42dp">
 
     <!-- ===================================================================== -->
-    <!-- LAYER 1: SINGLE CLEAN TOP BAR (Zero button clutter)                   -->
+    <!-- LAYER 1: CLEAN FLAGSHIP TOP BAR (De-stroked tonal hierarchy)          -->
     <!-- ===================================================================== -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="34dp"
+        android:layout_height="36dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <!-- Compact Dual-mode segmented switch -->
+        <!-- Dual-mode segmented switch -->
         <LinearLayout
             android:layout_width="wrap_content"
-            android:layout_height="30dp"
-            android:background="@drawable/bg_pill_action"
+            android:layout_height="32dp"
+            android:background="@drawable/bg_segment_track"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:padding="2dp">
+            android:padding="2.5dp">
 
             <TextView
                 android:id="@+id/btnModeReply"
@@ -33,10 +33,10 @@
                 android:layout_height="match_parent"
                 android:background="@drawable/bg_chip_selected"
                 android:gravity="center"
-                android:paddingHorizontal="8dp"
+                android:paddingHorizontal="9dp"
                 android:text="@string/ime_mode_reply"
                 android:textColor="?attr/colorOnPrimary"
-                android:textSize="11sp"
+                android:textSize="11.5sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -44,14 +44,14 @@
                 android:layout_width="wrap_content"
                 android:layout_height="match_parent"
                 android:gravity="center"
-                android:paddingHorizontal="8dp"
+                android:paddingHorizontal="9dp"
                 android:text="@string/ime_mode_ask"
                 android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="11sp"
+                android:textSize="11.5sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Reply mode merged context pill + target language badge -->
+        <!-- Reply mode merged context pill + unambiguous target language badge -->
         <LinearLayout
             android:id="@+id/replyHeaderControls"
             android:layout_width="0dp"
@@ -64,27 +64,31 @@
             <TextView
                 android:id="@+id/btnContextPicker"
                 android:layout_width="0dp"
-                android:layout_height="30dp"
+                android:layout_height="32dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_pill_action"
+                android:drawableEnd="@drawable/ic_chevron_down"
+                android:drawablePadding="4dp"
+                android:drawableTint="?attr/colorOnSurfaceVariant"
                 android:ellipsize="end"
                 android:gravity="center_vertical"
                 android:maxLines="1"
-                android:paddingHorizontal="9dp"
-                android:text="💘 恋爱 · 林晚 ▾"
+                android:paddingStart="10dp"
+                android:paddingEnd="8dp"
+                android:text="💘 恋爱 · 林晚"
                 android:textColor="?attr/colorOnSurface"
-                android:textSize="11.5sp"
+                android:textSize="12sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/btnTargetLang"
                 android:layout_width="wrap_content"
-                android:layout_height="30dp"
+                android:layout_height="32dp"
                 android:layout_marginStart="5dp"
                 android:background="@drawable/bg_chip_recommended"
                 android:gravity="center"
-                android:minWidth="36dp"
-                android:paddingHorizontal="7dp"
+                android:minWidth="42dp"
+                android:paddingHorizontal="8dp"
                 android:text="@string/ime_target_lang_auto"
                 android:textColor="?attr/colorOnPrimaryContainer"
                 android:textSize="11sp"
@@ -93,14 +97,14 @@
             <TextView
                 android:id="@+id/btnPrivacyClear"
                 android:layout_width="wrap_content"
-                android:layout_height="30dp"
+                android:layout_height="32dp"
                 android:layout_marginStart="5dp"
-                android:background="@drawable/bg_pill_action"
+                android:background="@drawable/bg_keycap_subtle"
                 android:gravity="center"
-                android:paddingHorizontal="7dp"
+                android:paddingHorizontal="8dp"
                 android:text="@string/ime_btn_clear"
                 android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="11sp" />
+                android:textSize="11.5sp" />
         </LinearLayout>
 
         <!-- Ask AI mode header controls -->
@@ -123,19 +127,19 @@
                 android:maxLines="1"
                 android:text="CueKey AI"
                 android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="11sp" />
+                android:textSize="11.5sp" />
 
             <TextView
                 android:id="@+id/btnAskNewChat"
                 android:layout_width="wrap_content"
-                android:layout_height="30dp"
+                android:layout_height="32dp"
                 android:layout_marginStart="4dp"
-                android:background="@drawable/bg_pill_action"
+                android:background="@drawable/bg_keycap_subtle"
                 android:gravity="center"
-                android:paddingHorizontal="8dp"
+                android:paddingHorizontal="9dp"
                 android:text="@string/ime_btn_new_chat"
                 android:textColor="?attr/colorPrimary"
-                android:textSize="11sp"
+                android:textSize="11.5sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -143,14 +147,14 @@
         <TextView
             android:id="@+id/btnHideForScreenshot"
             android:layout_width="wrap_content"
-            android:layout_height="30dp"
+            android:layout_height="32dp"
             android:layout_marginStart="5dp"
-            android:background="@drawable/bg_pill_action"
+            android:background="@drawable/bg_keycap_subtle"
             android:gravity="center"
-            android:paddingHorizontal="7dp"
+            android:paddingHorizontal="8dp"
             android:text="@string/ime_btn_hide"
             android:textColor="?attr/colorPrimary"
-            android:textSize="11sp"
+            android:textSize="11.5sp"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -158,6 +162,7 @@
     <!-- LAYER 2: STATE-MACHINE MIDDLE CANVAS (Idle / Result / AskAI / Picker) -->
     <!-- ===================================================================== -->
     <FrameLayout
+        android:id="@+id/middleCanvas"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_marginTop="6dp"
@@ -170,26 +175,29 @@
             android:layout_height="match_parent"
             android:orientation="vertical">
 
-            <!-- Compact context status line + optional quick actions -->
+            <!-- Compact context status line (hidden when idle & quiet to save golden vertical space) -->
             <LinearLayout
                 android:id="@+id/contextStatusRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginBottom="4dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingHorizontal="2dp">
+                android:paddingHorizontal="2dp"
+                android:visibility="gone">
 
                 <TextView
                     android:id="@+id/btnBackToIdle"
                     android:layout_width="wrap_content"
-                    android:layout_height="22dp"
+                    android:layout_height="26dp"
                     android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_pill_action"
+                    android:background="@drawable/bg_keycap_subtle"
                     android:gravity="center"
-                    android:paddingHorizontal="7dp"
+                    android:paddingHorizontal="9dp"
                     android:text="@string/ime_btn_back_idle"
                     android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="10.5sp"
+                    android:textSize="11sp"
+                    android:textStyle="bold"
                     android:visibility="gone" />
 
                 <TextView
@@ -199,78 +207,78 @@
                     android:layout_weight="1"
                     android:ellipsize="end"
                     android:maxLines="1"
-                    android:text="@string/app_subtitle"
+                    android:text=""
                     android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="11sp" />
+                    android:textSize="11.5sp" />
 
                 <TextView
                     android:id="@+id/btnQuickTypoFix"
                     android:layout_width="wrap_content"
-                    android:layout_height="22dp"
-                    android:layout_marginStart="4dp"
+                    android:layout_height="26dp"
+                    android:layout_marginStart="5dp"
                     android:background="@drawable/bg_chip_recommended"
                     android:gravity="center"
-                    android:paddingHorizontal="8dp"
+                    android:paddingHorizontal="9dp"
                     android:text="@string/ime_btn_typo_fix"
                     android:textColor="?attr/colorOnPrimaryContainer"
-                    android:textSize="10.5sp"
+                    android:textSize="11sp"
                     android:textStyle="bold"
                     android:visibility="gone" />
 
                 <TextView
                     android:id="@+id/btnQuickCreatePersona"
                     android:layout_width="wrap_content"
-                    android:layout_height="22dp"
-                    android:layout_marginStart="4dp"
+                    android:layout_height="26dp"
+                    android:layout_marginStart="5dp"
                     android:background="@drawable/bg_pill_primary"
                     android:gravity="center"
-                    android:paddingHorizontal="8dp"
+                    android:paddingHorizontal="9dp"
                     android:text="@string/ime_btn_quick_add_persona"
                     android:textColor="?attr/colorOnPrimary"
-                    android:textSize="10.5sp"
+                    android:textSize="11sp"
                     android:textStyle="bold"
                     android:visibility="gone" />
 
                 <TextView
                     android:id="@+id/btnFallbackToVl"
                     android:layout_width="wrap_content"
-                    android:layout_height="22dp"
-                    android:layout_marginStart="4dp"
+                    android:layout_height="26dp"
+                    android:layout_marginStart="5dp"
                     android:background="@drawable/bg_badge_risk_mid"
                     android:gravity="center"
-                    android:paddingHorizontal="7dp"
+                    android:paddingHorizontal="8dp"
                     android:text="@string/ime_btn_use_vl"
                     android:textColor="@color/risk_mid_text"
-                    android:textSize="10sp"
+                    android:textSize="10.5sp"
                     android:textStyle="bold"
                     android:visibility="gone" />
 
                 <TextView
                     android:id="@+id/btnToggleCoEdit"
                     android:layout_width="wrap_content"
-                    android:layout_height="22dp"
-                    android:layout_marginStart="4dp"
-                    android:background="@drawable/bg_pill_action"
+                    android:layout_height="26dp"
+                    android:layout_marginStart="5dp"
+                    android:background="@drawable/bg_keycap_subtle"
                     android:gravity="center"
-                    android:paddingHorizontal="8dp"
+                    android:paddingHorizontal="9dp"
                     android:text="@string/ime_btn_tune"
                     android:textColor="?attr/colorPrimary"
-                    android:textSize="10.5sp"
+                    android:textSize="11sp"
                     android:textStyle="bold"
                     android:visibility="gone" />
             </LinearLayout>
 
-            <!-- Prominent Staged Loading Banner with Spinner + Stop (Visible across Idle & Result!) -->
+            <!-- Prominent Staged Loading Banner with Spinner + Stop -->
             <LinearLayout
                 android:id="@+id/loadingContainer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="5dp"
+                android:layout_marginBottom="5dp"
                 android:background="@drawable/bg_chip_recommended"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingHorizontal="10dp"
-                android:paddingVertical="7dp"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="8dp"
                 android:visibility="gone">
 
                 <ProgressBar
@@ -282,7 +290,7 @@
                     android:id="@+id/tvLoadingStatus"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
+                    android:layout_marginStart="9dp"
                     android:layout_weight="1"
                     android:ellipsize="end"
                     android:maxLines="1"
@@ -294,14 +302,14 @@
                 <TextView
                     android:id="@+id/btnStopRequest"
                     android:layout_width="wrap_content"
-                    android:layout_height="26dp"
+                    android:layout_height="28dp"
                     android:layout_marginStart="6dp"
                     android:background="@drawable/bg_badge_risk_high"
                     android:gravity="center"
                     android:paddingHorizontal="10dp"
                     android:text="@string/ime_btn_stop"
                     android:textColor="@color/risk_high_text"
-                    android:textSize="11sp"
+                    android:textSize="11.5sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -310,12 +318,12 @@
                 android:id="@+id/rewriteStepBanner"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginBottom="5dp"
                 android:background="@drawable/bg_badge_risk_mid"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingHorizontal="9dp"
-                android:paddingVertical="5dp"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="6dp"
                 android:visibility="gone">
 
                 <TextView
@@ -326,40 +334,39 @@
                     android:ellipsize="end"
                     android:maxLines="2"
                     android:textColor="@color/risk_mid_text"
-                    android:textSize="11sp" />
+                    android:textSize="11.5sp" />
 
                 <TextView
                     android:id="@+id/btnApplyRewrite"
                     android:layout_width="wrap_content"
-                    android:layout_height="26dp"
+                    android:layout_height="28dp"
                     android:layout_marginStart="6dp"
                     android:background="@drawable/bg_pill_primary"
                     android:gravity="center"
-                    android:paddingHorizontal="9dp"
+                    android:paddingHorizontal="10dp"
                     android:text="按要求改写"
                     android:textColor="?attr/colorOnPrimary"
-                    android:textSize="11sp"
+                    android:textSize="11.5sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/btnCancelRewrite"
                     android:layout_width="wrap_content"
-                    android:layout_height="26dp"
+                    android:layout_height="28dp"
                     android:layout_marginStart="4dp"
-                    android:background="@drawable/bg_pill_action"
+                    android:background="@drawable/bg_keycap_subtle"
                     android:gravity="center"
-                    android:paddingHorizontal="7dp"
+                    android:paddingHorizontal="8dp"
                     android:text="×"
                     android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="12sp" />
+                    android:textSize="13sp" />
             </LinearLayout>
 
-            <!-- STATE 1: IDLE — Compact 2x2 Action Cards + Giant Golden-Thumb Press-to-Talk Hero Panel -->
+            <!-- STATE 1: IDLE — Icon-led 2x2 Action Cards + Tactile Press-to-Talk Hero Panel -->
             <LinearLayout
                 android:id="@+id/idleActionGrid"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_marginTop="5dp"
                 android:layout_weight="1"
                 android:orientation="vertical">
 
@@ -367,9 +374,11 @@
                 <HorizontalScrollView
                     android:id="@+id/idleFollowUpsScroll"
                     android:layout_width="match_parent"
-                    android:layout_height="26dp"
-                    android:layout_marginBottom="5dp"
+                    android:layout_height="28dp"
+                    android:layout_marginBottom="6dp"
+                    android:fadingEdgeLength="18dp"
                     android:overScrollMode="never"
+                    android:requiresFadingEdge="horizontal"
                     android:scrollbars="none"
                     android:visibility="gone">
 
@@ -381,10 +390,10 @@
                         android:orientation="horizontal" />
                 </HorizontalScrollView>
 
-                <!-- Row 1 of Compact 2x2 Grid (Fixed 56dp height — zero dead vertical void) -->
+                <!-- Row 1 of Icon-Led 2x2 Grid -->
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="56dp"
+                    android:layout_height="62dp"
                     android:orientation="horizontal">
 
                     <!-- Card 1: Screenshot / One-Tap Capture -->
@@ -392,37 +401,59 @@
                         android:id="@+id/cardIdleScreenshot"
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
-                        android:layout_marginEnd="7dp"
+                        android:layout_marginEnd="8dp"
                         android:layout_weight="1"
                         android:background="@drawable/bg_idle_card"
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center_vertical"
-                        android:orientation="vertical"
-                        android:paddingHorizontal="12dp"
-                        android:paddingVertical="6dp">
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="11dp"
+                        android:paddingVertical="8dp">
 
-                        <TextView
-                            android:id="@+id/tvIdleScreenshotTitle"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:ellipsize="end"
-                            android:maxLines="1"
-                            android:text="@string/ime_idle_screenshot_title"
-                            android:textColor="?attr/colorPrimary"
-                            android:textSize="13.5sp"
-                            android:textStyle="bold" />
+                        <FrameLayout
+                            android:layout_width="34dp"
+                            android:layout_height="34dp"
+                            android:layout_marginEnd="9dp"
+                            android:background="@drawable/bg_chip_recommended">
 
-                        <TextView
-                            android:id="@+id/tvIdleScreenshotSub"
-                            android:layout_width="wrap_content"
+                            <ImageView
+                                android:layout_width="18dp"
+                                android:layout_height="18dp"
+                                android:layout_gravity="center"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_action_screenshot"
+                                android:tint="?attr/colorOnPrimaryContainer" />
+                        </FrameLayout>
+
+                        <LinearLayout
+                            android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="1dp"
-                            android:ellipsize="end"
-                            android:maxLines="1"
-                            android:text="@string/ime_idle_screenshot_sub"
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="10.5sp" />
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/tvIdleScreenshotTitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:text="@string/ime_idle_screenshot_title"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tvIdleScreenshotSub"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="1dp"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:text="@string/ime_idle_screenshot_sub"
+                                android:textColor="?attr/colorOnSurfaceVariant"
+                                android:textSize="10.5sp" />
+                        </LinearLayout>
                     </LinearLayout>
 
                     <!-- Card 2: Read Clipboard (+ inline Append pill) -->
@@ -435,57 +466,79 @@
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center_vertical"
-                        android:orientation="vertical"
-                        android:paddingHorizontal="12dp"
-                        android:paddingVertical="6dp">
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="11dp"
+                        android:paddingVertical="8dp">
+
+                        <FrameLayout
+                            android:layout_width="34dp"
+                            android:layout_height="34dp"
+                            android:layout_marginEnd="9dp"
+                            android:background="@drawable/bg_badge_neutral">
+
+                            <ImageView
+                                android:layout_width="18dp"
+                                android:layout_height="18dp"
+                                android:layout_gravity="center"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_action_clipboard"
+                                android:tint="?attr/colorPrimary" />
+                        </FrameLayout>
 
                         <LinearLayout
-                            android:layout_width="match_parent"
+                            android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal">
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:ellipsize="end"
+                                    android:maxLines="1"
+                                    android:text="@string/ime_idle_clipboard_title"
+                                    android:textColor="?attr/colorOnSurface"
+                                    android:textSize="14sp"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:id="@+id/btnIdleAppendClip"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="20dp"
+                                    android:background="@drawable/bg_badge_neutral"
+                                    android:gravity="center"
+                                    android:paddingHorizontal="6dp"
+                                    android:text="+追加"
+                                    android:textColor="?attr/colorPrimary"
+                                    android:textSize="10sp"
+                                    android:textStyle="bold" />
+                            </LinearLayout>
 
                             <TextView
-                                android:layout_width="0dp"
+                                android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:layout_weight="1"
+                                android:layout_marginTop="1dp"
                                 android:ellipsize="end"
                                 android:maxLines="1"
-                                android:text="@string/ime_idle_clipboard_title"
-                                android:textColor="?attr/colorOnSurface"
-                                android:textSize="13.5sp"
-                                android:textStyle="bold" />
-
-                            <TextView
-                                android:id="@+id/btnIdleAppendClip"
-                                android:layout_width="wrap_content"
-                                android:layout_height="20dp"
-                                android:background="@drawable/bg_badge_neutral"
-                                android:gravity="center"
-                                android:paddingHorizontal="6dp"
-                                android:text="+追加"
-                                android:textColor="?attr/colorPrimary"
-                                android:textSize="10sp"
-                                android:textStyle="bold" />
+                                android:text="@string/ime_idle_clipboard_sub"
+                                android:textColor="?attr/colorOnSurfaceVariant"
+                                android:textSize="10.5sp" />
                         </LinearLayout>
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="1dp"
-                            android:ellipsize="end"
-                            android:maxLines="1"
-                            android:text="@string/ime_idle_clipboard_sub"
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="10.5sp" />
                     </LinearLayout>
                 </LinearLayout>
 
-                <!-- Row 2 of Compact 2x2 Grid (Fixed 56dp height) -->
+                <!-- Row 2 of Icon-Led 2x2 Grid -->
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="56dp"
-                    android:layout_marginTop="6dp"
+                    android:layout_height="62dp"
+                    android:layout_marginTop="8dp"
                     android:orientation="horizontal">
 
                     <!-- Card 3: Check Draft / Keyword Expand -->
@@ -493,35 +546,57 @@
                         android:id="@+id/cardIdleDraft"
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
-                        android:layout_marginEnd="7dp"
+                        android:layout_marginEnd="8dp"
                         android:layout_weight="1"
                         android:background="@drawable/bg_idle_card"
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center_vertical"
-                        android:orientation="vertical"
-                        android:paddingHorizontal="12dp"
-                        android:paddingVertical="6dp">
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="11dp"
+                        android:paddingVertical="8dp">
 
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:ellipsize="end"
-                            android:maxLines="1"
-                            android:text="@string/ime_idle_draft_title"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="13.5sp"
-                            android:textStyle="bold" />
+                        <FrameLayout
+                            android:layout_width="34dp"
+                            android:layout_height="34dp"
+                            android:layout_marginEnd="9dp"
+                            android:background="@drawable/bg_badge_neutral">
 
-                        <TextView
-                            android:layout_width="wrap_content"
+                            <ImageView
+                                android:layout_width="18dp"
+                                android:layout_height="18dp"
+                                android:layout_gravity="center"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_action_draft"
+                                android:tint="?attr/colorPrimary" />
+                        </FrameLayout>
+
+                        <LinearLayout
+                            android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="1dp"
-                            android:ellipsize="end"
-                            android:maxLines="1"
-                            android:text="@string/ime_idle_draft_sub"
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="10.5sp" />
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:text="@string/ime_idle_draft_title"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="1dp"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:text="@string/ime_idle_draft_sub"
+                                android:textColor="?attr/colorOnSurfaceVariant"
+                                android:textSize="10.5sp" />
+                        </LinearLayout>
                     </LinearLayout>
 
                     <!-- Card 4: Icebreaker -->
@@ -534,60 +609,82 @@
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center_vertical"
-                        android:orientation="vertical"
-                        android:paddingHorizontal="12dp"
-                        android:paddingVertical="6dp">
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="11dp"
+                        android:paddingVertical="8dp">
 
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:ellipsize="end"
-                            android:maxLines="1"
-                            android:text="@string/ime_idle_icebreaker_title"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="13.5sp"
-                            android:textStyle="bold" />
+                        <FrameLayout
+                            android:layout_width="34dp"
+                            android:layout_height="34dp"
+                            android:layout_marginEnd="9dp"
+                            android:background="@drawable/bg_badge_neutral">
 
-                        <TextView
-                            android:layout_width="wrap_content"
+                            <ImageView
+                                android:layout_width="18dp"
+                                android:layout_height="18dp"
+                                android:layout_gravity="center"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_action_icebreaker"
+                                android:tint="?attr/colorPrimary" />
+                        </FrameLayout>
+
+                        <LinearLayout
+                            android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="1dp"
-                            android:ellipsize="end"
-                            android:maxLines="1"
-                            android:text="@string/ime_idle_icebreaker_sub"
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="10.5sp" />
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:text="@string/ime_idle_icebreaker_title"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="1dp"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:text="@string/ime_idle_icebreaker_sub"
+                                android:textColor="?attr/colorOnSurfaceVariant"
+                                android:textSize="10.5sp" />
+                        </LinearLayout>
                     </LinearLayout>
                 </LinearLayout>
 
-                <!-- GIANT IDLE PRESS-TO-TALK HERO PANEL (Golden Thumb Zone >= 110dp) -->
+                <!-- TACTILE GOLDEN-THUMB PRESS-TO-TALK HERO PANEL WITH LIVE WAVEFORM -->
                 <LinearLayout
                     android:id="@+id/idleVoiceHeroCard"
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="9dp"
                     android:layout_weight="1"
                     android:background="@drawable/bg_voice_hero_idle"
-                    android:minHeight="110dp"
+                    android:minHeight="104dp"
                     android:orientation="vertical"
                     android:paddingHorizontal="12dp"
                     android:paddingTop="8dp"
                     android:paddingBottom="8dp">
 
-                    <!-- Top strip: Integrated Direct/Polish mode toggle + live dB / VAD badge -->
+                    <!-- Top strip: Direct/Polish toggle + live dB / VAD badge -->
                     <LinearLayout
                         android:layout_width="match_parent"
-                        android:layout_height="26dp"
+                        android:layout_height="28dp"
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
 
                         <LinearLayout
                             android:layout_width="wrap_content"
                             android:layout_height="match_parent"
-                            android:background="@drawable/bg_pill_action"
+                            android:background="@drawable/bg_segment_track"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
-                            android:padding="2dp">
+                            android:padding="2.5dp">
 
                             <TextView
                                 android:id="@+id/btnHeroVoiceModeDirect"
@@ -595,10 +692,10 @@
                                 android:layout_height="match_parent"
                                 android:background="@drawable/bg_chip_selected"
                                 android:gravity="center"
-                                android:paddingHorizontal="10dp"
+                                android:paddingHorizontal="11dp"
                                 android:text="@string/ime_voice_direct"
                                 android:textColor="?attr/colorOnPrimary"
-                                android:textSize="11sp"
+                                android:textSize="11.5sp"
                                 android:textStyle="bold" />
 
                             <TextView
@@ -606,10 +703,10 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="match_parent"
                                 android:gravity="center"
-                                android:paddingHorizontal="10dp"
+                                android:paddingHorizontal="11dp"
                                 android:text="@string/ime_voice_polish"
                                 android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="11sp"
+                                android:textSize="11.5sp"
                                 android:textStyle="bold" />
                         </LinearLayout>
 
@@ -622,6 +719,7 @@
                             android:id="@+id/tvHeroVoiceBadge"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
+                            android:alpha="0.82"
                             android:ellipsize="end"
                             android:maxLines="1"
                             android:text="@string/ime_voice_vad_badge"
@@ -642,27 +740,40 @@
                         android:orientation="vertical"
                         android:paddingHorizontal="8dp">
 
-                        <FrameLayout
-                            android:layout_width="32dp"
-                            android:layout_height="32dp">
+                        <LinearLayout
+                            android:layout_width="wrap_content"
+                            android:layout_height="30dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
 
-                            <ImageView
-                                android:id="@+id/ivHeroMic"
-                                android:layout_width="30dp"
-                                android:layout_height="30dp"
-                                android:layout_gravity="center"
-                                android:contentDescription="@string/ime_hold_to_talk_direct"
-                                android:src="@drawable/ic_mic_hero"
-                                android:tint="?attr/colorOnPrimaryContainer" />
+                            <FrameLayout
+                                android:layout_width="28dp"
+                                android:layout_height="28dp">
 
-                            <ProgressBar
-                                android:id="@+id/pbHeroVoiceLoading"
-                                android:layout_width="26dp"
-                                android:layout_height="26dp"
-                                android:layout_gravity="center"
-                                android:indeterminate="true"
-                                android:visibility="gone" />
-                        </FrameLayout>
+                                <ImageView
+                                    android:id="@+id/ivHeroMic"
+                                    android:layout_width="24dp"
+                                    android:layout_height="24dp"
+                                    android:layout_gravity="center"
+                                    android:contentDescription="@string/ime_hold_to_talk_direct"
+                                    android:src="@drawable/ic_mic_hero"
+                                    android:tint="?attr/colorOnPrimaryContainer" />
+
+                                <ProgressBar
+                                    android:id="@+id/pbHeroVoiceLoading"
+                                    android:layout_width="24dp"
+                                    android:layout_height="24dp"
+                                    android:layout_gravity="center"
+                                    android:indeterminate="true"
+                                    android:visibility="gone" />
+                            </FrameLayout>
+
+                            <com.cuekey.keyboard.ime.VoiceWaveformView
+                                android:id="@+id/heroVoiceWaveform"
+                                android:layout_width="96dp"
+                                android:layout_height="24dp"
+                                android:layout_marginStart="8dp" />
+                        </LinearLayout>
 
                         <TextView
                             android:id="@+id/tvHeroVoiceTitle"
@@ -682,7 +793,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:alpha="0.88"
+                            android:alpha="0.82"
                             android:ellipsize="end"
                             android:gravity="center"
                             android:maxLines="2"
@@ -693,29 +804,30 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- STATE 2: RESULT — Judge Card + On-Demand Co-Edit Drawer + Candidates -->
+            <!-- STATE 2: RESULT — Compact Judge Card + Candidates FIRST + Subtle Fact Strip -->
             <LinearLayout
                 android:id="@+id/resultPanelContainer"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_marginTop="4dp"
                 android:layout_weight="1"
                 android:orientation="vertical"
                 android:visibility="gone">
 
-                <!-- On-Demand Co-Edit Drawer (collapsed by default, opens when user taps "微调") -->
+                <!-- On-Demand Co-Edit Drawer (with smooth horizontal fading edge) -->
                 <LinearLayout
                     android:id="@+id/coEditDrawer"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="4dp"
+                    android:layout_marginBottom="5dp"
                     android:orientation="vertical"
                     android:visibility="gone">
 
                     <HorizontalScrollView
                         android:layout_width="match_parent"
                         android:layout_height="30dp"
+                        android:fadingEdgeLength="20dp"
                         android:overScrollMode="never"
+                        android:requiresFadingEdge="horizontal"
                         android:scrollbars="none">
 
                         <LinearLayout
@@ -731,7 +843,9 @@
                         android:layout_width="match_parent"
                         android:layout_height="28dp"
                         android:layout_marginTop="4dp"
+                        android:fadingEdgeLength="20dp"
                         android:overScrollMode="never"
+                        android:requiresFadingEdge="horizontal"
                         android:scrollbars="none">
 
                         <LinearLayout
@@ -747,7 +861,9 @@
                         android:layout_width="match_parent"
                         android:layout_height="28dp"
                         android:layout_marginTop="4dp"
+                        android:fadingEdgeLength="20dp"
                         android:overScrollMode="never"
+                        android:requiresFadingEdge="horizontal"
                         android:scrollbars="none"
                         android:visibility="gone">
 
@@ -775,16 +891,33 @@
                         android:layout_height="wrap_content"
                         android:orientation="vertical">
 
-                        <TextView
-                            android:id="@+id/tvPlaceholder"
+                        <!-- Actionable Self-Healing Error / Guidance Card -->
+                        <LinearLayout
+                            android:id="@+id/errorStateCard"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:background="@drawable/bg_card"
-                            android:lineSpacingExtra="3dp"
-                            android:padding="11dp"
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="11.5sp"
-                            android:visibility="gone" />
+                            android:orientation="vertical"
+                            android:padding="13dp"
+                            android:visibility="gone">
+
+                            <TextView
+                                android:id="@+id/tvPlaceholder"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:lineSpacingExtra="3dp"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textSize="13sp" />
+
+                            <LinearLayout
+                                android:id="@+id/errorRecoveryRow"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="10dp"
+                                android:gravity="start"
+                                android:orientation="horizontal"
+                                android:visibility="gone" />
+                        </LinearLayout>
 
                         <!-- Stale Screenshot Default-Block Guard Card (> 15 min) -->
                         <LinearLayout
@@ -793,7 +926,7 @@
                             android:layout_height="wrap_content"
                             android:background="@drawable/bg_card"
                             android:orientation="vertical"
-                            android:paddingHorizontal="11dp"
+                            android:paddingHorizontal="12dp"
                             android:paddingVertical="10dp"
                             android:visibility="gone">
 
@@ -805,7 +938,7 @@
                                 android:paddingHorizontal="8dp"
                                 android:paddingVertical="4dp"
                                 android:textColor="@color/risk_mid_text"
-                                android:textSize="11.5sp"
+                                android:textSize="12sp"
                                 android:textStyle="bold" />
 
                             <TextView
@@ -815,7 +948,7 @@
                                 android:layout_marginTop="6dp"
                                 android:lineSpacingExtra="2dp"
                                 android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="11.5sp" />
+                                android:textSize="12sp" />
 
                             <LinearLayout
                                 android:layout_width="match_parent"
@@ -827,11 +960,11 @@
                                 <TextView
                                     android:id="@+id/btnStaleForceRead"
                                     android:layout_width="wrap_content"
-                                    android:layout_height="30dp"
+                                    android:layout_height="32dp"
                                     android:layout_marginEnd="6dp"
-                                    android:background="@drawable/bg_pill_action"
+                                    android:background="@drawable/bg_keycap_subtle"
                                     android:gravity="center"
-                                    android:paddingHorizontal="10dp"
+                                    android:paddingHorizontal="11dp"
                                     android:text="@string/ime_stale_btn_force_read"
                                     android:textColor="?attr/colorOnSurface"
                                     android:textSize="11.5sp"
@@ -840,10 +973,10 @@
                                 <TextView
                                     android:id="@+id/btnStaleHideAndCapture"
                                     android:layout_width="wrap_content"
-                                    android:layout_height="30dp"
+                                    android:layout_height="32dp"
                                     android:background="@drawable/bg_pill_primary"
                                     android:gravity="center"
-                                    android:paddingHorizontal="11dp"
+                                    android:paddingHorizontal="12dp"
                                     android:text="@string/ime_stale_btn_recapture"
                                     android:textColor="?attr/colorOnPrimary"
                                     android:textSize="11.5sp"
@@ -851,14 +984,16 @@
                             </LinearLayout>
                         </LinearLayout>
 
-                        <!-- Compact Native-Language Judge Summary Card -->
+                        <!-- Compact Native-Language Judge Summary Card (tap to collapse/expand details) -->
                         <LinearLayout
                             android:id="@+id/judgeCard"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:background="@drawable/bg_card"
+                            android:clickable="true"
+                            android:focusable="true"
                             android:orientation="vertical"
-                            android:paddingHorizontal="11dp"
+                            android:paddingHorizontal="12dp"
                             android:paddingVertical="8dp"
                             android:visibility="gone">
 
@@ -883,7 +1018,7 @@
                                     android:id="@+id/tvJudgeRisk"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginStart="4dp"
+                                    android:layout_marginStart="5dp"
                                     android:background="@drawable/bg_badge_risk_low"
                                     android:paddingHorizontal="7dp"
                                     android:paddingVertical="2dp"
@@ -895,7 +1030,7 @@
                                     android:id="@+id/tvJudgePacing"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginStart="4dp"
+                                    android:layout_marginStart="5dp"
                                     android:background="@drawable/bg_badge_neutral"
                                     android:paddingHorizontal="7dp"
                                     android:paddingVertical="2dp"
@@ -915,72 +1050,89 @@
                                     android:textSize="10sp" />
                             </LinearLayout>
 
-                            <!-- Cross-lingual native gist (shown when other party's language != user UI language) -->
-                            <TextView
-                                android:id="@+id/tvJudgeOriginalGist"
+                            <!-- Collapsible details container (auto-collapses when Co-Edit drawer opens so candidates stay visible!) -->
+                            <LinearLayout
+                                android:id="@+id/judgeDetailsContainer"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="5dp"
-                                android:background="@drawable/bg_badge_neutral"
-                                android:paddingHorizontal="8dp"
-                                android:paddingVertical="4dp"
-                                android:textColor="?attr/colorOnSurface"
-                                android:textSize="11.5sp"
-                                android:textStyle="bold"
-                                android:visibility="gone" />
+                                android:orientation="vertical">
 
-                            <TextView
-                                android:id="@+id/tvCautionBanner"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="5dp"
-                                android:background="@drawable/bg_badge_risk_high"
-                                android:paddingHorizontal="8dp"
-                                android:paddingVertical="4dp"
-                                android:textColor="@color/risk_high_text"
-                                android:textSize="11sp"
-                                android:textStyle="bold"
-                                android:visibility="gone" />
+                                <!-- Cross-lingual native gist -->
+                                <TextView
+                                    android:id="@+id/tvJudgeOriginalGist"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="5dp"
+                                    android:background="@drawable/bg_badge_neutral"
+                                    android:paddingHorizontal="8dp"
+                                    android:paddingVertical="4dp"
+                                    android:textColor="?attr/colorOnSurface"
+                                    android:textSize="11.5sp"
+                                    android:textStyle="bold"
+                                    android:visibility="gone" />
 
-                            <TextView
-                                android:id="@+id/tvJudgeSubtext"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="5dp"
-                                android:textColor="?attr/colorOnSurface"
-                                android:textSize="11.5sp" />
+                                <TextView
+                                    android:id="@+id/tvCautionBanner"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="5dp"
+                                    android:background="@drawable/bg_badge_risk_high"
+                                    android:paddingHorizontal="8dp"
+                                    android:paddingVertical="4dp"
+                                    android:textColor="@color/risk_high_text"
+                                    android:textSize="11.5sp"
+                                    android:textStyle="bold"
+                                    android:visibility="gone" />
 
-                            <TextView
-                                android:id="@+id/tvJudgeRiskReason"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="2dp"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="11sp" />
+                                <TextView
+                                    android:id="@+id/tvJudgeSubtext"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="5dp"
+                                    android:textColor="?attr/colorOnSurface"
+                                    android:textSize="12sp" />
 
-                            <TextView
-                                android:id="@+id/tvNoReplyHint"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="5dp"
-                                android:background="@drawable/bg_chip_recommended"
-                                android:paddingHorizontal="8dp"
-                                android:paddingVertical="4dp"
-                                android:textColor="?attr/colorOnPrimaryContainer"
-                                android:textSize="11sp"
-                                android:textStyle="bold"
-                                android:visibility="gone" />
+                                <TextView
+                                    android:id="@+id/tvJudgeRiskReason"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:textColor="?attr/colorOnSurfaceVariant"
+                                    android:textSize="11.5sp" />
+
+                                <TextView
+                                    android:id="@+id/tvNoReplyHint"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="5dp"
+                                    android:background="@drawable/bg_chip_recommended"
+                                    android:paddingHorizontal="8dp"
+                                    android:paddingVertical="4dp"
+                                    android:textColor="?attr/colorOnPrimaryContainer"
+                                    android:textSize="11.5sp"
+                                    android:textStyle="bold"
+                                    android:visibility="gone" />
+                            </LinearLayout>
                         </LinearLayout>
 
-                        <!-- User-confirmed light memory fact extraction panel -->
+                        <!-- Stage 2 Candidates list — ALWAYS FIRST PRIORITY right under Judge Card! -->
+                        <LinearLayout
+                            android:id="@+id/candidatesContainer"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:orientation="vertical" />
+
+                        <!-- Restrained User-Confirmed Fact Memory Strip (below candidates, never crowds first-screen replies) -->
                         <LinearLayout
                             android:id="@+id/factConfirmCard"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp"
+                            android:layout_marginTop="2dp"
+                            android:layout_marginBottom="4dp"
                             android:background="@drawable/bg_card"
                             android:orientation="vertical"
-                            android:paddingHorizontal="10dp"
+                            android:paddingHorizontal="11dp"
                             android:paddingVertical="7dp"
                             android:visibility="gone">
 
@@ -995,33 +1147,33 @@
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
                                     android:text="@string/ime_fact_title"
-                                    android:textColor="?attr/colorPrimary"
+                                    android:textColor="?attr/colorOnSurfaceVariant"
                                     android:textSize="11sp"
                                     android:textStyle="bold" />
 
                                 <TextView
                                     android:id="@+id/btnConfirmFacts"
                                     android:layout_width="wrap_content"
-                                    android:layout_height="24dp"
-                                    android:background="@drawable/bg_pill_primary"
+                                    android:layout_height="26dp"
+                                    android:background="@drawable/bg_chip_recommended"
                                     android:gravity="center"
-                                    android:paddingHorizontal="8dp"
+                                    android:paddingHorizontal="9dp"
                                     android:text="@string/ime_btn_confirm_facts"
-                                    android:textColor="?attr/colorOnPrimary"
-                                    android:textSize="10.5sp"
+                                    android:textColor="?attr/colorOnPrimaryContainer"
+                                    android:textSize="11sp"
                                     android:textStyle="bold" />
 
                                 <TextView
                                     android:id="@+id/btnDismissFacts"
                                     android:layout_width="wrap_content"
-                                    android:layout_height="24dp"
-                                    android:layout_marginStart="4dp"
-                                    android:background="@drawable/bg_pill_action"
+                                    android:layout_height="26dp"
+                                    android:layout_marginStart="5dp"
+                                    android:background="@drawable/bg_keycap_subtle"
                                     android:gravity="center"
-                                    android:paddingHorizontal="7dp"
+                                    android:paddingHorizontal="8dp"
                                     android:text="@string/ime_btn_ignore"
                                     android:textColor="?attr/colorOnSurfaceVariant"
-                                    android:textSize="10.5sp" />
+                                    android:textSize="11sp" />
                             </LinearLayout>
 
                             <HorizontalScrollView
@@ -1037,14 +1189,6 @@
                                     android:orientation="horizontal" />
                             </HorizontalScrollView>
                         </LinearLayout>
-
-                        <!-- Stage 2 Candidates list -->
-                        <LinearLayout
-                            android:id="@+id/candidatesContainer"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp"
-                            android:orientation="vertical" />
                     </LinearLayout>
                 </ScrollView>
             </LinearLayout>
@@ -1060,61 +1204,61 @@
 
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="33dp"
+                android:layout_height="36dp"
                 android:orientation="horizontal">
 
                 <TextView
                     android:id="@+id/btnAskFromInput"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:layout_marginEnd="4dp"
+                    android:layout_marginEnd="5dp"
                     android:layout_weight="1.15"
                     android:background="@drawable/bg_pill_primary"
                     android:gravity="center"
                     android:maxLines="1"
                     android:text="@string/ime_ask_from_input"
                     android:textColor="?attr/colorOnPrimary"
-                    android:textSize="11.5sp"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/btnAskVoice"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:layout_marginEnd="4dp"
+                    android:layout_marginEnd="5dp"
                     android:layout_weight="0.95"
-                    android:background="@drawable/bg_pill_action"
+                    android:background="@drawable/bg_keycap"
                     android:gravity="center"
                     android:maxLines="1"
                     android:text="@string/ime_ask_voice"
                     android:textColor="?attr/colorPrimary"
-                    android:textSize="11.5sp"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/btnAskClipboard"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:layout_marginEnd="4dp"
+                    android:layout_marginEnd="5dp"
                     android:layout_weight="1"
-                    android:background="@drawable/bg_pill_action"
+                    android:background="@drawable/bg_keycap"
                     android:gravity="center"
                     android:maxLines="1"
                     android:text="@string/ime_ask_clipboard"
                     android:textColor="?attr/colorOnSurface"
-                    android:textSize="11.5sp" />
+                    android:textSize="12sp" />
 
                 <TextView
                     android:id="@+id/btnAskScreenshot"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1.05"
-                    android:background="@drawable/bg_pill_action"
+                    android:background="@drawable/bg_keycap"
                     android:gravity="center"
                     android:maxLines="1"
                     android:text="@string/ime_ask_screenshot"
                     android:textColor="?attr/colorOnSurface"
-                    android:textSize="11.5sp"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -1122,17 +1266,17 @@
                 android:id="@+id/askLoadingContainer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="5dp"
+                android:layout_marginTop="6dp"
                 android:background="@drawable/bg_card"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingHorizontal="10dp"
-                android:paddingVertical="6dp"
+                android:paddingHorizontal="11dp"
+                android:paddingVertical="7dp"
                 android:visibility="gone">
 
                 <ProgressBar
-                    android:layout_width="15dp"
-                    android:layout_height="15dp"
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
                     android:indeterminate="true" />
 
                 <TextView
@@ -1145,13 +1289,13 @@
                     android:maxLines="1"
                     android:text="…"
                     android:textColor="?attr/colorPrimary"
-                    android:textSize="11.5sp"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/btnAskStop"
                     android:layout_width="wrap_content"
-                    android:layout_height="24dp"
+                    android:layout_height="26dp"
                     android:layout_marginStart="6dp"
                     android:background="@drawable/bg_badge_risk_high"
                     android:gravity="center"
@@ -1166,7 +1310,7 @@
                 android:id="@+id/askAiScrollView"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_marginTop="5dp"
+                android:layout_marginTop="6dp"
                 android:layout_weight="1"
                 android:fillViewport="false"
                 android:overScrollMode="never"
@@ -1177,16 +1321,70 @@
                     android:layout_height="wrap_content"
                     android:orientation="vertical">
 
-                    <TextView
-                        android:id="@+id/tvAskPlaceholder"
+                    <LinearLayout
+                        android:id="@+id/askEmptyCard"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:background="@drawable/bg_card"
-                        android:lineSpacingExtra="3dp"
-                        android:padding="12dp"
-                        android:text="随时向 AI 提问、解释报错或翻译截图——回答只展示在面板内，绝不发给聊天对象。"
-                        android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="11.5sp" />
+                        android:orientation="vertical"
+                        android:padding="13dp">
+
+                        <TextView
+                            android:id="@+id/tvAskPlaceholder"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:lineSpacingExtra="3dp"
+                            android:text="私密向 AI 提问、解读潜台词或翻译截图——回答只展示在面板内，绝不发给聊天对象。"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:textSize="12.5sp" />
+
+                        <LinearLayout
+                            android:id="@+id/askQuickPromptsRow"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/btnAskQuickSubtext"
+                                android:layout_width="0dp"
+                                android:layout_height="32dp"
+                                android:layout_marginEnd="6dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_chip_recommended"
+                                android:gravity="center"
+                                android:maxLines="1"
+                                android:text="@string/ime_ask_quick_subtext"
+                                android:textColor="?attr/colorOnPrimaryContainer"
+                                android:textSize="11.5sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/btnAskQuickTranslate"
+                                android:layout_width="0dp"
+                                android:layout_height="32dp"
+                                android:layout_marginEnd="6dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_keycap_subtle"
+                                android:gravity="center"
+                                android:maxLines="1"
+                                android:text="@string/ime_ask_quick_translate"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textSize="11.5sp" />
+
+                            <TextView
+                                android:id="@+id/btnAskQuickShorten"
+                                android:layout_width="0dp"
+                                android:layout_height="32dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_keycap_subtle"
+                                android:gravity="center"
+                                android:maxLines="1"
+                                android:text="@string/ime_ask_quick_shorten"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textSize="11.5sp" />
+                        </LinearLayout>
+                    </LinearLayout>
 
                     <LinearLayout
                         android:id="@+id/askAiMessagesContainer"
@@ -1206,7 +1404,7 @@
             android:clickable="true"
             android:focusable="true"
             android:orientation="vertical"
-            android:padding="10dp"
+            android:padding="12dp"
             android:visibility="gone">
 
             <LinearLayout
@@ -1221,26 +1419,26 @@
                     android:layout_weight="1"
                     android:text="@string/ime_picker_title"
                     android:textColor="?attr/colorOnSurface"
-                    android:textSize="12.5sp"
+                    android:textSize="13sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/btnCloseContextPicker"
                     android:layout_width="wrap_content"
-                    android:layout_height="26dp"
+                    android:layout_height="28dp"
                     android:background="@drawable/bg_pill_primary"
                     android:gravity="center"
-                    android:paddingHorizontal="10dp"
+                    android:paddingHorizontal="12dp"
                     android:text="@string/ime_picker_done"
                     android:textColor="?attr/colorOnPrimary"
-                    android:textSize="11sp"
+                    android:textSize="11.5sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
             <ScrollView
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="10dp"
                 android:layout_weight="1"
                 android:scrollbars="none">
 
@@ -1254,13 +1452,15 @@
                         android:layout_height="wrap_content"
                         android:text="@string/subtab_scenario_packs"
                         android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="11sp"
+                        android:textSize="11.5sp"
                         android:textStyle="bold" />
 
                     <HorizontalScrollView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="5dp"
+                        android:layout_marginTop="6dp"
+                        android:fadingEdgeLength="18dp"
+                        android:requiresFadingEdge="horizontal"
                         android:scrollbars="none">
 
                         <LinearLayout
@@ -1273,16 +1473,18 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
+                        android:layout_marginTop="12dp"
                         android:text="@string/subtab_target_personas"
                         android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="11sp"
+                        android:textSize="11.5sp"
                         android:textStyle="bold" />
 
                     <HorizontalScrollView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="5dp"
+                        android:layout_marginTop="6dp"
+                        android:fadingEdgeLength="18dp"
+                        android:requiresFadingEdge="horizontal"
                         android:scrollbars="none">
 
                         <LinearLayout
@@ -1295,12 +1497,12 @@
             </ScrollView>
         </LinearLayout>
 
-        <!-- AUTO COMPACT NUMERIC PAD (auto-shown for NUMBER / PHONE EditorInfo, hidden on text fields) -->
+        <!-- AUTO COMPACT NUMERIC PAD -->
         <LinearLayout
             android:id="@+id/numericPadContainer"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="?attr/colorSurfaceContainerLow"
+            android:background="?attr/cueCanvasBg"
             android:clickable="true"
             android:focusable="true"
             android:orientation="vertical"
@@ -1308,8 +1510,8 @@
 
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="26dp"
-                android:layout_marginBottom="5dp"
+                android:layout_height="28dp"
+                android:layout_marginBottom="6dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingHorizontal="2dp">
@@ -1321,19 +1523,19 @@
                     android:layout_weight="1"
                     android:text="@string/ime_numeric_pad_title"
                     android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="11sp"
+                    android:textSize="11.5sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/btnNumericExitToAi"
                     android:layout_width="wrap_content"
-                    android:layout_height="24dp"
-                    android:background="@drawable/bg_pill_action"
+                    android:layout_height="26dp"
+                    android:background="@drawable/bg_keycap_subtle"
                     android:gravity="center"
-                    android:paddingHorizontal="9dp"
+                    android:paddingHorizontal="10dp"
                     android:text="@string/ime_numeric_back_ai"
                     android:textColor="?attr/colorPrimary"
-                    android:textSize="10.5sp"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -1345,7 +1547,7 @@
                 android:orientation="vertical" />
         </LinearLayout>
 
-        <!-- INLINE COMPACT 5-IN-1 TARGET LANGUAGE MENU OVERLAY (Zero focus theft inside IME) -->
+        <!-- INLINE COMPACT 5-IN-1 TARGET LANGUAGE MENU OVERLAY -->
         <FrameLayout
             android:id="@+id/targetLangMenuOverlay"
             android:layout_width="match_parent"
@@ -1357,26 +1559,26 @@
 
             <LinearLayout
                 android:id="@+id/targetLangMenuCard"
-                android:layout_width="176dp"
+                android:layout_width="184dp"
                 android:layout_height="wrap_content"
                 android:layout_gravity="top|end"
                 android:layout_marginTop="2dp"
-                android:layout_marginEnd="50dp"
+                android:layout_marginEnd="48dp"
                 android:background="@drawable/bg_card"
                 android:clickable="true"
                 android:elevation="6dp"
                 android:focusable="true"
                 android:orientation="vertical"
-                android:padding="6dp">
+                android:padding="7dp">
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:paddingHorizontal="6dp"
-                    android:paddingBottom="4dp"
+                    android:paddingBottom="5dp"
                     android:text="@string/ime_target_lang_menu_title"
                     android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="10.5sp"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
 
                 <LinearLayout
@@ -1389,13 +1591,12 @@
     </FrameLayout>
 
     <!-- ===================================================================== -->
-    <!-- LAYER 3: RESULT/ASKAI COMFORTABLE 50dp VOICE BAR + MICRO-EDIT BAR     -->
-    <!-- (Hidden in Idle state where Giant Idle Hero Voice Panel takes focus)  -->
+    <!-- LAYER 3: COMPACT 46dp VOICE BAR (Result/AskAI) + 38dp KEYCAP EDIT BAR -->
     <!-- ===================================================================== -->
     <LinearLayout
         android:id="@+id/voiceThumbBar"
         android:layout_width="match_parent"
-        android:layout_height="50dp"
+        android:layout_height="46dp"
         android:layout_marginTop="6dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
@@ -1405,12 +1606,12 @@
         <LinearLayout
             android:id="@+id/voiceModeToggleGroup"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
-            android:layout_marginEnd="6dp"
-            android:background="@drawable/bg_pill_action"
+            android:layout_height="38dp"
+            android:layout_marginEnd="7dp"
+            android:background="@drawable/bg_segment_track"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:padding="2dp">
+            android:padding="2.5dp">
 
             <TextView
                 android:id="@+id/btnVoiceModeDirect"
@@ -1436,29 +1637,32 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Comfortable 50dp Hold-to-Talk voice capsule -->
+        <!-- Tactile Hold-to-Talk voice capsule -->
         <TextView
             android:id="@+id/btnHoldToTalk"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
             android:background="@drawable/bg_chip_recommended"
+            android:ellipsize="end"
             android:gravity="center"
             android:maxLines="1"
-            android:paddingHorizontal="10dp"
+            android:paddingHorizontal="12dp"
             android:text="@string/ime_hold_to_talk_direct"
             android:textColor="?attr/colorOnPrimaryContainer"
             android:textSize="13.5sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Collapsible Quick Punctuation & @ Mention Strip (0dp when collapsed, 32dp when toggled) -->
+    <!-- Collapsible Quick Punctuation & @ Mention Strip -->
     <HorizontalScrollView
         android:id="@+id/quickSymbolBar"
         android:layout_width="match_parent"
-        android:layout_height="32dp"
-        android:layout_marginTop="5dp"
+        android:layout_height="36dp"
+        android:layout_marginTop="6dp"
+        android:fadingEdgeLength="18dp"
         android:overScrollMode="never"
+        android:requiresFadingEdge="horizontal"
         android:scrollbars="none"
         android:visibility="gone">
 
@@ -1470,81 +1674,90 @@
             android:orientation="horizontal" />
     </HorizontalScrollView>
 
+    <!-- Tactile 38dp Keycap Bottom Micro-Edit Bar -->
     <LinearLayout
         android:id="@+id/bottomEditBar"
         android:layout_width="match_parent"
-        android:layout_height="30dp"
-        android:layout_marginTop="5dp"
+        android:layout_height="38dp"
+        android:layout_marginTop="6dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
         <TextView
             android:id="@+id/btnToggleSymbols"
-            android:layout_width="44dp"
+            android:layout_width="48dp"
             android:layout_height="match_parent"
-            android:layout_marginEnd="4dp"
-            android:background="@drawable/bg_pill_action"
+            android:layout_marginEnd="5dp"
+            android:background="@drawable/bg_keycap_subtle"
             android:gravity="center"
             android:text="@string/ime_btn_symbols"
             android:textColor="?attr/colorPrimary"
-            android:textSize="11sp"
+            android:textSize="12sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/btnUndoCommit"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_marginEnd="4dp"
+            android:layout_marginEnd="5dp"
             android:layout_weight="0.95"
-            android:background="@drawable/bg_pill_action"
+            android:background="@drawable/bg_keycap"
             android:gravity="center"
             android:text="@string/ime_btn_undo"
             android:textColor="?attr/colorOnSurface"
-            android:textSize="11sp" />
+            android:textSize="12sp" />
 
-        <TextView
+        <FrameLayout
             android:id="@+id/btnBackspace"
-            android:layout_width="42dp"
+            android:layout_width="46dp"
             android:layout_height="match_parent"
-            android:layout_marginEnd="4dp"
-            android:background="@drawable/bg_pill_action"
-            android:gravity="center"
-            android:text="⌫"
-            android:textColor="?attr/colorOnSurface"
-            android:textSize="13sp" />
+            android:layout_marginEnd="5dp"
+            android:background="@drawable/bg_keycap_subtle"
+            android:clickable="true"
+            android:contentDescription="Backspace"
+            android:focusable="true">
+
+            <ImageView
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:layout_gravity="center"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_backspace_key"
+                android:tint="?attr/colorOnSurface" />
+        </FrameLayout>
 
         <TextView
             android:id="@+id/btnClearInput"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_marginEnd="4dp"
+            android:layout_marginEnd="5dp"
             android:layout_weight="0.9"
-            android:background="@drawable/bg_pill_action"
+            android:background="@drawable/bg_keycap"
             android:gravity="center"
             android:text="@string/ime_btn_clear_input"
             android:textColor="?attr/colorOnSurface"
-            android:textSize="11sp" />
+            android:textSize="12sp" />
 
         <TextView
             android:id="@+id/btnSwitchKeyboard"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_marginEnd="4dp"
+            android:layout_marginEnd="5dp"
             android:layout_weight="1.1"
-            android:background="@drawable/bg_pill_action"
+            android:background="@drawable/bg_keycap"
             android:gravity="center"
             android:text="@string/ime_btn_switch_kb"
             android:textColor="?attr/colorOnSurface"
-            android:textSize="11sp" />
+            android:textSize="12sp" />
 
         <TextView
             android:id="@+id/btnOpenSettings"
-            android:layout_width="46dp"
+            android:layout_width="48dp"
             android:layout_height="match_parent"
-            android:background="@drawable/bg_pill_action"
+            android:background="@drawable/bg_keycap_subtle"
             android:gravity="center"
             android:text="@string/ime_btn_settings"
             android:textColor="?attr/colorOnSurfaceVariant"
-            android:textSize="11sp" />
+            android:textSize="12sp" />
     </LinearLayout>
 </LinearLayout>
