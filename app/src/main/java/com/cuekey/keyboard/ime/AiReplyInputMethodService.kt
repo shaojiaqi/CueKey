@@ -272,9 +272,14 @@ class AiReplyInputMethodService : InputMethodService() {
     private lateinit var tvJudgeRiskReason: TextView
     private lateinit var tvNoReplyHint: TextView
     private lateinit var factConfirmCard: LinearLayout
+    private lateinit var factConfirmHeader: LinearLayout
+    private lateinit var tvFactSummaryTitle: TextView
+    private lateinit var btnToggleFactPreview: TextView
+    private lateinit var factConfirmBody: LinearLayout
     private lateinit var factChipsContainer: LinearLayout
     private lateinit var btnConfirmFacts: TextView
     private lateinit var btnDismissFacts: TextView
+    private var lastCoolDownRecallTapMs: Long = 0L
     private lateinit var candidatesContainer: LinearLayout
 
     // Ask AI mode views
@@ -473,9 +478,9 @@ class AiReplyInputMethodService : InputMethodService() {
             contextPickerOverlay.visibility = View.GONE
             targetLangMenuOverlay.visibility = View.GONE
         }
-        // Schedule delayed release of heavy native OCR / local ASR engines after 45s idle
+        // Schedule delayed release of heavy native OCR / local ASR engines off Main Thread after 45s idle
         idleReleaseJob?.cancel()
-        idleReleaseJob = serviceScope.launch {
+        idleReleaseJob = serviceScope.launch(Dispatchers.IO) {
             delay(45_000L)
             OfflineScreenshotOcrEngine.release()
             LocalSenseVoiceRecognizer.release()
@@ -488,13 +493,17 @@ class AiReplyInputMethodService : InputMethodService() {
         super.onTrimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
             observability.onAppBackgrounded()
-            SharedHttpClients.evictIdleConnections()
+            serviceScope.launch(Dispatchers.IO) {
+                SharedHttpClients.evictIdleConnections()
+            }
         }
         if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
             InMemoryScreenshotCache.clear()
-            OfflineScreenshotOcrEngine.release()
             judgeCache.clear()
-            LocalSenseVoiceRecognizer.release()
+            serviceScope.launch(Dispatchers.IO) {
+                OfflineScreenshotOcrEngine.release()
+                LocalSenseVoiceRecognizer.release()
+            }
         }
     }
 
@@ -706,6 +715,10 @@ class AiReplyInputMethodService : InputMethodService() {
         tvJudgeRiskReason = view.findViewById(R.id.tvJudgeRiskReason)
         tvNoReplyHint = view.findViewById(R.id.tvNoReplyHint)
         factConfirmCard = view.findViewById(R.id.factConfirmCard)
+        factConfirmHeader = view.findViewById(R.id.factConfirmHeader)
+        tvFactSummaryTitle = view.findViewById(R.id.tvFactSummaryTitle)
+        btnToggleFactPreview = view.findViewById(R.id.btnToggleFactPreview)
+        factConfirmBody = view.findViewById(R.id.factConfirmBody)
         factChipsContainer = view.findViewById(R.id.factChipsContainer)
         btnConfirmFacts = view.findViewById(R.id.btnConfirmFacts)
         btnDismissFacts = view.findViewById(R.id.btnDismissFacts)
@@ -753,10 +766,18 @@ class AiReplyInputMethodService : InputMethodService() {
         ImeHaptics.attachPressScale(cardIdleIcebreaker)
         ImeHaptics.attachPressScale(btnToggleSymbols, 0.95f)
         ImeHaptics.attachPressScale(btnUndoCommit, 0.97f)
-        ImeHaptics.attachPressScale(btnBackspace, 0.95f)
         ImeHaptics.attachPressScale(btnClearInput, 0.97f)
         ImeHaptics.attachPressScale(btnSwitchKeyboard, 0.97f)
         ImeHaptics.attachPressScale(btnOpenSettings, 0.95f)
+        factConfirmHeader.setOnClickListener {
+            ImeHaptics.subtleTick(it)
+            val showBody = factConfirmBody.visibility != View.VISIBLE
+            factConfirmBody.visibility = if (showBody) View.VISIBLE else View.GONE
+            btnToggleFactPreview.text = if (showBody) "收起 ▴" else "查看确认 ▾"
+            if (showBody) {
+                panelScrollView.post { panelScrollView.fullScroll(View.FOCUS_DOWN) }
+            }
+        }
 
         btnModeReply.setOnClickListener {
             ImeHaptics.subtleTick(it)
@@ -1120,6 +1141,7 @@ class AiReplyInputMethodService : InputMethodService() {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     v.isPressed = true
+                    v.animate().scaleX(0.95f).scaleY(0.95f).setDuration(70L).start()
                     ImeHaptics.keyTap(v)
                     performSingleBackspace()
                     backspaceRepeatJob?.cancel()
@@ -1137,6 +1159,7 @@ class AiReplyInputMethodService : InputMethodService() {
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     v.isPressed = false
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(130L).start()
                     backspaceRepeatJob?.cancel()
                     backspaceRepeatJob = null
                     true
@@ -1155,7 +1178,8 @@ class AiReplyInputMethodService : InputMethodService() {
             contextSummary = lastContextText.take(60),
             riskScore = judge?.risk ?: 6,
             riskReason = judge?.riskReason.orEmpty(),
-            personaName = personaName
+            personaName = personaName,
+            persistToDisk = !isIncognitoInputField()
         )
         if (draft.isNotEmpty()) {
             clearCurrentInputField()
@@ -1167,6 +1191,13 @@ class AiReplyInputMethodService : InputMethodService() {
 
     private fun handleRecallCoolDownHold() {
         val item = com.cuekey.keyboard.core.CoolDownHoldStore.peek() ?: return
+        val now = System.currentTimeMillis()
+        if (!item.isCoolDownComplete(now) && now - lastCoolDownRecallTapMs > 4_000L) {
+            lastCoolDownRecallTapMs = now
+            setReplyStatusBanner("仍在冷静倒计时内（${item.formatCountdownLabel(now)}），再点一次「回看」确认提前取回")
+            return
+        }
+        lastCoolDownRecallTapMs = 0L
         com.cuekey.keyboard.core.CoolDownHoldStore.clear()
         refreshCoolDownIdleBanner()
         if (item.draftText.isNotEmpty()) {
@@ -1675,6 +1706,15 @@ class AiReplyInputMethodService : InputMethodService() {
         setAskLoading(false)
         renderAskAiHistory()
         tvAskHeaderStatus.text = "已开启新对话"
+    }
+
+    private fun isIncognitoInputField(): Boolean {
+        val info = currentInputEditorInfo ?: return false
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            (info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
+        } else {
+            false
+        }
     }
 
     private fun isSensitivePasswordInputField(): Boolean {
@@ -2369,8 +2409,9 @@ class AiReplyInputMethodService : InputMethodService() {
                     useOneTapCapture -> {
                         val frame = captureOneTapInMemoryScreenshot()
                         val safeSnapshot = InMemoryScreenshotCache.borrowSnapshot()
-                        bitmap = safeSnapshot?.value ?: frame.value
-                        ownedLocally = safeSnapshot != null
+                            ?: throw IllegalStateException("内存截屏缓存已失效，请重新点「读截图」。")
+                        bitmap = safeSnapshot.value
+                        ownedLocally = true
                         displayName = "一键内存截屏"
                         capturedAtMs = frame.capturedAtMs
                         sourceIsInMemory = true
@@ -2975,7 +3016,7 @@ class AiReplyInputMethodService : InputMethodService() {
                 }
             }
 
-            if (voiceSessionSeq.get() != token || !isRecordingCloudVoice) {
+            if (voiceSessionSeq.get() != token) {
                 if (startResult.isSuccess) {
                     voiceRecorder.cancelAsync()
                 }
@@ -2992,7 +3033,9 @@ class AiReplyInputMethodService : InputMethodService() {
     }
 
     private fun finishCloudVoiceRecording(cancelled: Boolean) {
-        voiceSessionSeq.incrementAndGet()
+        if (cancelled) {
+            voiceSessionSeq.incrementAndGet()
+        }
         isRecordingCloudVoice = false
         val target = voiceTarget
         val refineBase = pendingVoiceRefineBase
@@ -3452,9 +3495,9 @@ class AiReplyInputMethodService : InputMethodService() {
         heroVoiceWaveform.setBarColor(warnText)
         heroVoiceWaveform.setIdle()
         tvHeroVoiceTitle.setTextColor(warnText)
-        tvHeroVoiceTitle.text = banner.title
+        tvHeroVoiceTitle.text = reason.take(26)
         tvHeroVoiceSub.setTextColor(warnText)
-        tvHeroVoiceSub.text = banner.subtitle
+        tvHeroVoiceSub.text = "长按说话（至少 0.4 秒）· 松手即刻上屏"
         tvHeroVoiceBadge.setTextColor(warnText)
         tvHeroVoiceBadge.text = banner.badge
 
@@ -3527,7 +3570,11 @@ class AiReplyInputMethodService : InputMethodService() {
         tvHeroVoiceSub.setTextColor(onPrimaryContainer)
         tvHeroVoiceSub.text = subText
         tvHeroVoiceBadge.setTextColor(onPrimaryContainer)
-        tvHeroVoiceBadge.text = themedContext.getString(R.string.ime_voice_vad_badge)
+        tvHeroVoiceBadge.text = when (repository.getConfig().voiceEngineType) {
+            VoiceEngineType.LOCAL_SHERPA_SENSEVOICE -> "本地离线 · 静音保护"
+            VoiceEngineType.SYSTEM_ON_DEVICE -> "系统离线 · 静音保护"
+            VoiceEngineType.CLOUD_ASR -> "静音跳过 · 云端识别"
+        }
     }
 
     private fun setStatusBannerForActiveMode(msg: String) {
@@ -3879,6 +3926,12 @@ class AiReplyInputMethodService : InputMethodService() {
 
     private fun renderExtractedFactsCard(facts: List<String>) {
         pendingFactSelections.clear()
+        factConfirmBody.visibility = View.GONE
+        btnToggleFactPreview.text = "查看确认 ▾"
+        if (isIncognitoInputField()) {
+            factConfirmCard.visibility = View.GONE
+            return
+        }
         val persona = repository.getActivePersona()
         if (facts.isEmpty() || !ContactPersonaMatcher.canWriteFactsToPersona(persona, lastScreenshotDetectedContactName)) {
             factConfirmCard.visibility = View.GONE
@@ -3890,6 +3943,12 @@ class AiReplyInputMethodService : InputMethodService() {
             return
         }
         for (f in filtered) pendingFactSelections[f] = true
+        val firstSnippet = filtered.first().take(12)
+        tvFactSummaryTitle.text = if (filtered.size == 1) {
+            "发现对象新信息：「$firstSnippet」"
+        } else {
+            "发现 ${filtered.size} 条对象新信息（「$firstSnippet」等）"
+        }
         factConfirmCard.visibility = View.VISIBLE
         renderFactChips()
     }
@@ -4048,7 +4107,7 @@ class AiReplyInputMethodService : InputMethodService() {
                         setTypeface(null, android.graphics.Typeface.BOLD)
                     }
                     isRecommended -> {
-                        setBackgroundResource(R.drawable.bg_chip_recommended_outline)
+                        setBackgroundResource(R.drawable.bg_chip_default)
                         setTextColor(colorOnPrimaryContainer)
                     }
                     else -> {
@@ -4111,7 +4170,7 @@ class AiReplyInputMethodService : InputMethodService() {
 
         val voiceBtn = TextView(themedContext).apply {
             val listeningRefine = (isListeningVoice || isRecordingCloudVoice) && voiceTarget == VoiceTarget.REFINE_REPLY
-            text = if (listeningRefine) "● 完成语音" else "🎤 语音改"
+            text = if (listeningRefine) "● 完成语音" else "语音改"
             textSize = 11f
             setPadding((9 * dp).toInt(), (3 * dp).toInt(), (9 * dp).toInt(), (3 * dp).toInt())
             if (listeningRefine) {
@@ -4307,6 +4366,8 @@ class AiReplyInputMethodService : InputMethodService() {
     }
 
     private fun readCurrentInputFieldText(): String {
+        // Unified zero-bypass guard: NEVER read text from password input fields into cloud/disk paths
+        if (isSensitivePasswordInputField()) return ""
         val ic = currentInputConnection ?: return ""
         val before = ic.getTextBeforeCursor(500, 0)?.toString().orEmpty()
         val after = ic.getTextAfterCursor(500, 0)?.toString().orEmpty()

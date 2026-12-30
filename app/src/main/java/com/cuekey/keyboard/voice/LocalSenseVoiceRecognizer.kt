@@ -37,6 +37,9 @@ object LocalSenseVoiceRecognizer {
     @Volatile
     private var cachedModelType: LocalAsrModelType? = null
 
+    private var inFlightCount: Int = 0
+    private var pendingRelease: Boolean = false
+
     val isLoaded: Boolean
         get() = cachedRecognizer != null
 
@@ -134,11 +137,13 @@ object LocalSenseVoiceRecognizer {
         val modelFile = LocalAsrModelManager.getModelFile(modelDir, modelType)
         val tokensFile = LocalAsrModelManager.getTokensFile(modelDir, modelType)
 
+        var acquiredRecognizer: OfflineRecognizer? = null
         try {
             var coldLoaded = false
             val recognizer = synchronized(lock) {
+                pendingRelease = false
                 val existing = cachedRecognizer
-                if (existing != null &&
+                val chosen = if (existing != null &&
                     cachedModelType == modelType &&
                     cachedModelPath == modelFile.absolutePath
                 ) {
@@ -164,10 +169,13 @@ object LocalSenseVoiceRecognizer {
                         cachedModelType = modelType
                     }
                 }
+                inFlightCount++
+                chosen
             }
+            acquiredRecognizer = recognizer
 
             val startNs = System.nanoTime()
-            val rawText = synchronized(lock) {
+            val rawText = synchronized(decodeLock) {
                 val stream = recognizer.createStream()
                 try {
                     stream.acceptWaveform(samples, sampleRate)
@@ -200,21 +208,53 @@ object LocalSenseVoiceRecognizer {
             Result.failure(IllegalStateException("当前设备架构暂不支持本地 Sherpa-ONNX 推理库：${e.message}"))
         } catch (e: Exception) {
             Result.failure(IllegalStateException("本地语音识别失败：${e.message ?: "未知错误"}"))
+        } finally {
+            acquiredRecognizer?.let { releaseRecognizerRef(it) }
+        }
+    }
+
+    private val decodeLock = Any()
+
+    private fun releaseRecognizerRef(recognizer: OfflineRecognizer) {
+        val toRelease: OfflineRecognizer? = synchronized(lock) {
+            inFlightCount = (inFlightCount - 1).coerceAtLeast(0)
+            if (pendingRelease && inFlightCount == 0 && cachedRecognizer === recognizer) {
+                pendingRelease = false
+                cachedRecognizer = null
+                cachedModelPath = null
+                cachedModelType = null
+                recognizer
+            } else {
+                null
+            }
+        }
+        try {
+            toRelease?.release()
+        } catch (_: Exception) {
         }
     }
 
     /**
-     * Releases native ONNX runtime memory cleanly (called when deleting or replacing a model).
+     * Releases native ONNX runtime memory cleanly without blocking on an in-flight decode.
+     * If recognition is currently active, defers native release until decoding finishes.
      */
     fun release() {
-        synchronized(lock) {
-            try {
-                cachedRecognizer?.release()
-            } catch (_: Exception) {
+        val toRelease: OfflineRecognizer? = synchronized(lock) {
+            if (inFlightCount > 0) {
+                pendingRelease = true
+                null
+            } else {
+                pendingRelease = false
+                val rec = cachedRecognizer
+                cachedRecognizer = null
+                cachedModelPath = null
+                cachedModelType = null
+                rec
             }
-            cachedRecognizer = null
-            cachedModelPath = null
-            cachedModelType = null
+        }
+        try {
+            toRelease?.release()
+        } catch (_: Exception) {
         }
     }
 }

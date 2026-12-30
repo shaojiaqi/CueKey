@@ -106,10 +106,10 @@
                 android:layout_width="wrap_content"
                 android:layout_height="32dp"
                 android:layout_marginStart="5dp"
-                android:background="@drawable/bg_keycap_subtle"
+                android:background="@drawable/bg_chip_default"
                 android:gravity="center"
-                android:paddingHorizontal="8dp"
-                android:text="@string/ime_btn_clear"
+                android:paddingHorizontal="9dp"
+                android:text="清面板"
                 android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="11.5sp" />
         </LinearLayout>
@@ -933,24 +933,26 @@
                     </HorizontalScrollView>
                 </LinearLayout>
 
-                <!-- Scrollable Result Content (clipToPadding=false + vertical fade prevents 3rd candidate clipping) -->
-                <ScrollView
-                    android:id="@+id/panelScrollView"
+                <!-- Scrollable Result Content wrapped with true 22dp bottom gradient scrim (zero guillotine cut!) -->
+                <FrameLayout
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
-                    android:layout_weight="1"
-                    android:clipToPadding="false"
-                    android:fadingEdgeLength="16dp"
-                    android:fillViewport="false"
-                    android:overScrollMode="never"
-                    android:paddingBottom="16dp"
-                    android:requiresFadingEdge="vertical"
-                    android:scrollbars="vertical">
+                    android:layout_weight="1">
 
-                    <LinearLayout
+                    <ScrollView
+                        android:id="@+id/panelScrollView"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical">
+                        android:layout_height="match_parent"
+                        android:clipToPadding="false"
+                        android:fillViewport="true"
+                        android:overScrollMode="never"
+                        android:paddingBottom="22dp"
+                        android:scrollbars="none">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical">
 
                         <!-- Actionable Self-Healing Error / Guidance Card -->
                         <LinearLayout
@@ -1126,7 +1128,8 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:textColor="?attr/colorOnSurfaceVariant"
-                                    android:textSize="10sp" />
+                                    android:textSize="10sp"
+                                    android:visibility="gone" />
                             </LinearLayout>
 
                             <!-- Always-visible 1-line Taboo reminder (stays visible even when Co-Edit drawer expands!) -->
@@ -1245,7 +1248,7 @@
                             android:layout_marginTop="6dp"
                             android:orientation="vertical" />
 
-                        <!-- Restrained User-Confirmed Fact Memory Strip (below candidates, never crowds first-screen replies) -->
+                        <!-- Restrained User-Confirmed Fact Memory Strip (collapsed 1-line summary by default — ZERO blind writes!) -->
                         <LinearLayout
                             android:id="@+id/factConfirmCard"
                             android:layout_width="match_parent"
@@ -1259,60 +1262,104 @@
                             android:visibility="gone">
 
                             <LinearLayout
+                                android:id="@+id/factConfirmHeader"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
+                                android:clickable="true"
+                                android:focusable="true"
                                 android:gravity="center_vertical"
                                 android:orientation="horizontal">
 
                                 <TextView
+                                    android:id="@+id/tvFactSummaryTitle"
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
+                                    android:ellipsize="end"
+                                    android:maxLines="1"
                                     android:text="@string/ime_fact_title"
                                     android:textColor="?attr/colorOnSurfaceVariant"
-                                    android:textSize="11sp"
+                                    android:textSize="11.5sp"
                                     android:textStyle="bold" />
 
                                 <TextView
-                                    android:id="@+id/btnConfirmFacts"
+                                    android:id="@+id/btnToggleFactPreview"
                                     android:layout_width="wrap_content"
-                                    android:layout_height="26dp"
-                                    android:background="@drawable/bg_chip_recommended"
-                                    android:gravity="center"
-                                    android:paddingHorizontal="9dp"
-                                    android:text="@string/ime_btn_confirm_facts"
-                                    android:textColor="?attr/colorOnPrimaryContainer"
-                                    android:textSize="11sp"
-                                    android:textStyle="bold" />
-
-                                <TextView
-                                    android:id="@+id/btnDismissFacts"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="26dp"
-                                    android:layout_marginStart="5dp"
-                                    android:background="@drawable/bg_keycap_subtle"
+                                    android:layout_height="24dp"
+                                    android:background="@drawable/bg_badge_neutral"
                                     android:gravity="center"
                                     android:paddingHorizontal="8dp"
-                                    android:text="@string/ime_btn_ignore"
-                                    android:textColor="?attr/colorOnSurfaceVariant"
-                                    android:textSize="11sp" />
+                                    android:text="查看确认 ▾"
+                                    android:textColor="?attr/colorPrimary"
+                                    android:textSize="11sp"
+                                    android:textStyle="bold" />
                             </LinearLayout>
 
-                            <HorizontalScrollView
+                            <LinearLayout
+                                android:id="@+id/factConfirmBody"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="5dp"
-                                android:scrollbars="none">
+                                android:layout_marginTop="6dp"
+                                android:orientation="vertical"
+                                android:visibility="gone">
+
+                                <HorizontalScrollView
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:scrollbars="none">
+
+                                    <LinearLayout
+                                        android:id="@+id/factChipsContainer"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:orientation="horizontal" />
+                                </HorizontalScrollView>
 
                                 <LinearLayout
-                                    android:id="@+id/factChipsContainer"
-                                    android:layout_width="wrap_content"
+                                    android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
-                                    android:orientation="horizontal" />
-                            </HorizontalScrollView>
+                                    android:layout_marginTop="6dp"
+                                    android:gravity="end"
+                                    android:orientation="horizontal">
+
+                                    <TextView
+                                        android:id="@+id/btnDismissFacts"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="26dp"
+                                        android:layout_marginEnd="6dp"
+                                        android:background="@drawable/bg_keycap_subtle"
+                                        android:gravity="center"
+                                        android:paddingHorizontal="9dp"
+                                        android:text="@string/ime_btn_ignore"
+                                        android:textColor="?attr/colorOnSurfaceVariant"
+                                        android:textSize="11sp" />
+
+                                    <TextView
+                                        android:id="@+id/btnConfirmFacts"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="26dp"
+                                        android:background="@drawable/bg_chip_recommended"
+                                        android:gravity="center"
+                                        android:paddingHorizontal="10dp"
+                                        android:text="@string/ime_btn_confirm_facts"
+                                        android:textColor="?attr/colorOnPrimaryContainer"
+                                        android:textSize="11sp"
+                                        android:textStyle="bold" />
+                                </LinearLayout>
+                            </LinearLayout>
                         </LinearLayout>
                     </LinearLayout>
                 </ScrollView>
+
+                    <!-- True bottom gradient fade matching canvas color -->
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="20dp"
+                        android:layout_gravity="bottom"
+                        android:background="@drawable/bg_scroll_bottom_fade"
+                        android:clickable="false"
+                        android:focusable="false" />
+                </FrameLayout>
             </LinearLayout>
         </LinearLayout>
 
@@ -1434,13 +1481,14 @@
                 android:layout_height="0dp"
                 android:layout_marginTop="6dp"
                 android:layout_weight="1"
-                android:fillViewport="false"
+                android:fillViewport="true"
                 android:overScrollMode="never"
                 android:scrollbars="vertical">
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
                     android:orientation="vertical">
 
                     <LinearLayout
@@ -1893,10 +1941,10 @@
 
         <FrameLayout
             android:id="@+id/btnBackspace"
-            android:layout_width="46dp"
+            android:layout_width="50dp"
             android:layout_height="match_parent"
             android:layout_marginEnd="5dp"
-            android:background="@drawable/bg_keycap_subtle"
+            android:background="@drawable/bg_keycap"
             android:clickable="true"
             android:contentDescription="Backspace"
             android:focusable="true">
@@ -1927,8 +1975,8 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_marginEnd="5dp"
-            android:layout_weight="1.1"
-            android:background="@drawable/bg_keycap"
+            android:layout_weight="0.95"
+            android:background="@drawable/bg_keycap_subtle"
             android:gravity="center"
             android:text="@string/ime_btn_switch_kb"
             android:textColor="?attr/colorOnSurface"

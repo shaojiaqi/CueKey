@@ -70,7 +70,7 @@ JSON 字段规范：
   "riskReason": "用${uiLangName}写一句话雷区提示（<= 34 字，明确指出不能踩什么坑，包含过时时间词提醒）",
   "pacing": "从以下选项中精确选 1 项：$pacings",
   "recommendedTones": ["从以下档位中选 1 到 2 个最稳妥档位：$tones"],
-  "extractedFacts": ["可选：用${uiLangName}提取对方的具体新事实，每条<=16字；涉及相对时间必须换算为绝对日期（如把昨天说的「明天去医院」写成「12月24日去医院」）；没有则返回 []"]
+  "extractedFacts": ["可选：仅提取对方长期稳定的偏好/忌口/身份/重要纪念日（每条<=16字）；严禁提取单次临时邀约或当天琐事（如「这周想看展」「今天加班」），没有长期事实务必返回 []"]
 }
 """.trimIndent()
     }
@@ -391,6 +391,18 @@ $modeInstruction
         } else {
             ""
         }
+        val cautionLine = judge.cautionBanner?.takeIf { it.isNotBlank() }?.let { "\n- 特别警戒：$it" }.orEmpty()
+        val mirrorBlock = if (scenarioPack.id != BuiltInScenarioPacks.ID_AI_PROMPT && contextText.isNotBlank()) {
+            ConversationMirrorAnalyzer.analyze(
+                contextText = contextText,
+                riskScore = judge.risk,
+                intentLabel = judge.intent
+            )?.let { m ->
+                "\n【镜像刻度尺（微调仍须遵守）】\n- ${m.promptDirective}"
+            }.orEmpty()
+        } else {
+            ""
+        }
         return """
 【真实时间锚点】
 ${timeAnchor.formatPromptHeader()}
@@ -401,7 +413,7 @@ ${formatSelfProfile(selfProfile)}
 ${formatPersona(persona)}$knowledgeBlock
 
 【已复用研判结论】
-- 意图：${judge.intent}｜${judge.riskLabel}：${judge.risk}/9（${judge.riskReason}）｜节奏：${judge.pacing}
+- 意图：${judge.intent}｜${judge.riskLabel}：${judge.risk}/9（${judge.riskReason}）｜节奏：${judge.pacing}$cautionLine$mirrorBlock
 
 【待改写的基准回复】
 $baseReply

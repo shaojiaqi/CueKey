@@ -55,24 +55,26 @@ data class CoolDownHoldItem(
 
 object CoolDownHoldStore {
 
-    private const val PREFS_NAME = "cuekey_cooldown_hold"
-    private const val KEY_ACTIVE_HOLD = "active_hold_json"
+    private const val LEGACY_PREFS_NAME = "cuekey_cooldown_hold"
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     @Volatile
-    private var prefs: SharedPreferences? = null
+    private var secureRepo: com.cuekey.keyboard.storage.SecurePrefsRepository? = null
 
     @Volatile
     private var activeHold: CoolDownHoldItem? = null
 
     @Synchronized
     fun init(context: Context) {
-        if (prefs != null) return
-        val p = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs = p
+        if (secureRepo != null) return
+        val appCtx = context.applicationContext
+        val repo = com.cuekey.keyboard.storage.SecurePrefsRepository.getInstance(appCtx)
+        secureRepo = repo
+        // Remove any legacy plaintext cooldown prefs file so sensitive drafts stay encrypted only
+        runCatching { appCtx.deleteSharedPreferences(LEGACY_PREFS_NAME) }
         if (activeHold == null) {
-            val raw = p.getString(KEY_ACTIVE_HOLD, null)
+            val raw = runCatching { repo.getCoolDownHoldJson() }.getOrNull()
             if (!raw.isNullOrBlank()) {
                 activeHold = runCatching { json.decodeFromString<CoolDownHoldItem>(raw) }.getOrNull()
             }
@@ -87,7 +89,8 @@ object CoolDownHoldStore {
         riskReason: String,
         personaName: String,
         nowMs: Long = System.currentTimeMillis(),
-        durationMs: Long = CoolDownHoldItem.DEFAULT_HOLD_DURATION_MS
+        durationMs: Long = CoolDownHoldItem.DEFAULT_HOLD_DURATION_MS,
+        persistToDisk: Boolean = true
     ): CoolDownHoldItem {
         val item = CoolDownHoldItem(
             draftText = draftText.trim(),
@@ -99,7 +102,7 @@ object CoolDownHoldStore {
             releaseAtMs = nowMs + durationMs.coerceAtLeast(1_000L)
         )
         activeHold = item
-        persistLocked(item)
+        if (persistToDisk) persistLocked(item)
         return item
     }
 
@@ -121,12 +124,12 @@ object CoolDownHoldStore {
     }
 
     private fun persistLocked(item: CoolDownHoldItem?) {
-        val p = prefs ?: return
+        val repo = secureRepo ?: return
         runCatching {
             if (item == null) {
-                p.edit().remove(KEY_ACTIVE_HOLD).apply()
+                repo.saveCoolDownHoldJson(null)
             } else {
-                p.edit().putString(KEY_ACTIVE_HOLD, json.encodeToString(item)).apply()
+                repo.saveCoolDownHoldJson(json.encodeToString(item))
             }
         }
     }

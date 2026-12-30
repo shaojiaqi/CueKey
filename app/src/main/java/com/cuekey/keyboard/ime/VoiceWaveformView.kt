@@ -4,16 +4,19 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.View
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.sin
 
 /**
  * Lightweight, zero-allocation live voice waveform visualizer for CueKey Hero Voice Panel.
- * - IDLE: crisp symmetric minimal acoustic emblem (zero background animation / 0% CPU).
- * - RECORDING: smoothly animates 11 organic bars driven by real-time PCM loudness level01.
- * - CANCELLING: compressed muted bars signaling release-to-cancel.
+ * - Frame-rate independent (dt-normalized via SystemClock.uptimeMillis) so 60Hz, 90Hz, and
+ *   120Hz displays render identical smooth organic motion.
+ * - Smoothly settles back into the sculpted idle acoustic emblem when stopping.
  */
 class VoiceWaveformView @JvmOverloads constructor(
     context: Context,
@@ -36,24 +39,33 @@ class VoiceWaveformView @JvmOverloads constructor(
     private var phase = 0f
     private var currentLevel = 0f
     private var animRunning = false
+    private var lastFrameMs = 0L
 
     private val frameRunnable = object : Runnable {
         override fun run() {
-            if (!animRunning || mode == Mode.IDLE) return
-            phase += 0.14f
-            updateBarTargets()
+            if (!animRunning) return
+            val nowMs = SystemClock.uptimeMillis()
+            val dtSec = if (lastFrameMs == 0L) 0.016f else ((nowMs - lastFrameMs).coerceIn(4L, 48L) / 1000f)
+            lastFrameMs = nowMs
+
+            if (mode != Mode.IDLE) {
+                phase += 8.2f * dtSec
+                updateBarTargets()
+            }
+            // Frame-rate independent exponential smoothing (~12/sec convergence)
+            val alpha = 1f - exp(-12f * dtSec)
             var needsMore = false
             for (i in 0 until barCount) {
                 val diff = targetHeights[i] - barHeights[i]
-                barHeights[i] += diff * 0.22f
-                if (kotlin.math.abs(diff) > 0.006f) needsMore = true
+                barHeights[i] += diff * alpha
+                if (abs(diff) > 0.006f) needsMore = true
             }
             invalidate()
             if (mode != Mode.IDLE || needsMore) {
-                // Run at full native display refresh rate (120Hz on Pixel 8) with zero per-frame allocations
                 postOnAnimation(this)
             } else {
                 animRunning = false
+                lastFrameMs = 0L
             }
         }
     }
@@ -73,15 +85,23 @@ class VoiceWaveformView @JvmOverloads constructor(
     }
 
     fun setIdle() {
+        val wasActive = mode != Mode.IDLE
         mode = Mode.IDLE
         currentLevel = 0f
-        animRunning = false
-        removeCallbacks(frameRunnable)
         for (i in 0 until barCount) {
-            barHeights[i] = idleProfile[i] * 0.78f
-            targetHeights[i] = barHeights[i]
+            targetHeights[i] = idleProfile[i] * 0.78f
+            if (!wasActive) {
+                barHeights[i] = targetHeights[i]
+            }
         }
-        invalidate()
+        if (wasActive && isAttachedToWindow) {
+            ensureAnimating()
+        } else {
+            animRunning = false
+            lastFrameMs = 0L
+            removeCallbacks(frameRunnable)
+            invalidate()
+        }
     }
 
     fun setRecordingLevel(level01: Float) {
@@ -103,6 +123,7 @@ class VoiceWaveformView @JvmOverloads constructor(
     private fun ensureAnimating() {
         if (!animRunning) {
             animRunning = true
+            lastFrameMs = SystemClock.uptimeMillis()
             removeCallbacks(frameRunnable)
             postOnAnimation(frameRunnable)
         }
@@ -144,6 +165,7 @@ class VoiceWaveformView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         animRunning = false
+        lastFrameMs = 0L
         removeCallbacks(frameRunnable)
         super.onDetachedFromWindow()
     }

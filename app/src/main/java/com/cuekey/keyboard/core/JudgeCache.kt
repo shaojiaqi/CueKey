@@ -43,6 +43,12 @@ class JudgeCache(
     fun put(key: String, result: JudgeResult) {
         pruneExpired()
         entries[key] = Entry(result.copy(fromCache = false), nowProvider())
+        if (entries.size > MAX_ENTRIES) {
+            val oldestKey = entries.entries.minByOrNull { it.value.storedAtMs }?.key
+            if (oldestKey != null && oldestKey != key) {
+                entries.remove(oldestKey)
+            }
+        }
     }
 
     fun clear() {
@@ -67,5 +73,6 @@ class JudgeCache(
 
     companion object {
         const val DEFAULT_TTL_MS = 5 * 60 * 1000L // 5 minutes
+        const val MAX_ENTRIES = 24
     }
 }

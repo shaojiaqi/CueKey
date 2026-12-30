@@ -43,8 +43,9 @@ class PcmWavVoiceRecorder(context: Context? = null) {
     @Volatile
     private var audioRecord: AudioRecord? = null
 
-    @Volatile
+    private val releaseLock = Any()
     private var deferredReleaseRecorder: AudioRecord? = null
+    private var workerFinished: Boolean = true
 
     @Volatile
     private var workerThread: Thread? = null
@@ -110,6 +111,10 @@ class PcmWavVoiceRecorder(context: Context? = null) {
         try {
             recorder.startRecording()
             recording.set(true)
+        synchronized(releaseLock) {
+            workerFinished = false
+            deferredReleaseRecorder = null
+        }
         val thread = Thread({
             val chunk = ByteArray(2048)
             var lastReportMs = 0L
@@ -151,19 +156,17 @@ class PcmWavVoiceRecorder(context: Context? = null) {
                     }
                 }
             } finally {
-                // If stopInternalLocked timed out waiting for join(), worker thread safely releases HAL handle
-                if (deferredReleaseRecorder === recorder) {
-                    deferredReleaseRecorder = null
-                    try {
-                        if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
-                            recorder.stop()
-                        }
-                    } catch (_: Exception) {
+                val toRelease: AudioRecord? = synchronized(releaseLock) {
+                    workerFinished = true
+                    if (deferredReleaseRecorder === recorder) {
+                        deferredReleaseRecorder = null
+                        recorder
+                    } else {
+                        null
                     }
-                    try {
-                        recorder.release()
-                    } catch (_: Exception) {
-                    }
+                }
+                if (toRelease != null) {
+                    releaseAudioRecordInstance(toRelease)
                 }
             }
         }, "CueKey-PcmRecorder")
@@ -248,38 +251,48 @@ class PcmWavVoiceRecorder(context: Context? = null) {
         }
         val thread = workerThread
         workerThread = null
-        var workerStillAlive = false
         if (thread != null && thread !== Thread.currentThread()) {
             try {
                 thread.join(350L)
             } catch (_: InterruptedException) {
             }
-            workerStillAlive = thread.isAlive
         }
-        if (workerStillAlive && rec != null) {
-            // Avoid concurrent native read() vs release() against Audio HAL: hand off release to worker finally
-            deferredReleaseRecorder = rec
+        val toReleaseNow: AudioRecord? = synchronized(releaseLock) {
+            val currentRec = audioRecord
             audioRecord = null
-        } else {
-            releaseRecorderQuietly()
+            if (currentRec == null) {
+                null
+            } else if (!workerFinished) {
+                // Atomically hand off HAL release to worker finally (zero leak window!)
+                deferredReleaseRecorder = currentRec
+                null
+            } else {
+                currentRec
+            }
+        }
+        if (toReleaseNow != null) {
+            releaseAudioRecordInstance(toReleaseNow)
         }
         abandonAudioFocusQuietly()
     }
 
     private fun releaseRecorderQuietly() {
-        val rec = audioRecord
-        audioRecord = null
-        if (rec != null) {
-            try {
-                if (rec.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
-                    rec.stop()
-                }
-            } catch (_: Exception) {
+        val toRelease = synchronized(releaseLock) {
+            audioRecord.also { audioRecord = null }
+        }
+        if (toRelease != null) releaseAudioRecordInstance(toRelease)
+    }
+
+    private fun releaseAudioRecordInstance(rec: AudioRecord) {
+        try {
+            if (rec.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                rec.stop()
             }
-            try {
-                rec.release()
-            } catch (_: Exception) {
-            }
+        } catch (_: Exception) {
+        }
+        try {
+            rec.release()
+        } catch (_: Exception) {
         }
     }
 

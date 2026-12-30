@@ -102,24 +102,42 @@ class SecurePrefsRepository(context: Context) {
             val enc = buildEncrypted()
             isHardwareEncrypted = true
             enc
-        } catch (_: Exception) {
-            // One-shot recovery if Keystore keyset became corrupted after ROM/backup restore
-            try {
-                appContext.deleteSharedPreferences(PREFS_SECRETS)
-                val recovered = buildEncrypted()
-                isHardwareEncrypted = true
-                recovered
-            } catch (e: Exception) {
-                isHardwareEncrypted = false
-                if (BuildConfig.DEBUG) {
-                    // Fallback strictly in debug/headless unit-test environments
-                    appContext.getSharedPreferences(PREFS_SECRETS_FALLBACK, Context.MODE_PRIVATE)
-                } else {
-                    // Fail closed in non-debug builds: never silently persist keys in plaintext on disk
-                    InMemoryEphemeralPrefs()
+        } catch (firstErr: Exception) {
+            // Only wipe PREFS_SECRETS on genuine cryptographic/keyset corruption;
+            // NEVER wipe user keys on transient Binder/Direct-Boot/lock-screen exceptions!
+            val isCryptoCorruption = isKeysetCorruptionException(firstErr)
+            if (isCryptoCorruption) {
+                try {
+                    appContext.deleteSharedPreferences(PREFS_SECRETS)
+                    val recovered = buildEncrypted()
+                    isHardwareEncrypted = true
+                    return recovered
+                } catch (_: Exception) {
                 }
             }
+            isHardwareEncrypted = false
+            if (BuildConfig.DEBUG) {
+                appContext.getSharedPreferences(PREFS_SECRETS_FALLBACK, Context.MODE_PRIVATE)
+            } else {
+                InMemoryEphemeralPrefs()
+            }
         }
+    }
+
+    private fun isKeysetCorruptionException(err: Throwable): Boolean {
+        var cur: Throwable? = err
+        while (cur != null) {
+            val name = cur.javaClass.name
+            if (cur is java.security.GeneralSecurityException ||
+                name.contains("AEADBadTagException") ||
+                name.contains("KeyPermanentlyInvalidatedException") ||
+                name.contains("InvalidProtocolBufferException")
+            ) {
+                return true
+            }
+            cur = cur.cause
+        }
+        return false
     }
 
     /**
@@ -241,6 +259,16 @@ class SecurePrefsRepository(context: Context) {
             saveAppPackageBindings(bundle.appPackageBindings)
         }
         return parsed
+    }
+
+    fun getCoolDownHoldJson(): String? = secretPrefs.getString(KEY_COOLDOWN_HOLD, null)
+
+    fun saveCoolDownHoldJson(rawJson: String?) {
+        if (rawJson.isNullOrBlank()) {
+            secretPrefs.edit().remove(KEY_COOLDOWN_HOLD).apply()
+        } else {
+            secretPrefs.edit().putString(KEY_COOLDOWN_HOLD, rawJson).apply()
+        }
     }
 
     fun getSelfProfile(): SelfProfile {
@@ -482,6 +510,7 @@ class SecurePrefsRepository(context: Context) {
         private const val KEY_API_KEY = "siliconflow_or_openai_api_key"
         private const val KEY_JEV_API_KEY = "jev_systemone_api_key"
         private const val KEY_SELF_PROFILE = "self_profile_json"
+        private const val KEY_COOLDOWN_HOLD = "cooldown_hold_json"
         private const val KEY_AI_CONFIG = "ai_config_json"
         private const val KEY_SCENARIO_PACKS = "scenario_packs_json"
         private const val KEY_ACTIVE_SCENARIO_ID = "active_scenario_pack_id"

@@ -406,13 +406,23 @@ class JudgeDraftPipeline(
             expectSplitTwo = splitIntoTwo,
             scenarioPackId = scenarioPack.id
         )
+        val mirrorTelemetry = if (scenarioPack.id != BuiltInScenarioPacks.ID_AI_PROMPT) {
+            ConversationMirrorAnalyzer.analyze(
+                contextText = contextText,
+                riskScore = cachedJudge.risk,
+                intentLabel = cachedJudge.intent
+            )
+        } else {
+            null
+        }
         val candidates = CandidateSanitizer.applyQualityGate(
             candidates = rawCandidates,
             contextText = contextText.ifBlank { baseReply },
             judge = cachedJudge,
             selfProfile = selfProfile,
             scenarioPackId = scenarioPack.id,
-            maxCount = 3
+            maxCount = 3,
+            mirrorTelemetry = mirrorTelemetry
         ).ifEmpty {
             throw IllegalStateException("微调未生成有效候选，请重试。")
         }
@@ -425,7 +435,7 @@ class JudgeDraftPipeline(
             candidates = candidates,
             scenarioPackId = scenarioPack.id,
             fallbackUsedNotice = gateway.consumeLastFailoverNotice(),
-            mirrorTelemetry = ConversationMirrorAnalyzer.analyze(contextText)
+            mirrorTelemetry = mirrorTelemetry
         )
     }
 
@@ -548,10 +558,18 @@ class JudgeDraftPipeline(
             )
         )
 
-        val candidates = CandidateSanitizer.parseAndClean(
+        val rawCandidates = CandidateSanitizer.parseAndClean(
             rawContent = rawDraft,
-            maxCount = 3,
+            maxCount = 5,
             scenarioPackId = scenarioPack.id
+        )
+        val candidates = CandidateSanitizer.applyQualityGate(
+            candidates = rawCandidates,
+            contextText = chatContext.ifBlank { preFixedThought },
+            judge = effectiveJudge,
+            selfProfile = selfProfile,
+            scenarioPackId = scenarioPack.id,
+            maxCount = 3
         )
             .ifEmpty { throw IllegalStateException("语音润色未生成有效候选，请重试。") }
 

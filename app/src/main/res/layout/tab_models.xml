@@ -737,6 +737,12 @@
         </LinearLayout>
     </ScrollView>
 
+    <!-- Crisp hairline divider separating scrollable settings from pinned action bar -->
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="0.75dp"
+        android:background="@color/cue_hairline" />
+
     <!-- Pinned Bottom Action Bar (Save + Test Connection always reachable in 1 tap!) -->
     <LinearLayout
         android:layout_width="match_parent"

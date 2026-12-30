@@ -80,10 +80,16 @@ object ConversationMirrorAnalyzer {
         val directive: String
 
         when {
-            avgUnits <= 6 -> {
+            avgUnits <= 6 && (qRatio < 0.5f || isDefensiveOrTense) -> {
                 cadence = MirrorCadenceLevel.ULTRA_BRIEF
                 suggestedMax = 14
                 directive = "对方近 ${samples.size} 条均长仅 $avgUnits 字、投入克制；我方候选上限收紧至 ${suggestedMax} 字以内，短平快点到为止，严禁写长句热脸贴冷屁股。"
+            }
+            avgUnits <= 6 -> {
+                // Short warm questions (e.g. "真的假的？"/"你在哪儿呀？") show active curiosity, not coldness
+                cadence = MirrorCadenceLevel.CONCISE
+                suggestedMax = 18
+                directive = "对方短句主动提问、氛围轻快；我方候选控制在 ${suggestedMax} 字以内，轻快接话即可，不铺垫。"
             }
             isDefensiveOrTense -> {
                 cadence = MirrorCadenceLevel.CAUTIOUS

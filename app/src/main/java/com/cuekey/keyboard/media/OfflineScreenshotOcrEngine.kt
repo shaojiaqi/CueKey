@@ -100,16 +100,12 @@ object OfflineScreenshotOcrEngine {
             releaseRecognizerRef(recognizer)
         }
 
-        // Bulk single-copy pixel buffer avoids hundreds of per-pixel JNI crossings
+        // Sample targeted pixels directly into a single reusable 1-row buffer (~4 KB instead of 4-8 MB full-frame copy)
         val w = bitmap.width
         val h = bitmap.height
-        val pixels = if (w > 0 && h > 0 && !bitmap.isRecycled) {
-            IntArray(w * h).also { bitmap.getPixels(it, 0, w, 0, 0, w, h) }
-        } else {
-            IntArray(0)
-        }
+        val rowScratch = if (w > 0) IntArray(w) else IntArray(0)
 
-        val canvasLuma = sampleCanvasLuma(pixels, w, h)
+        val canvasLuma = sampleCanvasLuma(bitmap, rowScratch, w, h)
         val isDarkCanvas = BubbleToneClassifier.isDarkCanvasLuma(canvasLuma)
 
         val ocrLines = mutableListOf<OcrTextLine>()
@@ -118,7 +114,7 @@ object OfflineScreenshotOcrEngine {
                 val box = line.boundingBox ?: continue
                 val cleanText = line.text.trim()
                 if (cleanText.isEmpty()) continue
-                val toneHint = sampleBubbleToneHint(pixels, w, h, box, isDarkCanvas)
+                val toneHint = sampleBubbleToneHint(bitmap, rowScratch, w, h, box, isDarkCanvas)
                 ocrLines.add(
                     OcrTextLine(
                         text = cleanText,
@@ -137,20 +133,24 @@ object OfflineScreenshotOcrEngine {
     }
 
     /**
-     * Estimates the main chat page canvas luminance by sampling sparse margin and center pixels
-     * across the chat body region (`y in [0.14, 0.82]`). Median suppresses avatars and bubbles.
+     * Estimates the main chat page canvas luminance by sampling 14 sparse rows using a single
+     * reusable 1-row buffer (~4 KB instead of a 4-8 MB full-frame array).
      */
-    private fun sampleCanvasLuma(pixels: IntArray, w: Int, h: Int): Int {
-        if (w < 20 || h < 20 || pixels.size < w * h) return 255
+    private fun sampleCanvasLuma(bitmap: Bitmap, rowScratch: IntArray, w: Int, h: Int): Int {
+        if (w < 20 || h < 20 || bitmap.isRecycled || rowScratch.size < w) return 255
 
-        val xRatios = floatArrayOf(0.01f, 0.99f, 0.50f)
+        val xIndices = intArrayOf(
+            (0.01f * w).toInt().coerceIn(0, w - 1),
+            (0.99f * w).toInt().coerceIn(0, w - 1),
+            (0.50f * w).toInt().coerceIn(0, w - 1)
+        )
         val samples = ArrayList<Triple<Int, Int, Int>>(42)
         for (row in 0 until 14) {
             val yRatio = 0.14f + row * (0.68f / 13f)
             val y = (yRatio * h).toInt().coerceIn(0, h - 1)
-            for (xr in xRatios) {
-                val x = (xr * w).toInt().coerceIn(0, w - 1)
-                val px = pixels[y * w + x]
+            bitmap.getPixels(rowScratch, 0, w, 0, y, w, 1)
+            for (x in xIndices) {
+                val px = rowScratch[x]
                 samples.add(Triple(Color.red(px), Color.green(px), Color.blue(px)))
             }
         }
@@ -158,17 +158,18 @@ object OfflineScreenshotOcrEngine {
     }
 
     /**
-     * Samples adaptive padding points around the text glyph bounding box (inside the chat bubble
-     * padding) to distinguish self-bubbles from incoming bubbles on both light and dark canvases.
+     * Samples adaptive padding points around the text glyph bounding box using only 3 targeted
+     * rows (midY, topPadY, bottomPadY) into the single reusable row buffer.
      */
     private fun sampleBubbleToneHint(
-        pixels: IntArray,
+        bitmap: Bitmap,
+        rowScratch: IntArray,
         w: Int,
         h: Int,
         box: Rect,
         isDarkCanvas: Boolean
     ): PixelToneHint {
-        if (w < 10 || h < 10 || pixels.size < w * h) return PixelToneHint.UNKNOWN
+        if (w < 10 || h < 10 || bitmap.isRecycled || rowScratch.size < w) return PixelToneHint.UNKNOWN
 
         val leftRatio = (box.left / w.toFloat()).coerceIn(0f, 1f)
         val rightRatio = (box.right / w.toFloat()).coerceIn(0f, 1f)
@@ -186,33 +187,33 @@ object OfflineScreenshotOcrEngine {
         val leftPadX = (box.left - padX).coerceIn(0, w - 1)
         val rightPadX = (box.right + padX).coerceIn(0, w - 1)
         val midX = ((box.left + box.right) / 2).coerceIn(0, w - 1)
-
-        val points = mutableListOf(
-            leftPadX to midY,
-            rightPadX to midY,
-            midX to topPadY,
-            midX to bottomPadY,
-            leftPadX to topPadY,
-            leftPadX to bottomPadY,
-            rightPadX to topPadY,
-            rightPadX to bottomPadY
-        )
-
         val rightInteriorX = (box.right + padX * 2).coerceIn(0, w - 1)
-        if (rightInteriorX > rightPadX && rightInteriorX < (w * 0.85f).toInt()) {
-            points.add(rightInteriorX to midY)
+
+        val votes = ArrayList<PixelToneHint>(9)
+        fun voteRow(y: Int, xs: IntArray) {
+            bitmap.getPixels(rowScratch, 0, w, 0, y, w, 1)
+            for (x in xs) {
+                val pixel = rowScratch[x]
+                votes.add(
+                    BubbleToneClassifier.classifyRgb(
+                        r = Color.red(pixel),
+                        g = Color.green(pixel),
+                        b = Color.blue(pixel),
+                        isDarkCanvas = isDarkCanvas,
+                        isRightAligned = isRightAligned
+                    )
+                )
+            }
         }
 
-        val votes = points.map { (x, y) ->
-            val pixel = pixels[y * w + x]
-            BubbleToneClassifier.classifyRgb(
-                r = Color.red(pixel),
-                g = Color.green(pixel),
-                b = Color.blue(pixel),
-                isDarkCanvas = isDarkCanvas,
-                isRightAligned = isRightAligned
-            )
+        val midXs = if (rightInteriorX > rightPadX && rightInteriorX < (w * 0.85f).toInt()) {
+            intArrayOf(leftPadX, rightPadX, rightInteriorX)
+        } else {
+            intArrayOf(leftPadX, rightPadX)
         }
+        voteRow(midY, midXs)
+        voteRow(topPadY, intArrayOf(leftPadX, midX, rightPadX))
+        voteRow(bottomPadY, intArrayOf(leftPadX, midX, rightPadX))
         return BubbleToneClassifier.aggregateVotes(votes)
     }
 }

@@ -118,9 +118,12 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="21:42"
+                            android:background="@drawable/bg_badge_neutral"
+                            android:paddingHorizontal="7dp"
+                            android:paddingVertical="2dp"
+                            android:text="模拟对话"
                             android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="11sp" />
+                            android:textSize="10.5sp" />
                     </LinearLayout>
 
                     <!-- Mock chat preview (exact match with sample copy message!) -->

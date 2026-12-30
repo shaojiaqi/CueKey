@@ -126,13 +126,14 @@ object CandidateSanitizer {
     private val quotedTabooRegex = Regex("[「“\"'『]([^」”\"'』]{1,8})[」”\"'』]")
     private val unquotedTabooClauseRegex = Regex("(?:不用|不要用|禁用|忌用)[：:\\s]*([^；;。\\n]{1,40})")
 
-    private val unverifiedFabricationCues = listOf(
-        "刚醒", "刚起床", "刚睡醒", "刚躺下", "刚下班",
-        "我也刷到过", "我也去过", "我还没去过", "我没去过",
-        "我也惦记", "我一直想去", "我也想去", "我也早想", "我也嫌", "我也刚好",
-        "我最近有点乱", "我忙起来是有点闷",
-        "just woke up", "i haven't been", "i've been meaning to"
+    private val unverifiedFabricationRegex = Regex(
+        "(?:刚(?:醒|起床|睡醒|躺下|下班)|" +
+            "我也(?:挺|很|早|一直|刚好|也|正)?(?:想看|想去|想吃|想买|想试|惦记|刷到|听过|去过|嫌|刚好)|" +
+            "我(?:还)?没去过|我一直想去|我最近有点乱|我忙起来是有点闷|" +
+            "just woke up|i haven'?t been|i'?ve been meaning to)"
     )
+
+    private val scheduleDeferralRegex = Regex("(?:时间你(?:定|挑|看|选)|你看哪天|你定时间)")
 
     private val judgeJargonLeakCues = listOf(
         "你这句退一步", "你在试探我", "先退一步试探", "情绪价值", "安全感不足", "隐性试探"
@@ -193,12 +194,12 @@ object CandidateSanitizer {
             if (hitsCustomTaboo) {
                 penalty += 60
             }
-            // 2. Strict anti-fabrication guard: penalize unverified self-state / past-experience claims
+            // 2. Strict anti-fabrication guard (regex catches variants like "我也挺想看" / "我还没去过")
             if (selfProfile.strictNoFabrication) {
-                val fabricated = unverifiedFabricationCues.any { cue ->
-                    lowerFinal.contains(cue) && !groundedSource.contains(cue)
+                val fabMatch = unverifiedFabricationRegex.find(lowerFinal)
+                if (fabMatch != null && !groundedSource.contains(fabMatch.value)) {
+                    penalty += 35
                 }
-                if (fabricated) penalty += 35
             }
             // 3. Judge analysis jargon leakage guard
             if (judgeJargonLeakCues.any { finalText.contains(it) }) {
@@ -224,11 +225,13 @@ object CandidateSanitizer {
             ScoredCandidate(updated, updated.fitScore - penalty, penalty, hitsCustomTaboo)
         }.sortedByDescending { it.effectiveScore }
 
-        // 4. Character-bigram Jaccard deduplication (>0.72 similarity dropped so 3 candidates stay distinct)
+        // 4. Character-bigram Jaccard + semantic-strategy deduplication so 3 candidates stay distinct
         val distinct = mutableListOf<ScoredCandidate>()
         for (sc in cleaned) {
             val isNearDup = distinct.any { existing ->
-                bigramJaccard(existing.candidate.text, sc.candidate.text) > 0.72f
+                bigramJaccard(existing.candidate.text, sc.candidate.text) > 0.55f ||
+                    (scheduleDeferralRegex.containsMatchIn(existing.candidate.text) &&
+                        scheduleDeferralRegex.containsMatchIn(sc.candidate.text))
             }
             if (!isNearDup) {
                 distinct.add(sc)
@@ -278,15 +281,14 @@ object CandidateSanitizer {
             .filter { it.isNotEmpty() }
             .forEach { found.add(it) }
 
-        // Also support unquoted delimited lists such as "不用 亲/宝子/咱俩" or "禁用词：亲、宝子"
-        if (found.isEmpty()) {
-            unquotedTabooClauseRegex.findAll(styleAndTaboos).forEach { m ->
-                m.groupValues[1]
-                    .split(Regex("[、/,，\\s]+"))
-                    .map { it.trim().trim('「', '」', '“', '”', '"', '\'', '词', '：', ':') }
-                    .filter { it.length in 1..6 && !it.startsWith("不") }
-                    .forEach { found.add(it) }
-            }
+        // Parse BOTH quoted terms ("「亲」「宝子」") AND unquoted delimited clauses ("不用 亲/宝子")
+        val withoutQuoted = quotedTabooRegex.replace(styleAndTaboos, " ")
+        unquotedTabooClauseRegex.findAll(withoutQuoted).forEach { m ->
+            m.groupValues[1]
+                .split(Regex("[、/,，\\s]+"))
+                .map { it.trim().trim('「', '」', '“', '”', '"', '\'', '词', '：', ':') }
+                .filter { it.length in 1..6 && !it.startsWith("不") && !it.startsWith("也") }
+                .forEach { found.add(it) }
         }
         return found.toList()
     }

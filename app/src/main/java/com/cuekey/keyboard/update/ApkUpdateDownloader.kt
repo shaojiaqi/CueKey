@@ -37,7 +37,7 @@ object ApkUpdateDownloader {
             .readTimeout(45, TimeUnit.SECONDS)
             .callTimeout(0, TimeUnit.SECONDS)
             .followRedirects(true)
-            .followSslRedirects(true)
+            .followSslRedirects(false) // Never downgrade HTTPS -> HTTP across redirects
             .build()
     }
 
@@ -60,9 +60,9 @@ object ApkUpdateDownloader {
 
     fun isSafeDownloadUrl(url: String): Boolean {
         val trimmed = url.trim().lowercase()
-        return trimmed.startsWith("https://") ||
-            trimmed.startsWith("http://127.0.0.1") ||
-            trimmed.startsWith("http://localhost")
+        if (trimmed.startsWith("https://")) return true
+        return com.cuekey.keyboard.BuildConfig.DEBUG &&
+            (trimmed.startsWith("http://127.0.0.1") || trimmed.startsWith("http://localhost"))
     }
 
     /**
@@ -98,6 +98,11 @@ object ApkUpdateDownloader {
             val installedInfo = pm.getPackageInfo(context.packageName, flags)
             val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, flags) ?: return false
             if (archiveInfo.packageName != context.packageName) return false
+
+            // Anti-downgrade guard: reject older versionCode APKs even if validly signed
+            val installedVersion = androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(installedInfo)
+            val archiveVersion = androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(archiveInfo)
+            if (archiveVersion < installedVersion) return false
 
             val installedDigests = extractCertSha256Digests(installedInfo)
             val archiveDigests = extractCertSha256Digests(archiveInfo)

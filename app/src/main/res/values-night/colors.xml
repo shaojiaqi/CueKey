@@ -44,7 +44,7 @@
     <color name="voice_warn_bg">#342815</color>
     <color name="voice_warn_stroke">#8C6828</color>
 
-    <color name="status_ok">#6EE0B8</color>
+    <color name="status_ok">#9BD19A</color>
     <color name="status_warn">#F6C667</color>
     <color name="status_err">#FCA5A5</color>
 </resources>

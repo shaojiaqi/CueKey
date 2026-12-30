@@ -250,11 +250,15 @@ class MainActivity : AppCompatActivity() {
             discoveredUpdateRelease?.let { showUpdateAvailableDialog(it) }
         }
 
-        // Clean stale cached update APKs on startup and perform 6h-throttled silent release check
+        // Clean stale cached update APKs and defer silent release check past cold-start first frame
         lifecycleScope.launch(Dispatchers.IO) {
             ApkUpdateDownloader.cleanupCachedApks(applicationContext)
         }
-        maybeRunSilentUpdateCheck()
+        binding.root.postDelayed({
+            if (!isDestroyed && !isFinishing) {
+                maybeRunSilentUpdateCheck()
+            }
+        }, 1500L)
 
         val initialTab = intent?.getStringExtra("tab")
         when (initialTab) {
@@ -335,6 +339,13 @@ class MainActivity : AppCompatActivity() {
         return TabAppearanceBinding.bind(inflated).also {
             appearanceBinding = it
             setupAppearanceTab(it)
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        lifecycleScope.launch(Dispatchers.IO) {
+            LocalSenseVoiceRecognizer.release()
         }
     }
 
@@ -419,6 +430,17 @@ class MainActivity : AppCompatActivity() {
             showAllSetupSteps = !showAllSetupSteps
             refreshHomeStatus()
         }
+        // Make every readiness status row clickable so users can jump straight to fix in 1 tap
+        binding.tvStatusImeEnabled.setOnClickListener { binding.btnEnableIme.performClick() }
+        binding.tvStatusImeSelected.setOnClickListener { binding.btnSwitchIme.performClick() }
+        binding.tvStatusApiKey.setOnClickListener { binding.bottomNav.selectedItemId = R.id.nav_models }
+        binding.tvStatusMediaPerm.setOnClickListener { binding.btnRequestMediaPerm.performClick() }
+        binding.tvStatusSelfProfile.setOnClickListener {
+            binding.bottomNav.selectedItemId = R.id.nav_profiles
+            showProfileSubTab(ProfileSubTab.SELF)
+        }
+        binding.tvStatusMicPerm.setOnClickListener { binding.btnRequestMicPerm.performClick() }
+        binding.tvStatusAccessibility.setOnClickListener { handleAccessibilityEnableEntry() }
         binding.btnCopySample1.setOnClickListener {
             val sample = "算了，你最近好像也挺忙的，这周本来还想问你要不要去看那家新开的展"
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -499,23 +521,22 @@ class MainActivity : AppCompatActivity() {
             a11yStatus == AccessibilityCaptureStatus.ACTIVE
         )
 
-        // Dynamic progress badge + state-aware Quick Setup card (auto-collapses completed steps!)
-        val readyChecks = listOf(
+        // Dynamic progress badge (core 6/6 denominator — optional Accessibility never causes anxiety!)
+        val coreChecks = listOf(
             imeEnabled,
             imeSelected,
             hasKey,
             mediaState == MediaPermissionState.FULL,
             selfProfile.strictNoFabrication,
-            hasMic,
-            a11yStatus == AccessibilityCaptureStatus.ACTIVE
+            hasMic
         )
-        val readyCount = readyChecks.count { it }
+        val coreReadyCount = coreChecks.count { it }
         val coreAllReady = imeEnabled && imeSelected && (!secretsReady || hasKey) &&
             mediaState == MediaPermissionState.FULL && hasMic
-        binding.tvReadinessSummaryBadge.text = if (readyCount == readyChecks.size) {
-            "✓ 全部就绪"
+        binding.tvReadinessSummaryBadge.text = if (coreReadyCount == coreChecks.size) {
+            "✓ 核心已就绪"
         } else {
-            "已就绪 $readyCount/${readyChecks.size}"
+            "核心就绪 $coreReadyCount/${coreChecks.size}"
         }
 
         binding.btnEnableIme.visibility = if (showAllSetupSteps || !imeEnabled) View.VISIBLE else View.GONE
@@ -1466,6 +1487,9 @@ class MainActivity : AppCompatActivity() {
                 }
             } finally {
                 recorder.cancelAsync()
+                lifecycleScope.launch(Dispatchers.IO) {
+                    LocalSenseVoiceRecognizer.release()
+                }
                 modelsBinding?.btnTestLocalVoice?.isEnabled = true
                 localVoiceTestJob = null
             }
