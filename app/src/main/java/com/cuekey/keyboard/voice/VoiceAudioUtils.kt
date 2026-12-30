@@ -180,13 +180,12 @@ object VoiceStatusFormatter {
 
     fun recording(elapsedMs: Long, level01: Float, dbfs: Int): VoiceUiBanner {
         val sec = String.format("%.1fs", (elapsedMs.coerceAtLeast(0L)) / 1000f)
-        val bars = VoiceActivityDetector.formatLevelBars(level01)
         return VoiceUiBanner(
             stage = VoiceUiStage.RECORDING,
-            title = "正在听 · $sec  $bars",
+            title = "正在听 · $sec",
             subtitle = "${dbfs} dB · 上滑取消",
             badge = "REC $sec",
-            topBanner = "正在听 · $sec $bars（上滑取消）",
+            topBanner = "正在听 · $sec · 上滑取消",
             showSpinner = false
         )
     }

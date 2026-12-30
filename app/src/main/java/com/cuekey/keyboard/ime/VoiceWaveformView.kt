@@ -26,7 +26,7 @@ class VoiceWaveformView @JvmOverloads constructor(
     private val barCount = 11
     private val barHeights = FloatArray(barCount)
     private val targetHeights = FloatArray(barCount)
-    private val idleProfile = floatArrayOf(0.18f, 0.28f, 0.44f, 0.62f, 0.80f, 1.0f, 0.80f, 0.62f, 0.44f, 0.28f, 0.18f)
+    private val idleProfile = floatArrayOf(0.24f, 0.44f, 0.70f, 0.50f, 0.88f, 1.0f, 0.88f, 0.50f, 0.70f, 0.44f, 0.24f)
     private val barRect = RectF()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -60,7 +60,7 @@ class VoiceWaveformView @JvmOverloads constructor(
 
     init {
         for (i in 0 until barCount) {
-            barHeights[i] = idleProfile[i] * 0.42f
+            barHeights[i] = idleProfile[i] * 0.78f
             targetHeights[i] = barHeights[i]
         }
     }
@@ -78,7 +78,7 @@ class VoiceWaveformView @JvmOverloads constructor(
         animRunning = false
         removeCallbacks(frameRunnable)
         for (i in 0 until barCount) {
-            barHeights[i] = idleProfile[i] * 0.42f
+            barHeights[i] = idleProfile[i] * 0.78f
             targetHeights[i] = barHeights[i]
         }
         invalidate()
@@ -127,7 +127,7 @@ class VoiceWaveformView @JvmOverloads constructor(
         if (w <= 0 || h <= 0) return
 
         val dp = resources.displayMetrics.density
-        val barWidth = (3.2f * dp).coerceAtMost(w.toFloat() / (barCount * 2.2f))
+        val barWidth = (2.8f * dp).coerceAtMost(w.toFloat() / (barCount * 2.2f))
         val gap = ((w - barWidth * barCount) / (barCount - 1).coerceAtLeast(1)).coerceAtMost(6.5f * dp)
         val totalWidth = barWidth * barCount + gap * (barCount - 1)
         val startX = paddingLeft + (w - totalWidth) / 2f
@@ -135,7 +135,7 @@ class VoiceWaveformView @JvmOverloads constructor(
         val corner = barWidth / 2f
 
         for (i in 0 until barCount) {
-            val barH = (h * barHeights[i]).coerceAtLeast(barWidth * 1.4f)
+            val barH = (h * barHeights[i]).coerceAtLeast(barWidth * 1.35f)
             val left = startX + i * (barWidth + gap)
             barRect.set(left, centerY - barH / 2f, left + barWidth, centerY + barH / 2f)
             canvas.drawRoundRect(barRect, corner, corner, paint)

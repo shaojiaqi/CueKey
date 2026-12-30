@@ -568,13 +568,13 @@
                                 <TextView
                                     android:id="@+id/btnIdleAppendClip"
                                     android:layout_width="wrap_content"
-                                    android:layout_height="20dp"
+                                    android:layout_height="26dp"
                                     android:background="@drawable/bg_badge_neutral"
                                     android:gravity="center"
-                                    android:paddingHorizontal="6dp"
+                                    android:paddingHorizontal="8dp"
                                     android:text="+追加"
                                     android:textColor="?attr/colorPrimary"
-                                    android:textSize="10sp"
+                                    android:textSize="10.5sp"
                                     android:textStyle="bold" />
                             </LinearLayout>
 
@@ -957,9 +957,10 @@
                             android:id="@+id/errorStateCard"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
                             android:background="@drawable/bg_card"
                             android:orientation="vertical"
-                            android:padding="13dp"
+                            android:padding="15dp"
                             android:visibility="gone">
 
                             <TextView
@@ -968,16 +969,25 @@
                                 android:layout_height="wrap_content"
                                 android:lineSpacingExtra="3dp"
                                 android:textColor="?attr/colorOnSurface"
-                                android:textSize="13sp" />
+                                android:textSize="13.5sp"
+                                android:textStyle="bold" />
 
                             <LinearLayout
                                 android:id="@+id/errorRecoveryRow"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="10dp"
+                                android:layout_marginTop="12dp"
                                 android:gravity="start"
                                 android:orientation="horizontal"
                                 android:visibility="gone" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="12dp"
+                                android:text="提示：也可直接按住下方绿色语音条，开口说出想回的意思。"
+                                android:textColor="?attr/colorOnSurfaceVariant"
+                                android:textSize="11.5sp" />
                         </LinearLayout>
 
                         <!-- Stale Screenshot Default-Block Guard Card (> 15 min) -->
@@ -1055,16 +1065,16 @@
                             android:focusable="true"
                             android:orientation="vertical"
                             android:paddingHorizontal="12dp"
-                            android:paddingTop="7dp"
-                            android:paddingBottom="8dp"
+                            android:paddingTop="6dp"
+                            android:paddingBottom="6dp"
                             android:visibility="gone">
 
                             <!-- Razor-thin animated semantic Tact Risk Gauge ("分寸温标") -->
                             <com.cuekey.keyboard.ime.TactRiskGaugeView
                                 android:id="@+id/tactRiskGauge"
                                 android:layout_width="match_parent"
-                                android:layout_height="3.5dp"
-                                android:layout_marginBottom="6dp" />
+                                android:layout_height="3dp"
+                                android:layout_marginBottom="5dp" />
 
                             <LinearLayout
                                 android:layout_width="match_parent"
@@ -1124,7 +1134,7 @@
                                 android:id="@+id/tvJudgeRiskReason"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="4dp"
+                                android:layout_marginTop="3dp"
                                 android:ellipsize="end"
                                 android:maxLines="1"
                                 android:textColor="?attr/colorOnSurfaceVariant"
@@ -1439,7 +1449,7 @@
                         android:layout_height="wrap_content"
                         android:background="@drawable/bg_card"
                         android:orientation="vertical"
-                        android:padding="13dp">
+                        android:padding="14dp">
 
                         <TextView
                             android:id="@+id/tvAskPlaceholder"
@@ -1447,20 +1457,29 @@
                             android:layout_height="wrap_content"
                             android:lineSpacingExtra="3dp"
                             android:text="私密向 AI 提问、解读潜台词或翻译截图——回答只展示在面板内，绝不发给聊天对象。"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:text="高频快捷发问（自动读取输入框或剪贴板）"
                             android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="12.5sp" />
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
 
                         <LinearLayout
                             android:id="@+id/askQuickPromptsRow"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="10dp"
+                            android:layout_marginTop="7dp"
                             android:orientation="horizontal">
 
                             <TextView
                                 android:id="@+id/btnAskQuickSubtext"
                                 android:layout_width="0dp"
-                                android:layout_height="32dp"
+                                android:layout_height="34dp"
                                 android:layout_marginEnd="6dp"
                                 android:layout_weight="1"
                                 android:background="@drawable/bg_chip_recommended"
@@ -1474,7 +1493,7 @@
                             <TextView
                                 android:id="@+id/btnAskQuickTranslate"
                                 android:layout_width="0dp"
-                                android:layout_height="32dp"
+                                android:layout_height="34dp"
                                 android:layout_marginEnd="6dp"
                                 android:layout_weight="1"
                                 android:background="@drawable/bg_keycap_subtle"
@@ -1487,7 +1506,7 @@
                             <TextView
                                 android:id="@+id/btnAskQuickShorten"
                                 android:layout_width="0dp"
-                                android:layout_height="32dp"
+                                android:layout_height="34dp"
                                 android:layout_weight="1"
                                 android:background="@drawable/bg_keycap_subtle"
                                 android:gravity="center"
@@ -1496,6 +1515,59 @@
                                 android:textColor="?attr/colorOnSurface"
                                 android:textSize="11.5sp" />
                         </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/btnAskQuickRefuse"
+                                android:layout_width="0dp"
+                                android:layout_height="34dp"
+                                android:layout_marginEnd="6dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_keycap_subtle"
+                                android:gravity="center"
+                                android:maxLines="1"
+                                android:text="体面拒绝"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textSize="11.5sp" />
+
+                            <TextView
+                                android:id="@+id/btnAskQuickToneCheck"
+                                android:layout_width="0dp"
+                                android:layout_height="34dp"
+                                android:layout_marginEnd="6dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_keycap_subtle"
+                                android:gravity="center"
+                                android:maxLines="1"
+                                android:text="查语气雷区"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textSize="11.5sp" />
+
+                            <TextView
+                                android:id="@+id/btnAskQuickSummary"
+                                android:layout_width="0dp"
+                                android:layout_height="34dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_keycap_subtle"
+                                android:gravity="center"
+                                android:maxLines="1"
+                                android:text="提炼重点"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textSize="11.5sp" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:text="提示：也可直接按住下方绿色语音条，开口向 AI 提问。"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:textSize="11sp" />
                     </LinearLayout>
 
                     <LinearLayout
@@ -1843,11 +1915,11 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_marginEnd="5dp"
-            android:layout_weight="0.9"
-            android:background="@drawable/bg_keycap"
+            android:layout_weight="0.85"
+            android:background="@drawable/bg_keycap_subtle"
             android:gravity="center"
             android:text="@string/ime_btn_clear_input"
-            android:textColor="?attr/colorOnSurface"
+            android:textColor="?attr/colorOnSurfaceVariant"
             android:textSize="12sp" />
 
         <TextView

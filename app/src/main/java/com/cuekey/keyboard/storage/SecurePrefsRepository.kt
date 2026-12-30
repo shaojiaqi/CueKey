@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.cuekey.keyboard.BuildConfig
 import com.cuekey.keyboard.core.AppBackupBundle
 import com.cuekey.keyboard.core.LocalBackupCodec
 import com.cuekey.keyboard.model.AiConfig
@@ -14,12 +15,15 @@ import com.cuekey.keyboard.model.SelfProfile
 import com.cuekey.keyboard.model.ToneStyle
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.util.concurrent.Executors
 
 /**
  * Local storage repository:
- * - API keys (OpenAI/SiliconFlow + Jev Track B) are stored exclusively in EncryptedSharedPreferences
- *   backed by Android Keystore AES256-GCM.
- * - Non-secret settings (models, personas, tones) are stored in app-private SharedPreferences.
+ * - API keys (OpenAI/SiliconFlow + Jev Track B) and SelfProfile are stored in
+ *   EncryptedSharedPreferences backed by Android Keystore AES256-GCM.
+ * - Non-secret settings (models, personas, tones) are stored in app-private SharedPreferences
+ *   with write-through in-memory caches so Main Thread reads NEVER repeatedly deserialize JSON.
+ * - Use [getInstance] across Activity and IME to share the warm in-memory cache process-wide.
  */
 class SecurePrefsRepository(context: Context) {
 
@@ -30,53 +34,162 @@ class SecurePrefsRepository(context: Context) {
         encodeDefaults = true
     }
 
+    @Volatile
+    private var cachedConfig: AiConfig? = null
+
+    @Volatile
+    private var cachedSelfProfile: SelfProfile? = null
+
+    @Volatile
+    private var cachedPersonas: List<PersonaProfile>? = null
+
+    @Volatile
+    private var cachedScenarioPacks: List<ScenarioPack>? = null
+
+    @Volatile
+    private var cachedAppBindings: Map<String, String>? = null
+
+    @Volatile
+    private var cachedApiKey: String? = null
+
+    @Volatile
+    private var cachedJevApiKey: String? = null
+
+    @Volatile
+    private var cachedActivePersonaId: String? = null
+
+    @Volatile
+    private var cachedActiveScenarioId: String? = null
+
+    @Volatile
+    private var secretsWarmed: Boolean = false
+
+    @Volatile
+    var isHardwareEncrypted: Boolean = true
+        private set
+
     private val appPrefs: SharedPreferences by lazy {
         appContext.getSharedPreferences(PREFS_APP, Context.MODE_PRIVATE)
     }
 
-    private val secretPrefs: SharedPreferences by lazy {
-        try {
+    private val secretPrefsLock = Any()
+
+    @Volatile
+    private var secretPrefsInstance: SharedPreferences? = null
+
+    private val secretPrefs: SharedPreferences
+        get() = secretPrefsInstance ?: synchronized(secretPrefsLock) {
+            secretPrefsInstance ?: createSecretPrefsLocked().also {
+                secretPrefsInstance = it
+                secretsWarmed = true
+            }
+        }
+
+    private fun createSecretPrefsLocked(): SharedPreferences {
+        fun buildEncrypted(): SharedPreferences {
             val masterKey = MasterKey.Builder(appContext)
                 .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
                 .build()
-            EncryptedSharedPreferences.create(
+            return EncryptedSharedPreferences.create(
                 appContext,
                 PREFS_SECRETS,
                 masterKey,
                 EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
                 EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
             )
+        }
+        return try {
+            val enc = buildEncrypted()
+            isHardwareEncrypted = true
+            enc
         } catch (_: Exception) {
-            // Fallback only if Keystore is unavailable in headless/broken test environments
-            appContext.getSharedPreferences(PREFS_SECRETS_FALLBACK, Context.MODE_PRIVATE)
+            // One-shot recovery if Keystore keyset became corrupted after ROM/backup restore
+            try {
+                appContext.deleteSharedPreferences(PREFS_SECRETS)
+                val recovered = buildEncrypted()
+                isHardwareEncrypted = true
+                recovered
+            } catch (e: Exception) {
+                isHardwareEncrypted = false
+                if (BuildConfig.DEBUG) {
+                    // Fallback strictly in debug/headless unit-test environments
+                    appContext.getSharedPreferences(PREFS_SECRETS_FALLBACK, Context.MODE_PRIVATE)
+                } else {
+                    // Fail closed in non-debug builds: never silently persist keys in plaintext on disk
+                    InMemoryEphemeralPrefs()
+                }
+            }
         }
     }
 
-    fun getApiKey(): String = secretPrefs.getString(KEY_API_KEY, "").orEmpty()
+    /**
+     * Pre-warms Keystore + EncryptedSharedPreferences on a background thread so cold start
+     * never stalls the Main Thread on Keystore Binder IPC.
+     */
+    fun warmupSecretsAsync(onReady: (() -> Unit)? = null) {
+        if (secretsWarmed) {
+            onReady?.invoke()
+            return
+        }
+        warmupExecutor.execute {
+            try {
+                val prefs = secretPrefs
+                cachedApiKey = prefs.getString(KEY_API_KEY, "").orEmpty()
+                cachedJevApiKey = prefs.getString(KEY_JEV_API_KEY, "").orEmpty()
+                val rawProfile = prefs.getString(KEY_SELF_PROFILE, null)
+                cachedSelfProfile = decodeSelfProfile(rawProfile)
+            } catch (_: Exception) {
+            } finally {
+                onReady?.invoke()
+            }
+        }
+    }
+
+    fun isSecretsReady(): Boolean = secretsWarmed
+
+    fun getApiKey(): String {
+        cachedApiKey?.let { return it }
+        return secretPrefs.getString(KEY_API_KEY, "").orEmpty().also { cachedApiKey = it }
+    }
 
     fun setApiKey(apiKey: String) {
-        secretPrefs.edit().putString(KEY_API_KEY, apiKey.trim()).apply()
+        val trimmed = apiKey.trim()
+        cachedApiKey = trimmed
+        secretPrefs.edit().putString(KEY_API_KEY, trimmed).apply()
     }
 
     fun hasApiKey(): Boolean = getApiKey().isNotBlank()
 
-    fun getJevApiKey(): String = secretPrefs.getString(KEY_JEV_API_KEY, "").orEmpty()
+    fun getJevApiKey(): String {
+        cachedJevApiKey?.let { return it }
+        return secretPrefs.getString(KEY_JEV_API_KEY, "").orEmpty().also { cachedJevApiKey = it }
+    }
 
     fun setJevApiKey(apiKey: String) {
-        secretPrefs.edit().putString(KEY_JEV_API_KEY, apiKey.trim()).apply()
+        val trimmed = apiKey.trim()
+        cachedJevApiKey = trimmed
+        secretPrefs.edit().putString(KEY_JEV_API_KEY, trimmed).apply()
     }
 
     fun getConfig(): AiConfig {
-        val raw = appPrefs.getString(KEY_AI_CONFIG, null) ?: return AiConfig()
-        return try {
-            json.decodeFromString<AiConfig>(raw).withNormalizedKeyboardHeight()
-        } catch (_: Exception) {
+        cachedConfig?.let { return it }
+        val raw = appPrefs.getString(KEY_AI_CONFIG, null)
+        val parsed = if (raw == null) {
             AiConfig()
+        } else {
+            try {
+                json.decodeFromString<AiConfig>(raw).withNormalizedKeyboardHeight()
+            } catch (_: Exception) {
+                AiConfig()
+            }
         }
+        cachedConfig = parsed
+        return parsed
     }
 
     fun saveConfig(config: AiConfig) {
         val normalized = config.withNormalizedKeyboardHeight()
+        cachedConfig = normalized
         appPrefs.edit().putString(KEY_AI_CONFIG, json.encodeToString(normalized)).apply()
     }
 
@@ -131,8 +244,9 @@ class SecurePrefsRepository(context: Context) {
     }
 
     fun getSelfProfile(): SelfProfile {
-        val raw = secretPrefs.getString(KEY_SELF_PROFILE, null) ?: return SelfProfile()
-        return decodeSelfProfile(raw)
+        cachedSelfProfile?.let { return it }
+        val raw = secretPrefs.getString(KEY_SELF_PROFILE, null)
+        return decodeSelfProfile(raw).also { cachedSelfProfile = it }
     }
 
     fun saveSelfProfile(profile: SelfProfile) {
@@ -140,21 +254,30 @@ class SecurePrefsRepository(context: Context) {
             facts = profile.facts.trim(),
             styleAndTaboos = profile.styleAndTaboos.trim()
         )
+        cachedSelfProfile = normalized
         secretPrefs.edit()
             .putString(KEY_SELF_PROFILE, encodeSelfProfile(normalized))
             .apply()
     }
 
     fun getAppPackageBindings(): Map<String, String> {
-        val raw = appPrefs.getString(KEY_APP_PACKAGE_BINDINGS, null) ?: return emptyMap()
-        return try {
-            json.decodeFromString<Map<String, String>>(raw)
-        } catch (_: Exception) {
+        cachedAppBindings?.let { return it }
+        val raw = appPrefs.getString(KEY_APP_PACKAGE_BINDINGS, null)
+        val parsed = if (raw == null) {
             emptyMap()
+        } else {
+            try {
+                json.decodeFromString<Map<String, String>>(raw)
+            } catch (_: Exception) {
+                emptyMap()
+            }
         }
+        cachedAppBindings = parsed
+        return parsed
     }
 
     fun saveAppPackageBindings(bindings: Map<String, String>) {
+        cachedAppBindings = bindings
         appPrefs.edit().putString(KEY_APP_PACKAGE_BINDINGS, json.encodeToString(bindings)).apply()
     }
 
@@ -194,17 +317,25 @@ class SecurePrefsRepository(context: Context) {
     }
 
     fun getPersonas(): List<PersonaProfile> {
-        val raw = appPrefs.getString(KEY_PERSONAS, null) ?: return PersonaProfile.defaults()
-        return try {
-            val list = json.decodeFromString<List<PersonaProfile>>(raw)
-            list.ifEmpty { PersonaProfile.defaults() }
-        } catch (_: Exception) {
+        cachedPersonas?.let { return it }
+        val raw = appPrefs.getString(KEY_PERSONAS, null)
+        val parsed = if (raw == null) {
             PersonaProfile.defaults()
+        } else {
+            try {
+                val list = json.decodeFromString<List<PersonaProfile>>(raw)
+                list.ifEmpty { PersonaProfile.defaults() }
+            } catch (_: Exception) {
+                PersonaProfile.defaults()
+            }
         }
+        cachedPersonas = parsed
+        return parsed
     }
 
     fun savePersonas(personas: List<PersonaProfile>) {
         val safe = personas.ifEmpty { PersonaProfile.defaults() }
+        cachedPersonas = safe
         appPrefs.edit().putString(KEY_PERSONAS, json.encodeToString(safe)).apply()
         val activeId = getActivePersonaId()
         if (activeId != PersonaProfile.GENERIC_ID && safe.none { it.id == activeId }) {
@@ -213,15 +344,20 @@ class SecurePrefsRepository(context: Context) {
     }
 
     fun getActivePersonaId(): String {
-        return appPrefs.getString(KEY_ACTIVE_PERSONA_ID, null)
+        cachedActivePersonaId?.let { return it }
+        val id = appPrefs.getString(KEY_ACTIVE_PERSONA_ID, null)
             ?: getPersonas().first().id
+        cachedActivePersonaId = id
+        return id
     }
 
     fun setActivePersonaId(id: String) {
+        cachedActivePersonaId = id
         appPrefs.edit().putString(KEY_ACTIVE_PERSONA_ID, id).apply()
     }
 
     fun getScenarioPacks(): List<ScenarioPack> {
+        cachedScenarioPacks?.let { return it }
         val raw = appPrefs.getString(KEY_SCENARIO_PACKS, null)
         val stored = if (raw.isNullOrBlank()) {
             emptyList()
@@ -233,21 +369,25 @@ class SecurePrefsRepository(context: Context) {
             }
         }
         val builtIns = BuiltInScenarioPacks.all()
-        if (stored.isEmpty()) return builtIns
-
-        // Merge any newly added built-in packs without overwriting user customizations
-        val storedById = stored.associateBy { it.id }
-        val merged = stored.toMutableList()
-        for (builtIn in builtIns) {
-            if (builtIn.id !in storedById) {
-                merged.add(builtIn)
+        val result = if (stored.isEmpty()) {
+            builtIns
+        } else {
+            val storedById = stored.associateBy { it.id }
+            val merged = stored.toMutableList()
+            for (builtIn in builtIns) {
+                if (builtIn.id !in storedById) {
+                    merged.add(builtIn)
+                }
             }
+            merged
         }
-        return merged
+        cachedScenarioPacks = result
+        return result
     }
 
     fun saveScenarioPacks(packs: List<ScenarioPack>) {
         val safe = packs.ifEmpty { BuiltInScenarioPacks.all() }
+        cachedScenarioPacks = safe
         appPrefs.edit().putString(KEY_SCENARIO_PACKS, json.encodeToString(safe)).apply()
         val activeId = getActiveScenarioPackId()
         if (safe.none { it.id == activeId }) {
@@ -256,11 +396,15 @@ class SecurePrefsRepository(context: Context) {
     }
 
     fun getActiveScenarioPackId(): String {
-        return appPrefs.getString(KEY_ACTIVE_SCENARIO_ID, null)
+        cachedActiveScenarioId?.let { return it }
+        val id = appPrefs.getString(KEY_ACTIVE_SCENARIO_ID, null)
             ?: BuiltInScenarioPacks.ID_FRIENDS
+        cachedActiveScenarioId = id
+        return id
     }
 
     fun setActiveScenarioPackId(id: String) {
+        cachedActiveScenarioId = id
         appPrefs.edit().putString(KEY_ACTIVE_SCENARIO_ID, id).apply()
     }
 
@@ -347,6 +491,21 @@ class SecurePrefsRepository(context: Context) {
         private const val KEY_TONES = "tone_styles_json"
         private const val KEY_LAST_SILENT_UPDATE_CHECK_MS = "last_silent_update_check_ms"
 
+        private val warmupExecutor = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "CueKey-PrefsWarmup").apply { isDaemon = true }
+        }
+
+        @Volatile
+        private var sharedInstance: SecurePrefsRepository? = null
+
+        fun getInstance(context: Context): SecurePrefsRepository {
+            return sharedInstance ?: synchronized(this) {
+                sharedInstance ?: SecurePrefsRepository(context.applicationContext).also {
+                    sharedInstance = it
+                }
+            }
+        }
+
         private val profileJson = Json {
             ignoreUnknownKeys = true
             encodeDefaults = true
@@ -362,6 +521,56 @@ class SecurePrefsRepository(context: Context) {
                 profileJson.decodeFromString<SelfProfile>(raw)
             } catch (_: Exception) {
                 SelfProfile()
+            }
+        }
+    }
+
+    /**
+     * Fail-closed ephemeral SharedPreferences used ONLY in release builds if Android Keystore
+     * fails permanently — guarantees secrets are never silently written in plaintext to disk.
+     */
+    private class InMemoryEphemeralPrefs : SharedPreferences {
+        private val map = java.util.concurrent.ConcurrentHashMap<String, Any>()
+        override fun getAll(): MutableMap<String, *> = HashMap(map)
+        override fun getString(key: String?, defValue: String?): String? =
+            (key?.let { map[it] } as? String) ?: defValue
+        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? = defValues
+        override fun getInt(key: String?, defValue: Int): Int = (key?.let { map[it] } as? Int) ?: defValue
+        override fun getLong(key: String?, defValue: Long): Long = (key?.let { map[it] } as? Long) ?: defValue
+        override fun getFloat(key: String?, defValue: Float): Float = (key?.let { map[it] } as? Float) ?: defValue
+        override fun getBoolean(key: String?, defValue: Boolean): Boolean = (key?.let { map[it] } as? Boolean) ?: defValue
+        override fun contains(key: String?): Boolean = key != null && map.containsKey(key)
+        override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+        override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+        override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor {
+            private val pending = HashMap<String, Any?>()
+            private var clearAll = false
+            override fun putString(key: String?, value: String?): SharedPreferences.Editor {
+                if (key != null) pending[key] = value; return this
+            }
+            override fun putStringSet(key: String?, values: MutableSet<String>?): SharedPreferences.Editor = this
+            override fun putInt(key: String?, value: Int): SharedPreferences.Editor {
+                if (key != null) pending[key] = value; return this
+            }
+            override fun putLong(key: String?, value: Long): SharedPreferences.Editor {
+                if (key != null) pending[key] = value; return this
+            }
+            override fun putFloat(key: String?, value: Float): SharedPreferences.Editor {
+                if (key != null) pending[key] = value; return this
+            }
+            override fun putBoolean(key: String?, value: Boolean): SharedPreferences.Editor {
+                if (key != null) pending[key] = value; return this
+            }
+            override fun remove(key: String?): SharedPreferences.Editor {
+                if (key != null) pending[key] = null; return this
+            }
+            override fun clear(): SharedPreferences.Editor { clearAll = true; return this }
+            override fun commit(): Boolean { apply(); return true }
+            override fun apply() {
+                if (clearAll) map.clear()
+                for ((k, v) in pending) {
+                    if (v == null) map.remove(k) else map[k] = v
+                }
             }
         }
     }

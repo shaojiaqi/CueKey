@@ -41,6 +41,9 @@ import com.cuekey.keyboard.core.ScenarioPackCodec
 import com.cuekey.keyboard.core.TelemetryEntryType
 import com.cuekey.keyboard.core.TelemetryEvent
 import com.cuekey.keyboard.databinding.ActivityMainBinding
+import com.cuekey.keyboard.databinding.TabAppearanceBinding
+import com.cuekey.keyboard.databinding.TabModelsBinding
+import com.cuekey.keyboard.databinding.TabProfilesBinding
 import com.cuekey.keyboard.media.MediaPermissionState
 import com.cuekey.keyboard.media.ScreenshotReader
 import com.cuekey.keyboard.model.AiConfig
@@ -76,6 +79,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 
@@ -84,6 +88,13 @@ class MainActivity : AppCompatActivity() {
     private enum class ProfileSubTab { SELF, PERSONAS, PACKS }
 
     private lateinit var binding: ActivityMainBinding
+    private var profilesBinding: TabProfilesBinding? = null
+    private var modelsBinding: TabModelsBinding? = null
+    private var appearanceBinding: TabAppearanceBinding? = null
+    private var currentNavId: Int = R.id.nav_home
+    private var showAllSetupSteps: Boolean = false
+    private var advancedModelsExpanded: Boolean = false
+
     private lateinit var repository: SecurePrefsRepository
     private lateinit var observability: ObservabilityStore
     private val apiClient = AiApiClient()
@@ -174,7 +185,7 @@ class MainActivity : AppCompatActivity() {
             contentResolver.openOutputStream(uri)?.use { out ->
                 out.write(backupJson.toByteArray(Charsets.UTF_8))
             }
-            binding.tvBackupStatus.text = "已导出无密钥本地备份到文件"
+            appearanceBinding?.tvBackupStatus?.text = "已导出无密钥本地备份到文件"
             Toast.makeText(this, "本地备份已导出（已剥离 API Key）", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
             Toast.makeText(this, "导出备份失败：${e.message}", Toast.LENGTH_SHORT).show()
@@ -194,7 +205,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        repository = SecurePrefsRepository(applicationContext)
+        repository = SecurePrefsRepository.getInstance(applicationContext)
         observability = ObservabilityHub.get(applicationContext)
         val initialConfig = repository.getConfig()
         ThemeAndLocaleHelper.applyActivityTheme(this, initialConfig)
@@ -211,21 +222,33 @@ class MainActivity : AppCompatActivity() {
         val baseTopPad = (14 * dp).toInt()
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, insets ->
             val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
             binding.appHeader.setPadding(
                 binding.appHeader.paddingLeft,
                 sysBars.top + baseTopPad,
                 binding.appHeader.paddingRight,
                 binding.appHeader.paddingBottom
             )
+            // Hide bottomNav while soft keyboard is open so the Live Sandbox has full breathing room
+            binding.bottomNav.visibility = if (imeVisible) View.GONE else View.VISIBLE
             binding.bottomNav.setPadding(0, 0, 0, sysBars.bottom)
             insets
         }
 
+        // Pre-warm Android Keystore + EncryptedSharedPreferences off Main Thread so cold start never stalls
+        repository.warmupSecretsAsync {
+            runOnUiThread {
+                if (!isDestroyed && !isFinishing) {
+                    refreshActiveTab()
+                }
+            }
+        }
+
         setupNavigation()
         setupHomeTab()
-        setupProfilesTab()
-        setupModelTab()
-        setupAppearanceTab()
+        binding.homeUpdateBanner.setOnClickListener {
+            discoveredUpdateRelease?.let { showUpdateAvailableDialog(it) }
+        }
 
         // Clean stale cached update APKs on startup and perform 6h-throttled silent release check
         lifecycleScope.launch(Dispatchers.IO) {
@@ -266,12 +289,53 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         handleAccessibilityReturnIfNeeded()
-        refreshHomeStatus()
-        loadAppearanceControls()
-        loadModelForm()
-        loadSelfProfileForm()
-        renderPersonasList()
-        renderTonesList()
+        refreshActiveTab()
+    }
+
+    private fun refreshActiveTab() {
+        when (currentNavId) {
+            R.id.nav_home -> refreshHomeStatus()
+            R.id.nav_profiles -> {
+                if (profilesBinding != null) {
+                    loadSelfProfileForm()
+                    renderPersonasList()
+                    renderTonesList()
+                }
+            }
+            R.id.nav_models -> if (modelsBinding != null) loadModelForm()
+            R.id.nav_appearance -> if (appearanceBinding != null) loadAppearanceControls()
+        }
+    }
+
+    private fun ensureProfilesTab(): TabProfilesBinding {
+        profilesBinding?.let { return it }
+        val inflated = binding.stubProfiles.inflate()
+        return TabProfilesBinding.bind(inflated).also {
+            profilesBinding = it
+            setupProfilesTab(it)
+            loadSelfProfileForm()
+            renderPersonasList()
+            renderTonesList()
+        }
+    }
+
+    private fun ensureModelsTab(): TabModelsBinding {
+        modelsBinding?.let { return it }
+        val inflated = binding.stubModels.inflate()
+        return TabModelsBinding.bind(inflated).also {
+            modelsBinding = it
+            setupModelTab(it)
+            loadModelForm()
+        }
+    }
+
+    private fun ensureAppearanceTab(): TabAppearanceBinding {
+        appearanceBinding?.let { return it }
+        val inflated = binding.stubAppearance.inflate()
+        return TabAppearanceBinding.bind(inflated).also {
+            appearanceBinding = it
+            setupAppearanceTab(it)
+        }
     }
 
     override fun onTrimMemory(level: Int) {
@@ -283,14 +347,30 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupNavigation() {
         binding.bottomNav.setOnItemSelectedListener { item ->
+            currentNavId = item.itemId
             binding.pageHome.visibility = if (item.itemId == R.id.nav_home) View.VISIBLE else View.GONE
-            binding.pageProfiles.visibility = if (item.itemId == R.id.nav_profiles) View.VISIBLE else View.GONE
-            binding.pageModels.visibility = if (item.itemId == R.id.nav_models) View.VISIBLE else View.GONE
-            binding.pageAppearance.visibility = if (item.itemId == R.id.nav_appearance) View.VISIBLE else View.GONE
+            profilesBinding?.root?.visibility = if (item.itemId == R.id.nav_profiles) View.VISIBLE else View.GONE
+            modelsBinding?.root?.visibility = if (item.itemId == R.id.nav_models) View.VISIBLE else View.GONE
+            appearanceBinding?.root?.visibility = if (item.itemId == R.id.nav_appearance) View.VISIBLE else View.GONE
             when (item.itemId) {
                 R.id.nav_home -> refreshHomeStatus()
-                R.id.nav_models -> loadModelForm()
-                R.id.nav_appearance -> loadAppearanceControls()
+                R.id.nav_profiles -> {
+                    val pb = ensureProfilesTab()
+                    pb.root.visibility = View.VISIBLE
+                    loadSelfProfileForm()
+                    renderPersonasList()
+                    renderTonesList()
+                }
+                R.id.nav_models -> {
+                    val mb = ensureModelsTab()
+                    mb.root.visibility = View.VISIBLE
+                    loadModelForm()
+                }
+                R.id.nav_appearance -> {
+                    val ab = ensureAppearanceTab()
+                    ab.root.visibility = View.VISIBLE
+                    loadAppearanceControls()
+                }
             }
             true
         }
@@ -332,6 +412,13 @@ class MainActivity : AppCompatActivity() {
         binding.btnOpenAccessibilitySettings.setOnClickListener {
             handleAccessibilityEnableEntry()
         }
+        binding.btnGoConfigureApiKey.setOnClickListener {
+            binding.bottomNav.selectedItemId = R.id.nav_models
+        }
+        binding.btnToggleAllSetupSteps.setOnClickListener {
+            showAllSetupSteps = !showAllSetupSteps
+            refreshHomeStatus()
+        }
         binding.btnCopySample1.setOnClickListener {
             val sample = "算了，你最近好像也挺忙的，这周本来还想问你要不要去看那家新开的展"
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -350,7 +437,8 @@ class MainActivity : AppCompatActivity() {
         val imeEnabled = imm.enabledInputMethodList.any { it.packageName == packageName }
         val currentDefaultIme = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty()
         val imeSelected = currentDefaultIme.startsWith("$packageName/")
-        val hasKey = repository.hasApiKey()
+        val secretsReady = repository.isSecretsReady()
+        val hasKey = if (secretsReady) repository.hasApiKey() else false
         val mediaState = ScreenshotReader.getPermissionState(this)
 
         setStatusText(
@@ -363,11 +451,14 @@ class MainActivity : AppCompatActivity() {
             "• 当前默认键盘：${if (imeSelected) "CueKey 分寸键盘" else "未切换"}",
             imeSelected
         )
-        setStatusText(
-            binding.tvStatusApiKey,
-            "• API Key：${if (hasKey) "已通过 Keystore 加密保存" else "未配置（请到「模型与语音」填写）"}",
-            hasKey
-        )
+        val keyStatusLabel = when {
+            !secretsReady -> "• AI 密钥：安全检查中…"
+            hasKey && repository.isHardwareEncrypted -> "• AI 密钥：已通过系统安全芯片加密保存"
+            hasKey -> "• AI 密钥：已保存（未启用硬件加密）"
+            else -> "• AI 密钥：未配置（点下方前往填写）"
+        }
+        setStatusText(binding.tvStatusApiKey, keyStatusLabel, hasKey || !secretsReady)
+
         val mediaStatusText = when (mediaState) {
             MediaPermissionState.FULL -> "• 相册读取权限：已全部允许"
             MediaPermissionState.PARTIAL -> "• 相册读取权限：仅部分照片（建议改为全部允许）"
@@ -375,7 +466,7 @@ class MainActivity : AppCompatActivity() {
         }
         setStatusText(binding.tvStatusMediaPerm, mediaStatusText, mediaState == MediaPermissionState.FULL)
 
-        val selfProfile = repository.getSelfProfile()
+        val selfProfile = if (secretsReady) repository.getSelfProfile() else SelfProfile()
         val selfDesc = if (selfProfile.strictNoFabrication) {
             "防捏造硬约束已开启" + if (selfProfile.hasFacts()) " · 已填个人事实" else ""
         } else {
@@ -407,6 +498,37 @@ class MainActivity : AppCompatActivity() {
             a11yStatusText,
             a11yStatus == AccessibilityCaptureStatus.ACTIVE
         )
+
+        // Dynamic progress badge + state-aware Quick Setup card (auto-collapses completed steps!)
+        val readyChecks = listOf(
+            imeEnabled,
+            imeSelected,
+            hasKey,
+            mediaState == MediaPermissionState.FULL,
+            selfProfile.strictNoFabrication,
+            hasMic,
+            a11yStatus == AccessibilityCaptureStatus.ACTIVE
+        )
+        val readyCount = readyChecks.count { it }
+        val coreAllReady = imeEnabled && imeSelected && (!secretsReady || hasKey) &&
+            mediaState == MediaPermissionState.FULL && hasMic
+        binding.tvReadinessSummaryBadge.text = if (readyCount == readyChecks.size) {
+            "✓ 全部就绪"
+        } else {
+            "已就绪 $readyCount/${readyChecks.size}"
+        }
+
+        binding.btnEnableIme.visibility = if (showAllSetupSteps || !imeEnabled) View.VISIBLE else View.GONE
+        binding.btnSwitchIme.visibility = if (showAllSetupSteps || !imeSelected) View.VISIBLE else View.GONE
+        binding.btnGoConfigureApiKey.visibility = if (secretsReady && (showAllSetupSteps || !hasKey)) View.VISIBLE else View.GONE
+        binding.btnRequestMediaPerm.visibility = if (showAllSetupSteps || mediaState != MediaPermissionState.FULL) View.VISIBLE else View.GONE
+        binding.btnRequestMicPerm.visibility = if (showAllSetupSteps || !hasMic) View.VISIBLE else View.GONE
+        val showA11yBtn = showAllSetupSteps || (a11yStatus != AccessibilityCaptureStatus.ACTIVE && a11yStatus != AccessibilityCaptureStatus.UNSUPPORTED_OS && !coreAllReady)
+        binding.btnOpenAccessibilitySettings.visibility = if (showA11yBtn) View.VISIBLE else View.GONE
+        binding.tvAccessibilitySetupNote.visibility = if (showA11yBtn) View.VISIBLE else View.GONE
+
+        binding.tvQuickSetupAllDone.visibility = if (coreAllReady && !showAllSetupSteps) View.VISIBLE else View.GONE
+        binding.btnToggleAllSetupSteps.text = if (showAllSetupSteps) "收起已完成 ▴" else "查看全部 ▾"
     }
 
     private fun setStatusText(view: TextView, text: String, ok: Boolean) {
@@ -416,70 +538,73 @@ class MainActivity : AppCompatActivity() {
     }
 
     // =========================================================================
-    // TAB 2: PROFILES & SCENARIO PACKS
+    // TAB 2: PROFILES & SCENARIO PACKS (Lazily inflated via ViewStub)
     // =========================================================================
 
-    private fun setupProfilesTab() {
-        binding.btnSubTabSelfProfile.setOnClickListener { showProfileSubTab(ProfileSubTab.SELF) }
-        binding.btnSubTabPersonas.setOnClickListener { showProfileSubTab(ProfileSubTab.PERSONAS) }
-        binding.btnSubTabPacks.setOnClickListener { showProfileSubTab(ProfileSubTab.PACKS) }
+    private fun setupProfilesTab(pb: TabProfilesBinding) {
+        pb.btnSubTabSelfProfile.setOnClickListener { showProfileSubTab(ProfileSubTab.SELF) }
+        pb.btnSubTabPersonas.setOnClickListener { showProfileSubTab(ProfileSubTab.PERSONAS) }
+        pb.btnSubTabPacks.setOnClickListener { showProfileSubTab(ProfileSubTab.PACKS) }
 
-        binding.btnSaveSelfProfile.setOnClickListener {
+        pb.btnSaveSelfProfile.setOnClickListener {
             saveSelfProfileForm()
             Toast.makeText(this, "我的档案已加密保存并实时生效", Toast.LENGTH_SHORT).show()
         }
-        binding.btnClearSelfProfile.setOnClickListener {
-            binding.etSelfFacts.setText("")
-            binding.etSelfStyleTaboos.setText("")
+        pb.btnClearSelfProfile.setOnClickListener {
+            pb.etSelfFacts.setText("")
+            pb.etSelfStyleTaboos.setText("")
             saveSelfProfileForm()
             Toast.makeText(this, "已清空个人事实内容", Toast.LENGTH_SHORT).show()
         }
-        binding.switchStrictNoFabrication.setOnCheckedChangeListener { _, _ -> saveSelfProfileForm() }
-        binding.btnAddPersona.setOnClickListener { showPersonaDialog(null) }
+        pb.switchStrictNoFabrication.setOnCheckedChangeListener { _, _ -> saveSelfProfileForm() }
+        pb.btnAddPersona.setOnClickListener { showPersonaDialog(null) }
 
-        binding.btnResetTones.setOnClickListener {
+        pb.btnResetTones.setOnClickListener {
             repository.resetTonesToDefaults()
             renderTonesList()
             Toast.makeText(this, "已恢复当前场景包默认策略", Toast.LENGTH_SHORT).show()
         }
-        binding.btnClonePack.setOnClickListener { showClonePackDialog() }
-        binding.btnEditPackFaq.setOnClickListener { showEditPackFaqDialog() }
-        binding.btnExportPackJson.setOnClickListener { showExportPackDialog() }
-        binding.btnImportPackJson.setOnClickListener { showImportPackDialog() }
+        pb.btnClonePack.setOnClickListener { showClonePackDialog() }
+        pb.btnEditPackFaq.setOnClickListener { showEditPackFaqDialog() }
+        pb.btnExportPackJson.setOnClickListener { showExportPackDialog() }
+        pb.btnImportPackJson.setOnClickListener { showImportPackDialog() }
 
-        showProfileSubTab(ProfileSubTab.SELF)
+        showProfileSubTab(currentProfileSubTab)
     }
 
     private fun showProfileSubTab(tab: ProfileSubTab) {
         currentProfileSubTab = tab
-        binding.selfProfileSection.visibility = if (tab == ProfileSubTab.SELF) View.VISIBLE else View.GONE
-        binding.targetPersonasSection.visibility = if (tab == ProfileSubTab.PERSONAS) View.VISIBLE else View.GONE
-        binding.scenarioPacksSection.visibility = if (tab == ProfileSubTab.PACKS) View.VISIBLE else View.GONE
+        val pb = profilesBinding ?: return
+        pb.selfProfileSection.visibility = if (tab == ProfileSubTab.SELF) View.VISIBLE else View.GONE
+        pb.targetPersonasSection.visibility = if (tab == ProfileSubTab.PERSONAS) View.VISIBLE else View.GONE
+        pb.scenarioPacksSection.visibility = if (tab == ProfileSubTab.PACKS) View.VISIBLE else View.GONE
 
         stylePillGroup(
             listOf(
-                (tab == ProfileSubTab.SELF) to binding.btnSubTabSelfProfile,
-                (tab == ProfileSubTab.PERSONAS) to binding.btnSubTabPersonas,
-                (tab == ProfileSubTab.PACKS) to binding.btnSubTabPacks
+                (tab == ProfileSubTab.SELF) to pb.btnSubTabSelfProfile,
+                (tab == ProfileSubTab.PERSONAS) to pb.btnSubTabPersonas,
+                (tab == ProfileSubTab.PACKS) to pb.btnSubTabPacks
             )
         )
     }
 
     private fun loadSelfProfileForm() {
+        val pb = profilesBinding ?: return
         val profile = repository.getSelfProfile()
-        binding.etSelfFacts.setText(profile.facts)
-        binding.etSelfStyleTaboos.setText(profile.styleAndTaboos)
-        binding.switchStrictNoFabrication.setOnCheckedChangeListener(null)
-        binding.switchStrictNoFabrication.isChecked = profile.strictNoFabrication
-        binding.switchStrictNoFabrication.setOnCheckedChangeListener { _, _ -> saveSelfProfileForm() }
+        pb.etSelfFacts.setText(profile.facts)
+        pb.etSelfStyleTaboos.setText(profile.styleAndTaboos)
+        pb.switchStrictNoFabrication.setOnCheckedChangeListener(null)
+        pb.switchStrictNoFabrication.isChecked = profile.strictNoFabrication
+        pb.switchStrictNoFabrication.setOnCheckedChangeListener { _, _ -> saveSelfProfileForm() }
         updateSelfProfileStatus(profile)
     }
 
     private fun saveSelfProfileForm() {
+        val pb = profilesBinding ?: return
         val profile = SelfProfile(
-            facts = binding.etSelfFacts.text.toString().trim(),
-            styleAndTaboos = binding.etSelfStyleTaboos.text.toString().trim(),
-            strictNoFabrication = binding.switchStrictNoFabrication.isChecked
+            facts = pb.etSelfFacts.text.toString().trim(),
+            styleAndTaboos = pb.etSelfStyleTaboos.text.toString().trim(),
+            strictNoFabrication = pb.switchStrictNoFabrication.isChecked
         )
         repository.saveSelfProfile(profile)
         updateSelfProfileStatus(profile)
@@ -487,15 +612,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateSelfProfileStatus(profile: SelfProfile) {
+        val pb = profilesBinding ?: return
         val guardText = if (profile.strictNoFabrication) "防捏造硬约束已开启" else "防捏造硬约束已关闭"
         val factsText = if (profile.hasFacts()) "已记录个人事实" else "个人事实留空"
-        binding.tvSelfProfileStatus.text = "已本地加密保存并实时生效 · $guardText · $factsText"
+        pb.tvSelfProfileStatus.text = "已本地加密保存并实时生效 · $guardText · $factsText"
         val color = if (profile.strictNoFabrication) R.color.status_ok else R.color.status_warn
-        binding.tvSelfProfileStatus.setTextColor(ContextCompat.getColor(this, color))
+        pb.tvSelfProfileStatus.setTextColor(ContextCompat.getColor(this, color))
     }
 
     private fun renderPersonasList() {
-        val container = binding.personasListContainer
+        val container = profilesBinding?.personasListContainer ?: return
         container.removeAllViews()
         val personas = repository.getPersonas()
         val activeId = repository.getActivePersonaId()
@@ -716,6 +842,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderTonesList() {
+        val pb = profilesBinding ?: return
         val dp = resources.displayMetrics.density
         val packs = repository.getScenarioPacks()
         val activePack = repository.getActiveScenarioPack()
@@ -723,7 +850,7 @@ class MainActivity : AppCompatActivity() {
         val colorOnSurface = ThemeAndLocaleHelper.resolveColor(this, com.google.android.material.R.attr.colorOnSurface)
         val colorVariant = ThemeAndLocaleHelper.resolveColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant)
 
-        val selector = binding.scenarioPackSelectorContainer
+        val selector = pb.scenarioPackSelectorContainer
         selector.removeAllViews()
         for (pack in packs) {
             val isActive = pack.id == activePack.id
@@ -750,7 +877,7 @@ class MainActivity : AppCompatActivity() {
             selector.addView(chip)
         }
 
-        binding.tvPackSummaryTitle.text = activePack.shortTitle()
+        pb.tvPackSummaryTitle.text = activePack.shortTitle()
         val guardText = if (activePack.guardrails.isNotEmpty()) {
             "\n红线：" + activePack.guardrails.joinToString("；")
         } else {
@@ -762,10 +889,10 @@ class MainActivity : AppCompatActivity() {
         } else {
             ""
         }
-        binding.tvPackSummaryMeta.text =
+        pb.tvPackSummaryMeta.text =
             "${activePack.description}\n研判风险维度：${activePack.judgeSchema.riskLabel}$refinesText$faqText$guardText"
 
-        val container = binding.tonesListContainer
+        val container = pb.tonesListContainer
         container.removeAllViews()
         for (tone in activePack.tones) {
             val card = LinearLayout(this).apply {
@@ -820,57 +947,67 @@ class MainActivity : AppCompatActivity() {
     }
 
     // =========================================================================
-    // TAB 3: MODELS & VOICE
+    // TAB 3: MODELS & VOICE (Lazily inflated via ViewStub)
     // =========================================================================
 
-    private fun setupModelTab() {
-        binding.btnPresetSiliconFlow.setOnClickListener {
-            binding.etBaseUrl.setText(AiConfig.DEFAULT_SILICONFLOW_BASE_URL)
-            binding.etTextModel.setText(AiConfig.DEFAULT_TEXT_MODEL)
-            binding.etFallbackTextModel.setText(AiConfig.DEFAULT_FALLBACK_TEXT_MODEL)
-            binding.etVisionModel.setText(AiConfig.DEFAULT_VISION_MODEL)
-            binding.etAsrModel.setText(AiConfig.DEFAULT_ASR_MODEL)
+    private fun setupModelTab(mb: TabModelsBinding) {
+        mb.btnPresetSiliconFlow.setOnClickListener {
+            mb.etBaseUrl.setText(AiConfig.DEFAULT_SILICONFLOW_BASE_URL)
+            mb.etTextModel.setText(AiConfig.DEFAULT_TEXT_MODEL)
+            mb.etFallbackTextModel.setText(AiConfig.DEFAULT_FALLBACK_TEXT_MODEL)
+            mb.etVisionModel.setText(AiConfig.DEFAULT_VISION_MODEL)
+            mb.etAsrModel.setText(AiConfig.DEFAULT_ASR_MODEL)
             updateAsrPresetButtons(AiConfig.DEFAULT_ASR_MODEL)
-            binding.switchDisableThinking.isChecked = true
+            mb.switchDisableThinking.isChecked = true
             Toast.makeText(this, "已填入硅基流动主备模型与语音识别预设", Toast.LENGTH_SHORT).show()
         }
 
-        binding.btnPresetCustomOpenAi.setOnClickListener {
-            binding.etBaseUrl.setText("https://api.openai.com/v1")
-            binding.etTextModel.setText("gpt-4o-mini")
-            binding.etVisionModel.setText("gpt-4o-mini")
-            binding.switchDisableThinking.isChecked = false
+        mb.btnPresetCustomOpenAi.setOnClickListener {
+            mb.etBaseUrl.setText("https://api.openai.com/v1")
+            mb.etTextModel.setText("gpt-4o-mini")
+            mb.etVisionModel.setText("gpt-4o-mini")
+            mb.switchDisableThinking.isChecked = false
             Toast.makeText(this, "已切换 OpenAI 兼容模板", Toast.LENGTH_SHORT).show()
         }
 
-        binding.btnLangAuto.setOnClickListener { updateReplyLanguageButtons(ReplyLanguage.AUTO) }
-        binding.btnLangZh.setOnClickListener { updateReplyLanguageButtons(ReplyLanguage.ZH) }
-        binding.btnLangHk.setOnClickListener { updateReplyLanguageButtons(ReplyLanguage.ZH_HK) }
-        binding.btnLangSh.setOnClickListener { updateReplyLanguageButtons(ReplyLanguage.ZH_SH) }
-        binding.btnLangEn.setOnClickListener { updateReplyLanguageButtons(ReplyLanguage.EN) }
-        binding.btnEngineOfflineOcr.setOnClickListener {
+        mb.btnToggleAdvancedModels.setOnClickListener {
+            advancedModelsExpanded = !advancedModelsExpanded
+            mb.advancedModelsContainer.visibility = if (advancedModelsExpanded) View.VISIBLE else View.GONE
+            mb.btnToggleAdvancedModels.text = if (advancedModelsExpanded) {
+                "收起高级模型与兼容参数 ▴"
+            } else {
+                "高级模型与兼容参数（备用模型 / 识图 / 极速模式）▾"
+            }
+        }
+
+        mb.btnLangAuto.setOnClickListener { updateReplyLanguageButtons(ReplyLanguage.AUTO) }
+        mb.btnLangZh.setOnClickListener { updateReplyLanguageButtons(ReplyLanguage.ZH) }
+        mb.btnLangHk.setOnClickListener { updateReplyLanguageButtons(ReplyLanguage.ZH_HK) }
+        mb.btnLangSh.setOnClickListener { updateReplyLanguageButtons(ReplyLanguage.ZH_SH) }
+        mb.btnLangEn.setOnClickListener { updateReplyLanguageButtons(ReplyLanguage.EN) }
+        mb.btnEngineOfflineOcr.setOnClickListener {
             updateScreenshotEngineButtons(ScreenshotEngineMode.OFFLINE_OCR_FIRST)
         }
-        binding.btnEngineCloudVl.setOnClickListener {
+        mb.btnEngineCloudVl.setOnClickListener {
             updateScreenshotEngineButtons(ScreenshotEngineMode.ALWAYS_CLOUD_VL)
         }
-        binding.btnVoiceEngineCloud.setOnClickListener {
+        mb.btnVoiceEngineCloud.setOnClickListener {
             selectAndSaveVoiceEngine(VoiceEngineType.CLOUD_ASR)
         }
-        binding.btnVoiceEngineSystem.setOnClickListener {
+        mb.btnVoiceEngineSystem.setOnClickListener {
             selectAndSaveVoiceEngine(VoiceEngineType.SYSTEM_ON_DEVICE)
         }
-        binding.btnVoiceEngineLocal.setOnClickListener {
+        mb.btnVoiceEngineLocal.setOnClickListener {
             selectAndSaveVoiceEngine(VoiceEngineType.LOCAL_SHERPA_SENSEVOICE)
         }
-        binding.btnLocalModelSenseVoice.setOnClickListener {
+        mb.btnLocalModelSenseVoice.setOnClickListener {
             selectAndSaveLocalAsrModel(LocalAsrModelType.SENSEVOICE_MULTI)
         }
-        binding.btnLocalModelWenetWu.setOnClickListener {
+        mb.btnLocalModelWenetWu.setOnClickListener {
             selectAndSaveLocalAsrModel(LocalAsrModelType.WENETSPEECH_WU)
         }
-        binding.btnDownloadLocalModel.setOnClickListener { startLocalAsrModelDownload(selectedLocalAsrModel) }
-        binding.btnCancelLocalModelDownload.setOnClickListener {
+        mb.btnDownloadLocalModel.setOnClickListener { startLocalAsrModelDownload(selectedLocalAsrModel) }
+        mb.btnCancelLocalModelDownload.setOnClickListener {
             val activeType = downloadingLocalModelType
             downloadingLocalModelType = null
             if (activeType != null) lastLocalModelErrors.remove(activeType)
@@ -879,94 +1016,100 @@ class MainActivity : AppCompatActivity() {
             refreshLocalSherpaModelUi()
             Toast.makeText(this, "已取消下载离线模型", Toast.LENGTH_SHORT).show()
         }
-        binding.btnDeleteLocalModel.setOnClickListener { confirmDeleteLocalAsrModel(selectedLocalAsrModel) }
-        binding.btnTestLocalVoice.setOnClickListener { runLocalAsrQuickTest(selectedLocalAsrModel) }
-        binding.btnAsrSenseVoice.setOnClickListener {
-            binding.etAsrModel.setText(AiConfig.DEFAULT_ASR_MODEL)
+        mb.btnDeleteLocalModel.setOnClickListener { confirmDeleteLocalAsrModel(selectedLocalAsrModel) }
+        mb.btnTestLocalVoice.setOnClickListener { runLocalAsrQuickTest(selectedLocalAsrModel) }
+        mb.btnAsrSenseVoice.setOnClickListener {
+            mb.etAsrModel.setText(AiConfig.DEFAULT_ASR_MODEL)
             updateAsrPresetButtons(AiConfig.DEFAULT_ASR_MODEL)
         }
-        binding.btnAsrQwen3.setOnClickListener {
-            binding.etAsrModel.setText(AiConfig.ALT_ASR_MODEL_QWEN3)
+        mb.btnAsrQwen3.setOnClickListener {
+            mb.etAsrModel.setText(AiConfig.ALT_ASR_MODEL_QWEN3)
             updateAsrPresetButtons(AiConfig.ALT_ASR_MODEL_QWEN3)
         }
 
-        binding.btnSaveModelConfig.setOnClickListener {
+        mb.btnSaveModelConfig.setOnClickListener {
             saveModelForm()
             Toast.makeText(this, "模型与加密密钥配置已保存", Toast.LENGTH_SHORT).show()
         }
 
-        binding.btnTestConnection.setOnClickListener {
+        mb.btnTestConnection.setOnClickListener {
             val (config, apiKey) = saveModelForm()
+            mb.tvConnectionResult.visibility = View.VISIBLE
             if (apiKey.isBlank()) {
-                binding.tvConnectionResult.text = "请先填写 API Key 再测试连接。"
-                binding.tvConnectionResult.setTextColor(ContextCompat.getColor(this, R.color.status_err))
+                mb.tvConnectionResult.text = "请先填写 API 密钥再测试连接。"
+                mb.tvConnectionResult.setTextColor(ContextCompat.getColor(this, R.color.status_err))
                 return@setOnClickListener
             }
-            binding.btnTestConnection.isEnabled = false
-            binding.tvConnectionResult.text = "正在测试连接 ${config.textModel} …"
+            mb.btnTestConnection.isEnabled = false
+            mb.tvConnectionResult.text = "正在测试连接 ${config.textModel} …"
 
             lifecycleScope.launch {
                 val result = apiClient.testConnection(config, apiKey)
-                binding.btnTestConnection.isEnabled = true
-                binding.tvConnectionResult.text = result.message
-                val color = if (result.success) R.color.status_ok else R.color.status_err
-                binding.tvConnectionResult.setTextColor(ContextCompat.getColor(this@MainActivity, color))
+                modelsBinding?.let { m ->
+                    m.btnTestConnection.isEnabled = true
+                    m.tvConnectionResult.visibility = View.VISIBLE
+                    m.tvConnectionResult.text = result.message
+                    val color = if (result.success) R.color.status_ok else R.color.status_err
+                    m.tvConnectionResult.setTextColor(ContextCompat.getColor(this@MainActivity, color))
+                }
             }
         }
     }
 
     private fun loadModelForm() {
+        val mb = modelsBinding ?: return
         val config = repository.getConfig()
-        binding.etBaseUrl.setText(config.baseUrl)
-        binding.etTextModel.setText(config.textModel)
-        binding.etFallbackTextModel.setText(config.fallbackTextModel)
-        binding.etVisionModel.setText(config.visionModel)
+        mb.etBaseUrl.setText(config.baseUrl)
+        mb.etTextModel.setText(config.textModel)
+        mb.etFallbackTextModel.setText(config.fallbackTextModel)
+        mb.etVisionModel.setText(config.visionModel)
         val asr = config.asrModel.ifBlank { AiConfig.DEFAULT_ASR_MODEL }
-        binding.etAsrModel.setText(asr)
+        mb.etAsrModel.setText(asr)
         updateAsrPresetButtons(asr)
-        binding.switchVoiceCleanFillers.isChecked = config.voiceAutoCleanFillers
-        binding.etVoiceHotwords.setText(config.voiceHotwordsAndReplacements)
-        binding.switchDisableThinking.isChecked = config.disableThinking
+        mb.switchVoiceCleanFillers.isChecked = config.voiceAutoCleanFillers
+        mb.etVoiceHotwords.setText(config.voiceHotwordsAndReplacements)
+        mb.switchDisableThinking.isChecked = config.disableThinking
         selectedLocalAsrModel = config.localAsrModelType
         updateReplyLanguageButtons(config.replyLanguage)
         updateScreenshotEngineButtons(config.screenshotEngineMode)
         updateVoiceEngineUi(config.voiceEngineType)
 
-        binding.etApiKey.setText("")
+        mb.etApiKey.setText("")
         val hasKey = repository.hasApiKey()
-        binding.etApiKey.hint = if (hasKey) "已加密保存（留空保持不变）" else "请输入硅基流动或兼容 API Key"
-        binding.tvKeyStatusHint.text = if (hasKey) {
-            "密钥状态：已使用 EncryptedSharedPreferences 安全保存"
-        } else {
-            "密钥状态：未配置"
+        mb.etApiKey.hint = if (hasKey) "已安全保存（留空保持不变）" else "请输入硅基流动或兼容 API 密钥"
+        mb.tvKeyStatusHint.text = when {
+            hasKey && repository.isHardwareEncrypted -> "密钥状态：已通过系统安全芯片加密保存"
+            hasKey -> "密钥状态：已保存（当前设备未启用硬件加密）"
+            else -> "密钥状态：未配置"
         }
 
-        binding.switchEnableJev.isChecked = config.enableJevTrackB
-        binding.etJevBaseUrl.setText(config.jevBaseUrl)
-        binding.etJevModel.setText(config.jevModel)
-        binding.etJevApiKey.setText("")
+        mb.switchEnableJev.isChecked = config.enableJevTrackB
+        mb.etJevBaseUrl.setText(config.jevBaseUrl)
+        mb.etJevModel.setText(config.jevModel)
+        mb.etJevApiKey.setText("")
         val hasJevKey = repository.getJevApiKey().isNotBlank()
-        binding.etJevApiKey.hint = if (hasJevKey) "Jev Key 已加密保存（留空不变）" else "Jev API Key（可选）"
+        mb.etJevApiKey.hint = if (hasJevKey) "Jev 密钥已加密保存（留空不变）" else "Jev API 密钥（可选）"
     }
 
     private fun saveModelForm(): Pair<AiConfig, String> {
+        val mb = modelsBinding ?: return repository.getConfig() to repository.getApiKey()
         val existing = repository.getConfig()
         val config = existing.copy(
-            baseUrl = binding.etBaseUrl.text.toString().trim()
+            baseUrl = mb.etBaseUrl.text.toString().trim()
                 .ifEmpty { AiConfig.DEFAULT_SILICONFLOW_BASE_URL },
-            textModel = binding.etTextModel.text.toString().trim()
+            textModel = mb.etTextModel.text.toString().trim()
                 .ifEmpty { AiConfig.DEFAULT_TEXT_MODEL },
-            fallbackTextModel = binding.etFallbackTextModel.text.toString().trim(),
-            visionModel = binding.etVisionModel.text.toString().trim()
+            fallbackTextModel = mb.etFallbackTextModel.text.toString().trim(),
+            visionModel = mb.etVisionModel.text.toString().trim()
                 .ifEmpty { AiConfig.DEFAULT_VISION_MODEL },
-            asrModel = binding.etAsrModel.text.toString().trim()
+            asrModel = mb.etAsrModel.text.toString().trim()
                 .ifEmpty { AiConfig.DEFAULT_ASR_MODEL },
-            voiceAutoCleanFillers = binding.switchVoiceCleanFillers.isChecked,
-            voiceHotwordsAndReplacements = binding.etVoiceHotwords.text.toString().trim(),
-            disableThinking = binding.switchDisableThinking.isChecked,
-            enableJevTrackB = binding.switchEnableJev.isChecked,
-            jevBaseUrl = binding.etJevBaseUrl.text.toString().trim(),
-            jevModel = binding.etJevModel.text.toString().trim().ifEmpty { "systemone" },
+            voiceAutoCleanFillers = mb.switchVoiceCleanFillers.isChecked,
+            voiceHotwordsAndReplacements = mb.etVoiceHotwords.text.toString().trim(),
+            disableThinking = mb.switchDisableThinking.isChecked,
+            enableJevTrackB = mb.switchEnableJev.isChecked,
+            jevBaseUrl = mb.etJevBaseUrl.text.toString().trim(),
+            jevModel = mb.etJevModel.text.toString().trim().ifEmpty { "systemone" },
             replyLanguage = selectedReplyLanguage,
             screenshotEngineMode = selectedScreenshotEngine,
             voiceEngineType = selectedVoiceEngine,
@@ -974,43 +1117,45 @@ class MainActivity : AppCompatActivity() {
         )
         repository.saveConfig(config)
 
-        val newKey = binding.etApiKey.text.toString().trim()
+        val newKey = mb.etApiKey.text.toString().trim()
         if (newKey.isNotEmpty()) {
             repository.setApiKey(newKey)
-            binding.etApiKey.setText("")
+            mb.etApiKey.setText("")
         }
-        val newJevKey = binding.etJevApiKey.text.toString().trim()
+        val newJevKey = mb.etJevApiKey.text.toString().trim()
         if (newJevKey.isNotEmpty()) {
             repository.setJevApiKey(newJevKey)
-            binding.etJevApiKey.setText("")
+            mb.etJevApiKey.setText("")
         }
 
         refreshHomeStatus()
         val hasKey = repository.hasApiKey()
-        binding.tvKeyStatusHint.text = if (hasKey) {
-            "密钥状态：已使用 EncryptedSharedPreferences 安全保存"
-        } else {
-            "密钥状态：未配置"
+        mb.tvKeyStatusHint.text = when {
+            hasKey && repository.isHardwareEncrypted -> "密钥状态：已通过系统安全芯片加密保存"
+            hasKey -> "密钥状态：已保存（当前设备未启用硬件加密）"
+            else -> "密钥状态：未配置"
         }
         return config to repository.getApiKey()
     }
 
     private fun updateAsrPresetButtons(model: String) {
+        val mb = modelsBinding ?: return
         val clean = model.trim()
         stylePillGroup(
             listOf(
-                clean.equals(AiConfig.DEFAULT_ASR_MODEL, ignoreCase = true) to binding.btnAsrSenseVoice,
-                clean.equals(AiConfig.ALT_ASR_MODEL_QWEN3, ignoreCase = true) to binding.btnAsrQwen3
+                clean.equals(AiConfig.DEFAULT_ASR_MODEL, ignoreCase = true) to mb.btnAsrSenseVoice,
+                clean.equals(AiConfig.ALT_ASR_MODEL_QWEN3, ignoreCase = true) to mb.btnAsrQwen3
             )
         )
     }
 
     private fun updateScreenshotEngineButtons(mode: ScreenshotEngineMode) {
         selectedScreenshotEngine = mode
+        val mb = modelsBinding ?: return
         stylePillGroup(
             listOf(
-                (mode == ScreenshotEngineMode.OFFLINE_OCR_FIRST) to binding.btnEngineOfflineOcr,
-                (mode == ScreenshotEngineMode.ALWAYS_CLOUD_VL) to binding.btnEngineCloudVl
+                (mode == ScreenshotEngineMode.OFFLINE_OCR_FIRST) to mb.btnEngineOfflineOcr,
+                (mode == ScreenshotEngineMode.ALWAYS_CLOUD_VL) to mb.btnEngineCloudVl
             )
         )
     }
@@ -1026,32 +1171,33 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateVoiceEngineUi(engine: VoiceEngineType) {
         selectedVoiceEngine = engine
+        val mb = modelsBinding ?: return
         stylePillGroup(
             listOf(
-                (engine == VoiceEngineType.CLOUD_ASR) to binding.btnVoiceEngineCloud,
-                (engine == VoiceEngineType.SYSTEM_ON_DEVICE) to binding.btnVoiceEngineSystem,
-                (engine == VoiceEngineType.LOCAL_SHERPA_SENSEVOICE) to binding.btnVoiceEngineLocal
+                (engine == VoiceEngineType.CLOUD_ASR) to mb.btnVoiceEngineCloud,
+                (engine == VoiceEngineType.SYSTEM_ON_DEVICE) to mb.btnVoiceEngineSystem,
+                (engine == VoiceEngineType.LOCAL_SHERPA_SENSEVOICE) to mb.btnVoiceEngineLocal
             )
         )
-        binding.voiceCloudPanel.visibility = if (engine == VoiceEngineType.CLOUD_ASR) View.VISIBLE else View.GONE
-        binding.voiceSystemPanel.visibility = if (engine == VoiceEngineType.SYSTEM_ON_DEVICE) View.VISIBLE else View.GONE
-        binding.voiceLocalSherpaPanel.visibility = if (engine == VoiceEngineType.LOCAL_SHERPA_SENSEVOICE) View.VISIBLE else View.GONE
+        mb.voiceCloudPanel.visibility = if (engine == VoiceEngineType.CLOUD_ASR) View.VISIBLE else View.GONE
+        mb.voiceSystemPanel.visibility = if (engine == VoiceEngineType.SYSTEM_ON_DEVICE) View.VISIBLE else View.GONE
+        mb.voiceLocalSherpaPanel.visibility = if (engine == VoiceEngineType.LOCAL_SHERPA_SENSEVOICE) View.VISIBLE else View.GONE
 
         if (engine == VoiceEngineType.SYSTEM_ON_DEVICE) {
             val status = SystemVoiceAvailability.probe(this)
             val modelLabel = Build.MODEL.orEmpty().ifBlank { "当前设备" }
             when (status) {
                 SystemVoiceSupportStatus.ON_DEVICE_AVAILABLE -> {
-                    binding.tvSystemVoiceStatus.text = "$modelLabel：${getString(R.string.voice_system_on_device_ok)}"
-                    binding.tvSystemVoiceStatus.setTextColor(ContextCompat.getColor(this, R.color.status_ok))
+                    mb.tvSystemVoiceStatus.text = "$modelLabel：${getString(R.string.voice_system_on_device_ok)}"
+                    mb.tvSystemVoiceStatus.setTextColor(ContextCompat.getColor(this, R.color.status_ok))
                 }
                 SystemVoiceSupportStatus.SYSTEM_SERVICE_ONLY -> {
-                    binding.tvSystemVoiceStatus.text = "$modelLabel：${getString(R.string.voice_system_service_only)}"
-                    binding.tvSystemVoiceStatus.setTextColor(ContextCompat.getColor(this, R.color.risk_mid_text))
+                    mb.tvSystemVoiceStatus.text = "$modelLabel：${getString(R.string.voice_system_service_only)}"
+                    mb.tvSystemVoiceStatus.setTextColor(ContextCompat.getColor(this, R.color.risk_mid_text))
                 }
                 SystemVoiceSupportStatus.UNAVAILABLE -> {
-                    binding.tvSystemVoiceStatus.text = getString(R.string.voice_system_unavailable)
-                    binding.tvSystemVoiceStatus.setTextColor(ContextCompat.getColor(this, R.color.status_err))
+                    mb.tvSystemVoiceStatus.text = getString(R.string.voice_system_unavailable)
+                    mb.tvSystemVoiceStatus.setTextColor(ContextCompat.getColor(this, R.color.status_err))
                 }
             }
         }
@@ -1066,7 +1212,7 @@ class MainActivity : AppCompatActivity() {
         if (current.localAsrModelType != modelType) {
             repository.saveConfig(current.copy(localAsrModelType = modelType))
         }
-        binding.tvLocalVoiceTestResult.visibility = View.GONE
+        modelsBinding?.tvLocalVoiceTestResult?.visibility = View.GONE
         refreshLocalSherpaModelUi()
     }
 
@@ -1076,17 +1222,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshLocalSherpaModelUi() {
+        val mb = modelsBinding ?: return
         val modelType = selectedLocalAsrModel
         val svReady = LocalAsrModelManager.isModelReady(applicationContext, LocalAsrModelType.SENSEVOICE_MULTI)
         val wuReady = LocalAsrModelManager.isModelReady(applicationContext, LocalAsrModelType.WENETSPEECH_WU)
-        binding.btnLocalModelSenseVoice.text =
+        mb.btnLocalModelSenseVoice.text =
             (if (svReady) "✓ " else "") + getString(R.string.voice_local_model_sensevoice)
-        binding.btnLocalModelWenetWu.text =
+        mb.btnLocalModelWenetWu.text =
             (if (wuReady) "✓ " else "") + getString(R.string.voice_local_model_wenet_wu)
         stylePillGroup(
             listOf(
-                (modelType == LocalAsrModelType.SENSEVOICE_MULTI) to binding.btnLocalModelSenseVoice,
-                (modelType == LocalAsrModelType.WENETSPEECH_WU) to binding.btnLocalModelWenetWu
+                (modelType == LocalAsrModelType.SENSEVOICE_MULTI) to mb.btnLocalModelSenseVoice,
+                (modelType == LocalAsrModelType.WENETSPEECH_WU) to mb.btnLocalModelWenetWu
             )
         )
 
@@ -1095,71 +1242,71 @@ class MainActivity : AppCompatActivity() {
         val ready = LocalAsrModelManager.isModelReady(applicationContext, modelType)
 
         if (isDownloadingThis) {
-            binding.pbLocalModelDownload.visibility = View.VISIBLE
-            binding.tvLocalModelProgress.visibility = View.VISIBLE
-            binding.btnDownloadLocalModel.isEnabled = false
-            binding.btnDownloadLocalModel.text = getString(R.string.voice_local_btn_downloading)
-            binding.btnDownloadLocalModel.visibility = View.VISIBLE
-            binding.btnCancelLocalModelDownload.visibility = View.VISIBLE
-            binding.localModelReadyActions.visibility = View.GONE
+            mb.pbLocalModelDownload.visibility = View.VISIBLE
+            mb.tvLocalModelProgress.visibility = View.VISIBLE
+            mb.btnDownloadLocalModel.isEnabled = false
+            mb.btnDownloadLocalModel.text = getString(R.string.voice_local_btn_downloading)
+            mb.btnDownloadLocalModel.visibility = View.VISIBLE
+            mb.btnCancelLocalModelDownload.visibility = View.VISIBLE
+            mb.localModelReadyActions.visibility = View.GONE
             return
         }
 
-        binding.pbLocalModelDownload.visibility = View.GONE
-        binding.tvLocalModelProgress.visibility = View.GONE
-        binding.btnCancelLocalModelDownload.visibility = View.GONE
-        binding.btnDownloadLocalModel.isEnabled = activeDownload == null
-        binding.btnDownloadLocalModel.text = getString(R.string.voice_local_btn_download)
+        mb.pbLocalModelDownload.visibility = View.GONE
+        mb.tvLocalModelProgress.visibility = View.GONE
+        mb.btnCancelLocalModelDownload.visibility = View.GONE
+        mb.btnDownloadLocalModel.isEnabled = activeDownload == null
+        mb.btnDownloadLocalModel.text = getString(R.string.voice_local_btn_download)
 
         if (ready) {
             val sizeStr = LocalAsrModelManager.formattedInstalledSize(applicationContext, modelType)
-            binding.tvLocalModelStatus.text = when (modelType) {
+            mb.tvLocalModelStatus.text = when (modelType) {
                 LocalAsrModelType.SENSEVOICE_MULTI -> getString(R.string.voice_local_ready, sizeStr)
                 LocalAsrModelType.WENETSPEECH_WU -> getString(R.string.voice_local_wu_ready, sizeStr)
             }
-            binding.tvLocalModelStatus.setTextColor(ContextCompat.getColor(this, R.color.status_ok))
-            binding.btnDownloadLocalModel.visibility = View.GONE
-            binding.localModelReadyActions.visibility = View.VISIBLE
+            mb.tvLocalModelStatus.setTextColor(ContextCompat.getColor(this, R.color.status_ok))
+            mb.btnDownloadLocalModel.visibility = View.GONE
+            mb.localModelReadyActions.visibility = View.VISIBLE
         } else {
             val err = lastLocalModelErrors[modelType]
             if (!err.isNullOrBlank()) {
-                binding.tvLocalModelStatus.text = err
-                binding.tvLocalModelStatus.setTextColor(ContextCompat.getColor(this, R.color.status_err))
+                mb.tvLocalModelStatus.text = err
+                mb.tvLocalModelStatus.setTextColor(ContextCompat.getColor(this, R.color.status_err))
             } else {
-                binding.tvLocalModelStatus.text = when (modelType) {
+                mb.tvLocalModelStatus.text = when (modelType) {
                     LocalAsrModelType.SENSEVOICE_MULTI -> getString(R.string.voice_local_not_downloaded)
                     LocalAsrModelType.WENETSPEECH_WU -> getString(R.string.voice_local_wu_not_downloaded)
                 }
-                binding.tvLocalModelStatus.setTextColor(
+                mb.tvLocalModelStatus.setTextColor(
                     ThemeAndLocaleHelper.resolveColor(this, com.google.android.material.R.attr.colorOnSurface)
                 )
             }
-            binding.btnDownloadLocalModel.visibility = View.VISIBLE
-            binding.localModelReadyActions.visibility = View.GONE
+            mb.btnDownloadLocalModel.visibility = View.VISIBLE
+            mb.localModelReadyActions.visibility = View.GONE
         }
     }
 
     private fun startLocalAsrModelDownload(modelType: LocalAsrModelType) {
+        val mb = modelsBinding ?: return
         if (downloadingLocalModelType != null || localAsrDownloadJob?.isActive == true) {
             Toast.makeText(this, getString(R.string.voice_local_btn_downloading), Toast.LENGTH_SHORT).show()
             return
         }
         val mirrorPrefix = repository.getConfig().updateMirrorPrefix
 
-        // CRITICAL: Mark downloading & show immediate visual feedback synchronously BEFORE launching coroutine
         downloadingLocalModelType = modelType
         lastLocalModelErrors.remove(modelType)
         val connectingBanner = LocalModelDownloadUiFormatter.connecting(getString(R.string.voice_local_connecting))
-        binding.tvLocalVoiceTestResult.visibility = View.GONE
-        binding.pbLocalModelDownload.visibility = View.VISIBLE
-        binding.pbLocalModelDownload.isIndeterminate = true
-        binding.tvLocalModelProgress.visibility = View.VISIBLE
-        binding.tvLocalModelProgress.text = connectingBanner.statusText
-        binding.btnDownloadLocalModel.isEnabled = false
-        binding.btnDownloadLocalModel.text = getString(R.string.voice_local_btn_downloading)
-        binding.btnDownloadLocalModel.visibility = View.VISIBLE
-        binding.btnCancelLocalModelDownload.visibility = View.VISIBLE
-        binding.localModelReadyActions.visibility = View.GONE
+        mb.tvLocalVoiceTestResult.visibility = View.GONE
+        mb.pbLocalModelDownload.visibility = View.VISIBLE
+        mb.pbLocalModelDownload.isIndeterminate = true
+        mb.tvLocalModelProgress.visibility = View.VISIBLE
+        mb.tvLocalModelProgress.text = connectingBanner.statusText
+        mb.btnDownloadLocalModel.isEnabled = false
+        mb.btnDownloadLocalModel.text = getString(R.string.voice_local_btn_downloading)
+        mb.btnDownloadLocalModel.visibility = View.VISIBLE
+        mb.btnCancelLocalModelDownload.visibility = View.VISIBLE
+        mb.localModelReadyActions.visibility = View.GONE
 
         localAsrDownloadJob = lifecycleScope.launch {
             try {
@@ -1169,12 +1316,13 @@ class MainActivity : AppCompatActivity() {
                     modelType = modelType
                 ) { phase, downloaded, total, percent ->
                     runOnUiThread {
+                        val m = modelsBinding ?: return@runOnUiThread
                         if (downloadingLocalModelType != modelType || selectedLocalAsrModel != modelType) {
                             return@runOnUiThread
                         }
-                        binding.pbLocalModelDownload.visibility = View.VISIBLE
-                        binding.tvLocalModelProgress.visibility = View.VISIBLE
-                        binding.btnCancelLocalModelDownload.visibility = View.VISIBLE
+                        m.pbLocalModelDownload.visibility = View.VISIBLE
+                        m.tvLocalModelProgress.visibility = View.VISIBLE
+                        m.btnCancelLocalModelDownload.visibility = View.VISIBLE
                         val banner = when (phase) {
                             ModelDownloadPhase.DOWNLOADING ->
                                 LocalModelDownloadUiFormatter.downloading(downloaded, total, percent)
@@ -1184,15 +1332,15 @@ class MainActivity : AppCompatActivity() {
                                 LocalModelDownloadUiBanner(false, 100, "已完成")
                         }
                         if (banner.isIndeterminate) {
-                            if (!binding.pbLocalModelDownload.isIndeterminate) {
-                                binding.pbLocalModelDownload.visibility = View.INVISIBLE
-                                binding.pbLocalModelDownload.isIndeterminate = true
-                                binding.pbLocalModelDownload.visibility = View.VISIBLE
+                            if (!m.pbLocalModelDownload.isIndeterminate) {
+                                m.pbLocalModelDownload.visibility = View.INVISIBLE
+                                m.pbLocalModelDownload.isIndeterminate = true
+                                m.pbLocalModelDownload.visibility = View.VISIBLE
                             }
                         } else {
-                            binding.pbLocalModelDownload.setProgressCompat(banner.progressPercent, true)
+                            m.pbLocalModelDownload.setProgressCompat(banner.progressPercent, true)
                         }
-                        binding.tvLocalModelProgress.text = banner.statusText
+                        m.tvLocalModelProgress.text = banner.statusText
                     }
                 }
                 res.onSuccess {
@@ -1206,11 +1354,13 @@ class MainActivity : AppCompatActivity() {
                     val errMsg = err.message ?: LocalModelDownloadUiFormatter.failureGuidance("未知错误")
                     lastLocalModelErrors[modelType] = errMsg
                     if (selectedLocalAsrModel == modelType) {
-                        binding.tvLocalVoiceTestResult.visibility = View.VISIBLE
-                        binding.tvLocalVoiceTestResult.text = errMsg
-                        binding.tvLocalVoiceTestResult.setTextColor(
-                            ContextCompat.getColor(this@MainActivity, R.color.status_err)
-                        )
+                        modelsBinding?.let { m ->
+                            m.tvLocalVoiceTestResult.visibility = View.VISIBLE
+                            m.tvLocalVoiceTestResult.text = errMsg
+                            m.tvLocalVoiceTestResult.setTextColor(
+                                ContextCompat.getColor(this@MainActivity, R.color.status_err)
+                            )
+                        }
                     }
                     Toast.makeText(this@MainActivity, errMsg, Toast.LENGTH_LONG).show()
                 }
@@ -1231,7 +1381,7 @@ class MainActivity : AppCompatActivity() {
             .setMessage("删除「$modelLabel」后可释放约 ${LocalAsrModelManager.formattedInstalledSize(applicationContext, modelType)} 空间，后续可随时重新下载。")
             .setPositiveButton(getString(R.string.voice_local_btn_delete)) { _, _ ->
                 LocalAsrModelManager.deleteModel(applicationContext, modelType)
-                binding.tvLocalVoiceTestResult.visibility = View.GONE
+                modelsBinding?.tvLocalVoiceTestResult?.visibility = View.GONE
                 refreshLocalSherpaModelUi()
                 val toastMsg = when (modelType) {
                     LocalAsrModelType.SENSEVOICE_MULTI -> getString(R.string.voice_local_deleted)
@@ -1244,43 +1394,45 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun runLocalAsrQuickTest(modelType: LocalAsrModelType) {
+        val mb = modelsBinding ?: return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
             return
         }
         if (localVoiceTestJob?.isActive == true) return
-        binding.btnTestLocalVoice.isEnabled = false
-        binding.tvLocalVoiceTestResult.visibility = View.VISIBLE
-        binding.tvLocalVoiceTestResult.setTextColor(
+        mb.btnTestLocalVoice.isEnabled = false
+        mb.tvLocalVoiceTestResult.visibility = View.VISIBLE
+        mb.tvLocalVoiceTestResult.setTextColor(
             ThemeAndLocaleHelper.resolveColor(this, com.google.android.material.R.attr.colorPrimary)
         )
-        binding.tvLocalVoiceTestResult.text = when (modelType) {
+        mb.tvLocalVoiceTestResult.text = when (modelType) {
             LocalAsrModelType.SENSEVOICE_MULTI -> "请对着麦克风说一句话（录音 3 秒测试离线推理）…"
             LocalAsrModelType.WENETSPEECH_WU -> "请对着麦克风说一句上海话/吴语（录音 3 秒测试离线推理）…"
         }
 
         localVoiceTestJob = lifecycleScope.launch {
-            val recorder = PcmWavVoiceRecorder()
+            val recorder = PcmWavVoiceRecorder(applicationContext)
             try {
-                val started = recorder.start()
+                val started = withContext(Dispatchers.IO) { recorder.start() }
                 if (started.isFailure) {
-                    binding.tvLocalVoiceTestResult.text = started.exceptionOrNull()?.message ?: "无法启动麦克风"
+                    modelsBinding?.tvLocalVoiceTestResult?.text = started.exceptionOrNull()?.message ?: "无法启动麦克风"
                     return@launch
                 }
                 kotlinx.coroutines.delay(3000L)
-                when (val rec = recorder.stopAndEncodeWav()) {
+                val rec = withContext(Dispatchers.IO) { recorder.stopAndEncodeWav() }
+                when (rec) {
                     is VoiceRecordingResult.SilentAudio -> {
-                        binding.tvLocalVoiceTestResult.text =
+                        modelsBinding?.tvLocalVoiceTestResult?.text =
                             "未检测到清晰说话声（peak=${rec.energy.peakAmplitude}），请贴近麦克风重试"
                     }
                     is VoiceRecordingResult.TooShort -> {
-                        binding.tvLocalVoiceTestResult.text = "录音过短，请重试"
+                        modelsBinding?.tvLocalVoiceTestResult?.text = "录音过短，请重试"
                     }
                     is VoiceRecordingResult.Error -> {
-                        binding.tvLocalVoiceTestResult.text = rec.message
+                        modelsBinding?.tvLocalVoiceTestResult?.text = rec.message
                     }
                     is VoiceRecordingResult.Success -> {
-                        binding.tvLocalVoiceTestResult.text = getString(R.string.ime_voice_local_decoding)
+                        modelsBinding?.tvLocalVoiceTestResult?.text = getString(R.string.ime_voice_local_decoding)
                         val asrRes = LocalSenseVoiceRecognizer.transcribePcm16(
                             context = applicationContext,
                             pcmBytes = rec.pcmBytes,
@@ -1288,28 +1440,33 @@ class MainActivity : AppCompatActivity() {
                             modelType = modelType,
                             onLoadingModel = {
                                 runOnUiThread {
-                                    binding.tvLocalVoiceTestResult.text = getString(R.string.ime_voice_local_loading_model)
+                                    modelsBinding?.tvLocalVoiceTestResult?.text =
+                                        getString(R.string.ime_voice_local_loading_model)
                                 }
                             }
                         )
                         asrRes.onSuccess { out ->
                             val tag = if (out.coldLoaded) "冷加载+解码" else "热推理"
-                            binding.tvLocalVoiceTestResult.setTextColor(
-                                ContextCompat.getColor(this@MainActivity, R.color.status_ok)
-                            )
-                            binding.tvLocalVoiceTestResult.text =
-                                "离线识别成功（$tag ${out.elapsedMs}ms · 0 Token）：${out.text}"
+                            modelsBinding?.let { m ->
+                                m.tvLocalVoiceTestResult.setTextColor(
+                                    ContextCompat.getColor(this@MainActivity, R.color.status_ok)
+                                )
+                                m.tvLocalVoiceTestResult.text =
+                                    "离线识别成功（$tag ${out.elapsedMs}ms · 0 Token）：${out.text}"
+                            }
                         }.onFailure { err ->
-                            binding.tvLocalVoiceTestResult.setTextColor(
-                                ContextCompat.getColor(this@MainActivity, R.color.status_err)
-                            )
-                            binding.tvLocalVoiceTestResult.text = err.message ?: "本地推理失败"
+                            modelsBinding?.let { m ->
+                                m.tvLocalVoiceTestResult.setTextColor(
+                                    ContextCompat.getColor(this@MainActivity, R.color.status_err)
+                                )
+                                m.tvLocalVoiceTestResult.text = err.message ?: "本地推理失败"
+                            }
                         }
                     }
                 }
             } finally {
-                recorder.cancel()
-                binding.btnTestLocalVoice.isEnabled = true
+                recorder.cancelAsync()
+                modelsBinding?.btnTestLocalVoice?.isEnabled = true
                 localVoiceTestJob = null
             }
         }
@@ -1317,39 +1474,40 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateReplyLanguageButtons(lang: ReplyLanguage) {
         selectedReplyLanguage = lang
+        val mb = modelsBinding ?: return
         stylePillGroup(
             listOf(
-                (lang == ReplyLanguage.AUTO) to binding.btnLangAuto,
-                (lang == ReplyLanguage.ZH) to binding.btnLangZh,
-                (lang == ReplyLanguage.ZH_HK) to binding.btnLangHk,
-                (lang == ReplyLanguage.ZH_SH) to binding.btnLangSh,
-                (lang == ReplyLanguage.EN) to binding.btnLangEn
+                (lang == ReplyLanguage.AUTO) to mb.btnLangAuto,
+                (lang == ReplyLanguage.ZH) to mb.btnLangZh,
+                (lang == ReplyLanguage.ZH_HK) to mb.btnLangHk,
+                (lang == ReplyLanguage.ZH_SH) to mb.btnLangSh,
+                (lang == ReplyLanguage.EN) to mb.btnLangEn
             )
         )
     }
 
     // =========================================================================
-    // TAB 4: APPEARANCE & SYSTEM (Theme, DynamicColors, Trilingual, Height, Backup)
+    // TAB 4: APPEARANCE & SYSTEM (Lazily inflated via ViewStub)
     // =========================================================================
 
-    private fun setupAppearanceTab() {
-        binding.btnThemeSystem.setOnClickListener { updateThemeMode(ThemeMode.SYSTEM) }
-        binding.btnThemeLight.setOnClickListener { updateThemeMode(ThemeMode.LIGHT) }
-        binding.btnThemeDark.setOnClickListener { updateThemeMode(ThemeMode.DARK) }
+    private fun setupAppearanceTab(ab: TabAppearanceBinding) {
+        ab.btnThemeSystem.setOnClickListener { updateThemeMode(ThemeMode.SYSTEM) }
+        ab.btnThemeLight.setOnClickListener { updateThemeMode(ThemeMode.LIGHT) }
+        ab.btnThemeDark.setOnClickListener { updateThemeMode(ThemeMode.DARK) }
 
-        binding.btnPaletteDynamic.setOnClickListener { updateColorPalette(ColorPalette.DYNAMIC) }
-        binding.btnPaletteSlate.setOnClickListener { updateColorPalette(ColorPalette.SLATE_BLUE) }
-        binding.btnPaletteWarm.setOnClickListener { updateColorPalette(ColorPalette.WARM_PAPER) }
+        ab.btnPaletteDynamic.setOnClickListener { updateColorPalette(ColorPalette.DYNAMIC) }
+        ab.btnPaletteSlate.setOnClickListener { updateColorPalette(ColorPalette.SLATE_BLUE) }
+        ab.btnPaletteWarm.setOnClickListener { updateColorPalette(ColorPalette.WARM_PAPER) }
 
-        binding.btnAppLangZhCn.setOnClickListener { updateAppLanguage(AppLanguage.ZH_CN) }
-        binding.btnAppLangZhHk.setOnClickListener { updateAppLanguage(AppLanguage.ZH_HK) }
-        binding.btnAppLangEn.setOnClickListener { updateAppLanguage(AppLanguage.EN) }
+        ab.btnAppLangZhCn.setOnClickListener { updateAppLanguage(AppLanguage.ZH_CN) }
+        ab.btnAppLangZhHk.setOnClickListener { updateAppLanguage(AppLanguage.ZH_HK) }
+        ab.btnAppLangEn.setOnClickListener { updateAppLanguage(AppLanguage.EN) }
 
-        binding.btnHeightCompact.setOnClickListener { applyAndSaveKeyboardHeight(AiConfig.COMPACT_KEYBOARD_HEIGHT_PERCENT) }
-        binding.btnHeightStandard.setOnClickListener { applyAndSaveKeyboardHeight(AiConfig.DEFAULT_KEYBOARD_HEIGHT_PERCENT) }
-        binding.btnHeightSpacious.setOnClickListener { applyAndSaveKeyboardHeight(AiConfig.SPACIOUS_KEYBOARD_HEIGHT_PERCENT) }
-        binding.seekBarKeyboardHeight.max = AiConfig.MAX_KEYBOARD_HEIGHT_PERCENT - AiConfig.MIN_KEYBOARD_HEIGHT_PERCENT
-        binding.seekBarKeyboardHeight.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+        ab.btnHeightCompact.setOnClickListener { applyAndSaveKeyboardHeight(AiConfig.COMPACT_KEYBOARD_HEIGHT_PERCENT) }
+        ab.btnHeightStandard.setOnClickListener { applyAndSaveKeyboardHeight(AiConfig.DEFAULT_KEYBOARD_HEIGHT_PERCENT) }
+        ab.btnHeightSpacious.setOnClickListener { applyAndSaveKeyboardHeight(AiConfig.SPACIOUS_KEYBOARD_HEIGHT_PERCENT) }
+        ab.seekBarKeyboardHeight.max = AiConfig.MAX_KEYBOARD_HEIGHT_PERCENT - AiConfig.MIN_KEYBOARD_HEIGHT_PERCENT
+        ab.seekBarKeyboardHeight.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (updatingHeightSeekBar || !fromUser) return
                 applyAndSaveKeyboardHeight(AiConfig.MIN_KEYBOARD_HEIGHT_PERCENT + progress)
@@ -1358,24 +1516,21 @@ class MainActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(seekBar: SeekBar?) {}
         })
 
-        binding.homeUpdateBanner.setOnClickListener {
-            discoveredUpdateRelease?.let { showUpdateAvailableDialog(it) }
-        }
-        binding.btnExportFullBackup.setOnClickListener { showExportBackupDialog() }
-        binding.btnRestoreFullBackup.setOnClickListener { showRestoreBackupDialog() }
+        ab.btnExportFullBackup.setOnClickListener { showExportBackupDialog() }
+        ab.btnRestoreFullBackup.setOnClickListener { showRestoreBackupDialog() }
 
-        binding.switchAccessibilityOneTap.setOnCheckedChangeListener { _, isChecked ->
+        ab.switchAccessibilityOneTap.setOnCheckedChangeListener { _, isChecked ->
             if (updatingAccessibilitySwitch) return@setOnCheckedChangeListener
             handleAccessibilitySwitchChanged(isChecked)
         }
-        binding.btnOpenAppInfoForRestricted.setOnClickListener {
+        ab.btnOpenAppInfoForRestricted.setOnClickListener {
             openAppInfoForRestrictedSettings()
         }
-        binding.btnOpenAccessibilityFromSettings.setOnClickListener {
+        ab.btnOpenAccessibilityFromSettings.setOnClickListener {
             openSystemAccessibilitySettings()
         }
 
-        binding.switchTempDebugMode.setOnCheckedChangeListener { _, isChecked ->
+        ab.switchTempDebugMode.setOnCheckedChangeListener { _, isChecked ->
             if (isChecked) {
                 observability.enableTemporaryDebugMode()
                 Toast.makeText(this, getString(R.string.diag_temp_debug_enabled), Toast.LENGTH_SHORT).show()
@@ -1384,7 +1539,7 @@ class MainActivity : AppCompatActivity() {
             }
             refreshDiagnosticsCard()
         }
-        binding.btnCopyDiagReport.setOnClickListener {
+        ab.btnCopyDiagReport.setOnClickListener {
             val device = "${Build.MANUFACTURER} ${Build.MODEL} / Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
             val report = observability.buildSanitizedDiagnosticReport(
                 appVersion = BuildConfig.VERSION_NAME,
@@ -1396,28 +1551,28 @@ class MainActivity : AppCompatActivity() {
             cm.setPrimaryClip(ClipData.newPlainText("cuekey_diagnostic_report", report))
             Toast.makeText(this, getString(R.string.diag_copied_toast), Toast.LENGTH_SHORT).show()
         }
-        binding.btnClearDiagLogs.setOnClickListener {
+        ab.btnClearDiagLogs.setOnClickListener {
             observability.clearEvents()
             refreshDiagnosticsCard()
             Toast.makeText(this, getString(R.string.diag_cleared_toast), Toast.LENGTH_SHORT).show()
         }
 
-        binding.tvCurrentVersionBadge.text = "v${BuildConfig.VERSION_NAME}"
-        binding.btnCheckAppUpdate.setOnClickListener {
+        ab.tvCurrentVersionBadge.text = "v${BuildConfig.VERSION_NAME}"
+        ab.btnCheckAppUpdate.setOnClickListener {
             saveUpdateMirrorPrefixQuietly()
             checkUpdates(silent = false)
         }
-        binding.btnSaveUpdateMirror.setOnClickListener {
+        ab.btnSaveUpdateMirror.setOnClickListener {
             saveUpdateMirrorPrefixQuietly()
             Toast.makeText(this, getString(R.string.update_mirror_saved), Toast.LENGTH_SHORT).show()
         }
-        binding.btnWeChatContactQr.setOnClickListener {
+        ab.btnWeChatContactQr.setOnClickListener {
             showQrPreviewDialog(
                 title = getString(R.string.support_dialog_contact_title),
                 drawableResId = R.drawable.img_wechat_contact_qr
             )
         }
-        binding.btnWeChatSponsorQr.setOnClickListener {
+        ab.btnWeChatSponsorQr.setOnClickListener {
             showQrPreviewDialog(
                 title = getString(R.string.support_dialog_sponsor_title),
                 drawableResId = R.drawable.img_wechat_sponsor_qr
@@ -1460,7 +1615,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun saveUpdateMirrorPrefixQuietly() {
-        val prefix = binding.etUpdateMirrorPrefix.text?.toString()?.trim().orEmpty()
+        val ab = appearanceBinding ?: return
+        val prefix = ab.etUpdateMirrorPrefix.text?.toString()?.trim().orEmpty()
         val current = repository.getConfig()
         if (current.updateMirrorPrefix != prefix) {
             repository.saveConfig(current.copy(updateMirrorPrefix = prefix))
@@ -1476,8 +1632,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun checkUpdates(silent: Boolean) {
         if (!silent) {
-            binding.btnCheckAppUpdate.isEnabled = false
-            binding.tvUpdateStatus.text = getString(R.string.update_checking)
+            appearanceBinding?.btnCheckAppUpdate?.isEnabled = false
+            appearanceBinding?.tvUpdateStatus?.text = getString(R.string.update_checking)
         }
         val mirrorPrefix = repository.getConfig().updateMirrorPrefix
         val updateStartMs = System.currentTimeMillis()
@@ -1500,7 +1656,7 @@ class MainActivity : AppCompatActivity() {
                 )
             )
             if (!silent) {
-                binding.btnCheckAppUpdate.isEnabled = true
+                appearanceBinding?.btnCheckAppUpdate?.isEnabled = true
             }
             when (result) {
                 is UpdateCheckResult.UpdateAvailable -> {
@@ -1508,7 +1664,7 @@ class MainActivity : AppCompatActivity() {
                     binding.homeUpdateBanner.visibility = View.VISIBLE
                     binding.tvHomeUpdateBanner.text =
                         getString(R.string.update_available_banner, result.release.versionName)
-                    binding.tvUpdateStatus.text =
+                    appearanceBinding?.tvUpdateStatus?.text =
                         getString(R.string.update_available_banner, result.release.versionName)
                     if (!silent) {
                         showUpdateAvailableDialog(result.release)
@@ -1519,13 +1675,13 @@ class MainActivity : AppCompatActivity() {
                     binding.homeUpdateBanner.visibility = View.GONE
                     val msg = getString(R.string.update_up_to_date, result.currentVersion)
                     if (!silent) {
-                        binding.tvUpdateStatus.text = msg
+                        appearanceBinding?.tvUpdateStatus?.text = msg
                         Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
                     }
                 }
                 is UpdateCheckResult.Error -> {
                     if (!silent) {
-                        binding.tvUpdateStatus.text = result.message
+                        appearanceBinding?.tvUpdateStatus?.text = result.message
                         Toast.makeText(this@MainActivity, result.message, Toast.LENGTH_LONG).show()
                     }
                 }
@@ -1581,7 +1737,7 @@ class MainActivity : AppCompatActivity() {
             .setCancelable(false)
             .setNegativeButton(getString(R.string.update_btn_cancel_download)) { _, _ ->
                 activeDownloadJob?.cancel()
-                binding.tvUpdateStatus.text = "已取消下载更新"
+                appearanceBinding?.tvUpdateStatus?.text = "已取消下载更新"
             }
             .create()
         dialog.show()
@@ -1614,12 +1770,12 @@ class MainActivity : AppCompatActivity() {
                 dialog.dismiss()
                 downloadResult
                     .onSuccess { apkFile ->
-                        binding.tvUpdateStatus.text = "安装包已就绪，正在唤起系统安装器…"
+                        appearanceBinding?.tvUpdateStatus?.text = "安装包已就绪，正在唤起系统安装器…"
                         launchApkInstaller(apkFile)
                     }
                     .onFailure { err ->
                         val msg = err.message ?: "下载失败，请稍后重试"
-                        binding.tvUpdateStatus.text = msg
+                        appearanceBinding?.tvUpdateStatus?.text = msg
                         Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
                     }
             } catch (_: CancellationException) {
@@ -1644,7 +1800,7 @@ class MainActivity : AppCompatActivity() {
             startActivity(installIntent)
         } catch (e: Exception) {
             val msg = "无法唤起系统安装器：${e.message ?: "未知错误"}"
-            binding.tvUpdateStatus.text = msg
+            appearanceBinding?.tvUpdateStatus?.text = msg
             Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
         }
     }
@@ -1673,43 +1829,45 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadAppearanceControls() {
+        val ab = appearanceBinding ?: return
         val config = repository.getConfig()
         stylePillGroup(
             listOf(
-                (config.themeMode == ThemeMode.SYSTEM) to binding.btnThemeSystem,
-                (config.themeMode == ThemeMode.LIGHT) to binding.btnThemeLight,
-                (config.themeMode == ThemeMode.DARK) to binding.btnThemeDark
+                (config.themeMode == ThemeMode.SYSTEM) to ab.btnThemeSystem,
+                (config.themeMode == ThemeMode.LIGHT) to ab.btnThemeLight,
+                (config.themeMode == ThemeMode.DARK) to ab.btnThemeDark
             )
         )
         stylePillGroup(
             listOf(
-                (config.colorPalette == ColorPalette.DYNAMIC) to binding.btnPaletteDynamic,
-                (config.colorPalette == ColorPalette.SLATE_BLUE) to binding.btnPaletteSlate,
-                (config.colorPalette == ColorPalette.WARM_PAPER) to binding.btnPaletteWarm
+                (config.colorPalette == ColorPalette.DYNAMIC) to ab.btnPaletteDynamic,
+                (config.colorPalette == ColorPalette.SLATE_BLUE) to ab.btnPaletteSlate,
+                (config.colorPalette == ColorPalette.WARM_PAPER) to ab.btnPaletteWarm
             )
         )
         stylePillGroup(
             listOf(
-                (config.appLanguage == AppLanguage.ZH_CN) to binding.btnAppLangZhCn,
-                (config.appLanguage == AppLanguage.ZH_HK) to binding.btnAppLangZhHk,
-                (config.appLanguage == AppLanguage.EN) to binding.btnAppLangEn
+                (config.appLanguage == AppLanguage.ZH_CN) to ab.btnAppLangZhCn,
+                (config.appLanguage == AppLanguage.ZH_HK) to ab.btnAppLangZhHk,
+                (config.appLanguage == AppLanguage.EN) to ab.btnAppLangEn
             )
         )
         renderKeyboardHeightUi(config.normalizedKeyboardHeightPercent())
         refreshAccessibilityCaptureCard()
-        binding.tvCurrentVersionBadge.text = "v${BuildConfig.VERSION_NAME}"
-        if (binding.etUpdateMirrorPrefix.text?.toString().orEmpty() != config.updateMirrorPrefix) {
-            binding.etUpdateMirrorPrefix.setText(config.updateMirrorPrefix)
+        ab.tvCurrentVersionBadge.text = "v${BuildConfig.VERSION_NAME}"
+        if (ab.etUpdateMirrorPrefix.text?.toString().orEmpty() != config.updateMirrorPrefix) {
+            ab.etUpdateMirrorPrefix.setText(config.updateMirrorPrefix)
         }
         refreshDiagnosticsCard()
     }
 
     private fun refreshDiagnosticsCard() {
+        val ab = appearanceBinding ?: return
         val summary = observability.summarize()
         val debugActive = observability.isDebugModeActive()
-        binding.switchTempDebugMode.setOnCheckedChangeListener(null)
-        binding.switchTempDebugMode.isChecked = debugActive
-        binding.switchTempDebugMode.setOnCheckedChangeListener { _, isChecked ->
+        ab.switchTempDebugMode.setOnCheckedChangeListener(null)
+        ab.switchTempDebugMode.isChecked = debugActive
+        ab.switchTempDebugMode.setOnCheckedChangeListener { _, isChecked ->
             if (isChecked) {
                 observability.enableTemporaryDebugMode()
                 Toast.makeText(this, getString(R.string.diag_temp_debug_enabled), Toast.LENGTH_SHORT).show()
@@ -1720,7 +1878,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (summary.totalEvents == 0) {
-            binding.tvDiagSummary.text = getString(R.string.diag_empty_summary)
+            ab.tvDiagSummary.text = getString(R.string.diag_empty_summary)
         } else {
             val totalTokens = summary.totalPromptTokens + summary.totalCompletionTokens
             val errPart = if (summary.recentErrors.isNotEmpty()) {
@@ -1728,7 +1886,7 @@ class MainActivity : AppCompatActivity() {
             } else {
                 ""
             }
-            binding.tvDiagSummary.text = getString(
+            ab.tvDiagSummary.text = getString(
                 R.string.diag_summary_format,
                 summary.totalEvents,
                 summary.successCount,
@@ -1742,9 +1900,9 @@ class MainActivity : AppCompatActivity() {
 
         if (debugActive) {
             val remMin = ((observability.debugModeRemainingMs() + 59_999L) / 60_000L).coerceAtLeast(1L)
-            binding.tvDiagPrivacyNote.text = getString(R.string.diag_privacy_note_debug_on, remMin)
+            ab.tvDiagPrivacyNote.text = getString(R.string.diag_privacy_note_debug_on, remMin)
         } else {
-            binding.tvDiagPrivacyNote.text = getString(R.string.diag_privacy_note)
+            ab.tvDiagPrivacyNote.text = getString(R.string.diag_privacy_note)
         }
     }
 
@@ -1754,19 +1912,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderKeyboardHeightUi(percent: Int) {
+        val ab = appearanceBinding ?: return
         val clamped = AiConfig.clampKeyboardHeightPercent(percent)
         val label = KeyboardHeightCalculator.presetLabel(clamped)
-        binding.tvKeyboardHeightValue.text = "$clamped% · $label"
+        ab.tvKeyboardHeightValue.text = "$clamped% · $label"
 
         updatingHeightSeekBar = true
-        binding.seekBarKeyboardHeight.progress = clamped - AiConfig.MIN_KEYBOARD_HEIGHT_PERCENT
+        ab.seekBarKeyboardHeight.progress = clamped - AiConfig.MIN_KEYBOARD_HEIGHT_PERCENT
         updatingHeightSeekBar = false
 
         stylePillGroup(
             listOf(
-                (clamped == AiConfig.COMPACT_KEYBOARD_HEIGHT_PERCENT) to binding.btnHeightCompact,
-                (clamped == AiConfig.DEFAULT_KEYBOARD_HEIGHT_PERCENT) to binding.btnHeightStandard,
-                (clamped == AiConfig.SPACIOUS_KEYBOARD_HEIGHT_PERCENT) to binding.btnHeightSpacious
+                (clamped == AiConfig.COMPACT_KEYBOARD_HEIGHT_PERCENT) to ab.btnHeightCompact,
+                (clamped == AiConfig.DEFAULT_KEYBOARD_HEIGHT_PERCENT) to ab.btnHeightStandard,
+                (clamped == AiConfig.SPACIOUS_KEYBOARD_HEIGHT_PERCENT) to ab.btnHeightSpacious
             )
         )
     }
@@ -1901,6 +2060,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshAccessibilityCaptureCard() {
+        val ab = appearanceBinding ?: return
         val config = repository.getConfig()
         val status = ScreenCaptureAccessibilityService.resolveStatus(this, config.oneTapCapturePreference)
         val showRestricted = AccessibilityCapturePolicy.shouldShowRestrictedSettingsGuide(
@@ -1909,8 +2069,8 @@ class MainActivity : AppCompatActivity() {
         )
 
         updatingAccessibilitySwitch = true
-        binding.switchAccessibilityOneTap.isEnabled = status != AccessibilityCaptureStatus.UNSUPPORTED_OS
-        binding.switchAccessibilityOneTap.isChecked = status == AccessibilityCaptureStatus.ACTIVE
+        ab.switchAccessibilityOneTap.isEnabled = status != AccessibilityCaptureStatus.UNSUPPORTED_OS
+        ab.switchAccessibilityOneTap.isChecked = status == AccessibilityCaptureStatus.ACTIVE
         updatingAccessibilitySwitch = false
 
         val badgeRes = when (status) {
@@ -1920,38 +2080,38 @@ class MainActivity : AppCompatActivity() {
             AccessibilityCaptureStatus.DISABLED -> R.string.a11y_badge_disabled
             AccessibilityCaptureStatus.UNSUPPORTED_OS -> R.string.a11y_badge_unsupported
         }
-        binding.tvAccessibilityBadge.text = getString(badgeRes)
+        ab.tvAccessibilityBadge.text = getString(badgeRes)
         when (status) {
             AccessibilityCaptureStatus.ACTIVE -> {
-                binding.tvAccessibilityBadge.setBackgroundResource(R.drawable.bg_chip_recommended)
-                binding.tvAccessibilityBadge.setTextColor(
+                ab.tvAccessibilityBadge.setBackgroundResource(R.drawable.bg_chip_recommended)
+                ab.tvAccessibilityBadge.setTextColor(
                     ThemeAndLocaleHelper.resolveColor(this, com.google.android.material.R.attr.colorOnPrimaryContainer)
                 )
             }
             AccessibilityCaptureStatus.SERVICE_DISCONNECTED -> {
-                binding.tvAccessibilityBadge.setBackgroundResource(R.drawable.bg_badge_risk_mid)
-                binding.tvAccessibilityBadge.setTextColor(ContextCompat.getColor(this, R.color.risk_mid_text))
+                ab.tvAccessibilityBadge.setBackgroundResource(R.drawable.bg_badge_risk_mid)
+                ab.tvAccessibilityBadge.setTextColor(ContextCompat.getColor(this, R.color.risk_mid_text))
             }
             else -> {
-                binding.tvAccessibilityBadge.setBackgroundResource(R.drawable.bg_badge_neutral)
-                binding.tvAccessibilityBadge.setTextColor(
+                ab.tvAccessibilityBadge.setBackgroundResource(R.drawable.bg_badge_neutral)
+                ab.tvAccessibilityBadge.setTextColor(
                     ThemeAndLocaleHelper.resolveColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant)
                 )
             }
         }
 
         val supportedOs = status != AccessibilityCaptureStatus.UNSUPPORTED_OS
-        binding.accessibilityRestrictedGuideBox.visibility =
+        ab.accessibilityRestrictedGuideBox.visibility =
             if (supportedOs && showRestricted && status != AccessibilityCaptureStatus.ACTIVE) {
                 View.VISIBLE
             } else {
                 View.GONE
             }
-        binding.btnOpenAppInfoForRestricted.visibility =
+        ab.btnOpenAppInfoForRestricted.visibility =
             if (supportedOs && showRestricted) View.VISIBLE else View.GONE
-        binding.btnOpenAccessibilityFromSettings.visibility =
+        ab.btnOpenAccessibilityFromSettings.visibility =
             if (supportedOs) View.VISIBLE else View.GONE
-        binding.btnOpenAccessibilityFromSettings.text = getString(
+        ab.btnOpenAccessibilityFromSettings.text = getString(
             if (showRestricted) R.string.a11y_btn_open_a11y_step2 else R.string.a11y_btn_open_a11y_direct
         )
     }
@@ -1964,7 +2124,7 @@ class MainActivity : AppCompatActivity() {
                     val backupJson = repository.exportLocalBackupJson()
                     val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     cm.setPrimaryClip(ClipData.newPlainText("cuekey_backup", backupJson))
-                    binding.tvBackupStatus.text = "已复制全部配置与档案备份到剪贴板（不含 API Key）"
+                    appearanceBinding?.tvBackupStatus?.text = "已复制全部配置与档案备份到剪贴板（不含 API Key）"
                     Toast.makeText(this, "已复制无密钥备份到剪贴板", Toast.LENGTH_SHORT).show()
                 } else {
                     exportBackupFileLauncher.launch("cuekey-backup.json")
@@ -1999,7 +2159,7 @@ class MainActivity : AppCompatActivity() {
                 loadSelfProfileForm()
                 renderPersonasList()
                 renderTonesList()
-                binding.tvBackupStatus.text =
+                appearanceBinding?.tvBackupStatus?.text =
                     "恢复成功：${bundle.scenarioPacks.size} 个场景包、${bundle.personas.size} 个对象档案（原有 API Key 未受影响）"
                 Toast.makeText(this, "本地数据备份恢复成功", Toast.LENGTH_SHORT).show()
             }

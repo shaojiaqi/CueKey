@@ -2,6 +2,9 @@ package com.cuekey.keyboard.update
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -12,13 +15,14 @@ import okhttp3.Request
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 
 /**
- * Streams APK releases into app-private cacheDir/updates/, verifies ZIP/APK magic bytes
- * (PK\x03\x04) and non-empty size, cleans stale installers on startup, and builds a safe
- * FileProvider installation intent.
+ * Streams APK releases into app-private cacheDir/updates/, verifies HTTPS origin,
+ * ZIP/APK magic bytes (PK\x03\x04), package ID & signing certificate match against the
+ * installed app, cleans stale installers on startup, and builds a safe FileProvider intent.
  */
 object ApkUpdateDownloader {
 
@@ -54,6 +58,13 @@ object ApkUpdateDownloader {
         }
     }
 
+    fun isSafeDownloadUrl(url: String): Boolean {
+        val trimmed = url.trim().lowercase()
+        return trimmed.startsWith("https://") ||
+            trimmed.startsWith("http://127.0.0.1") ||
+            trimmed.startsWith("http://localhost")
+    }
+
     /**
      * Verifies file exists, exceeds minimal non-empty threshold, and starts with ZIP/APK magic bytes PK\x03\x04.
      */
@@ -68,6 +79,54 @@ object ApkUpdateDownloader {
         } catch (_: Exception) {
             false
         }
+    }
+
+    /**
+     * Verifies that the downloaded APK belongs to the exact same package name and shares at least
+     * one SHA-256 signing certificate digest with the currently installed app to defeat mirror
+     * tampering or re-signed supply-chain attacks.
+     */
+    @Suppress("DEPRECATION")
+    fun verifyApkSignatureMatchesInstalled(context: Context, apkFile: File): Boolean {
+        return try {
+            val pm = context.packageManager
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                PackageManager.GET_SIGNATURES
+            }
+            val installedInfo = pm.getPackageInfo(context.packageName, flags)
+            val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, flags) ?: return false
+            if (archiveInfo.packageName != context.packageName) return false
+
+            val installedDigests = extractCertSha256Digests(installedInfo)
+            val archiveDigests = extractCertSha256Digests(archiveInfo)
+            installedDigests.isNotEmpty() && archiveDigests.any { it in installedDigests }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractCertSha256Digests(info: PackageInfo): Set<String> {
+        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = info.signingInfo
+            if (signingInfo == null) {
+                emptyArray()
+            } else if (signingInfo.hasMultipleSigners()) {
+                signingInfo.apkContentsSigners
+            } else {
+                signingInfo.signingCertificateHistory
+            }
+        } else {
+            info.signatures ?: emptyArray()
+        }
+        val md = MessageDigest.getInstance("SHA-256")
+        return signatures.mapNotNull { sig ->
+            runCatching {
+                md.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+            }.getOrNull()
+        }.toSet()
     }
 
     fun sanitizeFileName(rawName: String): String {
@@ -92,6 +151,11 @@ object ApkUpdateDownloader {
         expectedSizeBytes: Long,
         onProgress: (downloadedBytes: Long, totalBytes: Long, percent: Int) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
+        if (!isSafeDownloadUrl(downloadUrl)) {
+            return@withContext Result.failure(
+                IllegalStateException("为保障安装包安全，仅允许通过 HTTPS 下载更新包，请检查下载加速前缀")
+            )
+        }
         val updatesDir = getUpdatesDir(context)
         val safeName = sanitizeFileName(assetName)
         val targetFile = File(updatesDir, safeName)
@@ -106,6 +170,11 @@ object ApkUpdateDownloader {
             .build()
 
         val call = downloadClient.newCall(request)
+        val cancelHook = coroutineContext[kotlinx.coroutines.Job]?.invokeOnCompletion { cause ->
+            if (cause is CancellationException) {
+                runCatching { call.cancel() }
+            }
+        }
         try {
             call.execute().use { response ->
                 if (!response.isSuccessful) {
@@ -155,6 +224,13 @@ object ApkUpdateDownloader {
                     )
                 }
 
+                if (!verifyApkSignatureMatchesInstalled(context, partFile)) {
+                    runCatching { partFile.delete() }
+                    return@withContext Result.failure(
+                        IllegalStateException("安装包签名校验失败（与当前已安装版本签名不一致），已拦截安装以保护安全")
+                    )
+                }
+
                 if (!partFile.renameTo(targetFile)) {
                     partFile.copyTo(targetFile, overwrite = true)
                     runCatching { partFile.delete() }
@@ -171,6 +247,8 @@ object ApkUpdateDownloader {
             Result.failure(
                 IllegalStateException("下载安装包失败：${e.message ?: "网络异常"}，可在「外观与系统」配置下载加速前缀或改用浏览器打开")
             )
+        } finally {
+            cancelHook?.dispose()
         }
     }
 

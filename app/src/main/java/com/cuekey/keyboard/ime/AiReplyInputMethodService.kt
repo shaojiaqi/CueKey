@@ -2,6 +2,7 @@ package com.cuekey.keyboard.ime
 
 import android.Manifest
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.ComponentCallbacks2
 import android.content.Context
@@ -13,9 +14,11 @@ import android.graphics.Bitmap
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Bundle
+import android.os.PersistableBundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.text.InputType
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -142,7 +145,10 @@ class AiReplyInputMethodService : InputMethodService() {
     private var voiceTranscribeJob: Job? = null
     private var voiceFeedbackResetJob: Job? = null
     private var voiceStopJob: Job? = null
+    private var voiceStartJob: Job? = null
+    private var idleReleaseJob: Job? = null
     private var backspaceRepeatJob: Job? = null
+    private val voiceSessionSeq = java.util.concurrent.atomic.AtomicLong(0L)
     private lateinit var voiceRecorder: PcmWavVoiceRecorder
     private var speechRecognizer: SpeechRecognizer? = null
 
@@ -287,10 +293,14 @@ class AiReplyInputMethodService : InputMethodService() {
     private lateinit var btnAskQuickSubtext: TextView
     private lateinit var btnAskQuickTranslate: TextView
     private lateinit var btnAskQuickShorten: TextView
+    private lateinit var btnAskQuickRefuse: TextView
+    private lateinit var btnAskQuickToneCheck: TextView
+    private lateinit var btnAskQuickSummary: TextView
     private lateinit var askAiMessagesContainer: LinearLayout
 
     // Bottom voice, quick symbol strip & micro-edit bar
     private lateinit var voiceThumbBar: LinearLayout
+    private lateinit var voiceModeToggleGroup: LinearLayout
     private lateinit var btnVoiceModeDirect: TextView
     private lateinit var btnVoiceModePolish: TextView
     private lateinit var btnHoldToTalk: TextView
@@ -326,7 +336,9 @@ class AiReplyInputMethodService : InputMethodService() {
 
     override fun onCreate() {
         super.onCreate()
-        repository = SecurePrefsRepository(applicationContext)
+        repository = SecurePrefsRepository.getInstance(applicationContext)
+        repository.warmupSecretsAsync()
+        com.cuekey.keyboard.core.CoolDownHoldStore.init(applicationContext)
         voiceRecorder = PcmWavVoiceRecorder(applicationContext)
         crossTalkGuard.syncInitialPersona(repository.getActivePersonaId())
         repository.registerConfigChangeListener(configPrefListener)
@@ -403,6 +415,8 @@ class AiReplyInputMethodService : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        idleReleaseJob?.cancel()
+        idleReleaseJob = null
         rebuildInputViewIfThemeChanged()
         val pkg = info?.packageName.orEmpty()
         currentHostPackage = pkg
@@ -451,11 +465,21 @@ class AiReplyInputMethodService : InputMethodService() {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         // Release mic & audio focus immediately whenever keyboard hides or loses focus
+        voiceSessionSeq.incrementAndGet()
+        voiceStartJob?.cancel()
         stopVoiceListening()
         clearTransientVoiceFeedback()
         if (rootView != null) {
             contextPickerOverlay.visibility = View.GONE
             targetLangMenuOverlay.visibility = View.GONE
+        }
+        // Schedule delayed release of heavy native OCR / local ASR engines after 45s idle
+        idleReleaseJob?.cancel()
+        idleReleaseJob = serviceScope.launch {
+            delay(45_000L)
+            OfflineScreenshotOcrEngine.release()
+            LocalSenseVoiceRecognizer.release()
+            SharedHttpClients.evictIdleConnections()
         }
         super.onFinishInputView(finishingInput)
     }
@@ -495,6 +519,8 @@ class AiReplyInputMethodService : InputMethodService() {
         voiceRecorder.cancelAsync()
         voiceFeedbackResetJob?.cancel()
         voiceStopJob?.cancel()
+        voiceStartJob?.cancel()
+        idleReleaseJob?.cancel()
         backspaceRepeatJob?.cancel()
         voiceTranscribeJob?.cancel()
         stopVoiceListening()
@@ -700,9 +726,13 @@ class AiReplyInputMethodService : InputMethodService() {
         btnAskQuickSubtext = view.findViewById(R.id.btnAskQuickSubtext)
         btnAskQuickTranslate = view.findViewById(R.id.btnAskQuickTranslate)
         btnAskQuickShorten = view.findViewById(R.id.btnAskQuickShorten)
+        btnAskQuickRefuse = view.findViewById(R.id.btnAskQuickRefuse)
+        btnAskQuickToneCheck = view.findViewById(R.id.btnAskQuickToneCheck)
+        btnAskQuickSummary = view.findViewById(R.id.btnAskQuickSummary)
         askAiMessagesContainer = view.findViewById(R.id.askAiMessagesContainer)
 
         voiceThumbBar = view.findViewById(R.id.voiceThumbBar)
+        voiceModeToggleGroup = view.findViewById(R.id.voiceModeToggleGroup)
         btnVoiceModeDirect = view.findViewById(R.id.btnVoiceModeDirect)
         btnVoiceModePolish = view.findViewById(R.id.btnVoiceModePolish)
         btnHoldToTalk = view.findViewById(R.id.btnHoldToTalk)
@@ -721,6 +751,12 @@ class AiReplyInputMethodService : InputMethodService() {
         ImeHaptics.attachPressScale(cardIdleClipboard)
         ImeHaptics.attachPressScale(cardIdleDraft)
         ImeHaptics.attachPressScale(cardIdleIcebreaker)
+        ImeHaptics.attachPressScale(btnToggleSymbols, 0.95f)
+        ImeHaptics.attachPressScale(btnUndoCommit, 0.97f)
+        ImeHaptics.attachPressScale(btnBackspace, 0.95f)
+        ImeHaptics.attachPressScale(btnClearInput, 0.97f)
+        ImeHaptics.attachPressScale(btnSwitchKeyboard, 0.97f)
+        ImeHaptics.attachPressScale(btnOpenSettings, 0.95f)
 
         btnModeReply.setOnClickListener {
             ImeHaptics.subtleTick(it)
@@ -918,6 +954,18 @@ class AiReplyInputMethodService : InputMethodService() {
         btnAskQuickShorten.setOnClickListener {
             ImeHaptics.keyTap(it)
             handleAskQuickStarter("请帮我把下面这段话精简得更克制、自然、像真人随手打出来的：", "精简润色")
+        }
+        btnAskQuickRefuse.setOnClickListener {
+            ImeHaptics.keyTap(it)
+            handleAskQuickStarter("请帮我针对下面这段内容写 2 个体面、不伤和气但立场清晰的拒绝说法：", "体面拒绝")
+        }
+        btnAskQuickToneCheck.setOnClickListener {
+            ImeHaptics.keyTap(it)
+            handleAskQuickStarter("请帮我检查下面这段话有没有容易引发误会、说教或过于强硬的语气雷区：", "查语气雷区")
+        }
+        btnAskQuickSummary.setOnClickListener {
+            ImeHaptics.keyTap(it)
+            handleAskQuickStarter("请用 3 条以内短句提炼下面这段内容的核心诉求与关键信息：", "提炼重点")
         }
         btnAskStop.setOnClickListener {
             ImeHaptics.keyTap(it)
@@ -1155,6 +1203,13 @@ class AiReplyInputMethodService : InputMethodService() {
         val showCompactVoiceBar = !numericPadAutoActive &&
             (currentMode == KeyboardMode.ASK_AI || replyPanelState == ReplyPanelState.RESULT)
         voiceThumbBar.visibility = if (showCompactVoiceBar) View.VISIBLE else View.GONE
+        if (showCompactVoiceBar) {
+            val isAskAi = currentMode == KeyboardMode.ASK_AI
+            voiceModeToggleGroup.visibility = if (isAskAi) View.GONE else View.VISIBLE
+            if (!isRecordingCloudVoice && !isListeningVoice && !isTranscribingVoice) {
+                btnHoldToTalk.text = if (isAskAi) "按住说话 · 直接问 AI" else idleVoiceTitleText()
+            }
+        }
     }
 
     private fun applyNumericPadVisibility(show: Boolean) {
@@ -1622,7 +1677,45 @@ class AiReplyInputMethodService : InputMethodService() {
         tvAskHeaderStatus.text = "已开启新对话"
     }
 
+    private fun isSensitivePasswordInputField(): Boolean {
+        val info = currentInputEditorInfo ?: return false
+        val inputType = info.inputType
+        val cls = inputType and InputType.TYPE_MASK_CLASS
+        val variation = inputType and InputType.TYPE_MASK_VARIATION
+        return when (cls) {
+            InputType.TYPE_CLASS_TEXT ->
+                variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+                    variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+                    variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+            InputType.TYPE_CLASS_NUMBER ->
+                variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            else -> false
+        }
+    }
+
+    private fun readClipboardTextSafe(): Pair<String, Boolean> {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            ?: return "" to false
+        val clip = clipboard.primaryClip ?: return "" to false
+        val extras = clip.description?.extras
+        val isSensitive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false) == true
+        } else {
+            extras?.getBoolean("android.content.extra.IS_SENSITIVE", false) == true
+        }
+        if (isSensitive) {
+            return "" to true
+        }
+        val text = clip.takeIf { it.itemCount > 0 }
+            ?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
+        return text to false
+    }
+
     private fun handleAskFromInput() {
+        if (isSensitivePasswordInputField()) {
+            showAskError("隐私保护：当前为密码输入框，已禁止读取或发送至云端。")
+            return
+        }
         val question = readCurrentInputFieldText().trim()
         if (question.isEmpty()) {
             showAskError("宿主输入框为空，请先打一段问题或使用语音/剪贴板/截屏发问。")
@@ -1632,10 +1725,16 @@ class AiReplyInputMethodService : InputMethodService() {
     }
 
     private fun handleAskQuickStarter(promptPrefix: String, sourceTag: String) {
+        if (isSensitivePasswordInputField()) {
+            showAskError("隐私保护：当前为密码输入框，已禁止读取或发送至云端。")
+            return
+        }
         val inputText = readCurrentInputFieldText().trim()
-        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        val clipText = clipboard?.primaryClip?.takeIf { it.itemCount > 0 }
-            ?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
+        val (clipText, clipSensitive) = readClipboardTextSafe()
+        if (inputText.isEmpty() && clipSensitive) {
+            showAskError("隐私保护：剪贴板内容被系统标记为敏感信息（如密码/验证码），已拦截上传。")
+            return
+        }
         val payload = inputText.ifEmpty { clipText }
         if (payload.isEmpty()) {
             showAskError("输入框和剪贴板均为空，请先复制一段消息或打一句话再点「$sourceTag」。")
@@ -1645,9 +1744,11 @@ class AiReplyInputMethodService : InputMethodService() {
     }
 
     private fun handleAskFromClipboard() {
-        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        val text = clipboard?.primaryClip?.takeIf { it.itemCount > 0 }
-            ?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
+        val (text, isSensitive) = readClipboardTextSafe()
+        if (isSensitive) {
+            showAskError("隐私保护：剪贴板内容被系统标记为敏感信息（如密码/验证码），已拦截上传。")
+            return
+        }
         if (text.isEmpty()) {
             showAskError("剪贴板为空，请先复制需要分析的内容。")
             return
@@ -1690,10 +1791,12 @@ class AiReplyInputMethodService : InputMethodService() {
                 val sourceIsInMemory: Boolean
 
                 if (useOneTapCapture) {
-                    val frame = captureOneTapInMemoryScreenshot()
-                    bitmap = frame.value
-                    capturedAtMs = frame.capturedAtMs
-                    ownedLocally = false
+                    captureOneTapInMemoryScreenshot()
+                    val borrowed = InMemoryScreenshotCache.borrowSnapshot()
+                        ?: throw IllegalStateException("内存截屏缓存已失效，请重新点「读截图问」。")
+                    bitmap = borrowed.value
+                    capturedAtMs = borrowed.capturedAtMs
+                    ownedLocally = true
                     sourceIsInMemory = true
                 } else {
                     val meta = withContext(Dispatchers.IO) {
@@ -2094,9 +2197,11 @@ class AiReplyInputMethodService : InputMethodService() {
     }
 
     private fun handleReadClipboard() {
-        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        val rawText = clipboard?.primaryClip?.takeIf { it.itemCount > 0 }
-            ?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
+        val (rawText, isSensitive) = readClipboardTextSafe()
+        if (isSensitive) {
+            showMessage("隐私保护：剪贴板内容被系统标记为敏感信息（如密码/验证码），已拦截上传至云端。")
+            return
+        }
 
         if (rawText.isEmpty() && clipboardBuffer.count() == 0) {
             showMessage("剪贴板为空，请先复制对方消息后再点「读剪贴板」。")
@@ -2119,6 +2224,10 @@ class AiReplyInputMethodService : InputMethodService() {
     }
 
     private fun handleSmartDraftOrKeyword() {
+        if (isSensitivePasswordInputField()) {
+            showMessage("隐私保护：当前为密码输入框，已禁止读取或发送至云端。")
+            return
+        }
         val text = readCurrentInputFieldText().trim()
         if (text.isEmpty()) {
             showMessage("输入框为空，请先输入草稿或关键词再点「体检草稿」。")
@@ -2711,10 +2820,10 @@ class AiReplyInputMethodService : InputMethodService() {
                     holdToTalkCancelling = false
                     clearTransientVoiceFeedback()
                     ImeHaptics.voicePress(view)
-                    val target = if (voiceInputMode == VoiceInputMode.POLISH) {
-                        VoiceTarget.POLISH_VOICE
-                    } else {
-                        VoiceTarget.DIRECT_DICTATION
+                    val target = when {
+                        currentMode == KeyboardMode.ASK_AI -> VoiceTarget.ASK_AI
+                        voiceInputMode == VoiceInputMode.POLISH -> VoiceTarget.POLISH_VOICE
+                        else -> VoiceTarget.DIRECT_DICTATION
                     }
                     when (repository.getConfig().voiceEngineType) {
                         VoiceEngineType.LOCAL_SHERPA_SENSEVOICE -> {
@@ -2798,84 +2907,119 @@ class AiReplyInputMethodService : InputMethodService() {
         voiceTarget = target
         pendingVoiceRefineBase = baseReplyForRefine
         voiceTranscribeJob?.cancel()
+        voiceStartJob?.cancel()
         isTranscribingVoice = false
 
-        val startResult = voiceRecorder.start(
-            onFocusLost = {
-                rootView?.post {
-                    if (isRecordingCloudVoice) {
-                        isRecordingCloudVoice = false
-                        holdToTalkActive = false
-                        holdToTalkCancelling = false
-                        showVoiceWarning("音频焦点被其他应用打断，已自动停止录音", badge = "已中断")
-                    }
-                }
-            }
-        ) { elapsedMs, level01, dbfs ->
-            rootView?.post {
-                if (!isRecordingCloudVoice) return@post
-                lastVoiceElapsedMs = elapsedMs
-                val secStr = String.format("%.1fs", elapsedMs / 1000f)
-                val bars = VoiceActivityDetector.formatLevelBars(level01)
-                when (voiceTarget) {
-                    VoiceTarget.DIRECT_DICTATION, VoiceTarget.POLISH_VOICE -> {
-                        updateHoldToTalkVisual(elapsedMs, level01, dbfs)
-                    }
-                    VoiceTarget.ASK_AI -> {
-                        btnAskVoice.text = "● $secStr"
-                        tvAskHeaderStatus.text = "正在听 · $secStr $bars（再点发问）"
-                    }
-                    VoiceTarget.REFINE_REPLY -> tvContextBanner.text = "正在听 · $secStr $bars（再点完成）"
-                }
-            }
-        }
-
-        if (startResult.isFailure) {
-            holdToTalkActive = false
-            isRecordingCloudVoice = false
-            val errMsg = startResult.exceptionOrNull()?.message ?: "启动录音失败，请重试。"
-            showVoiceWarning(errMsg, badge = "录音失败")
-            if (target == VoiceTarget.ASK_AI) showAskError(errMsg)
-            return
-        }
-
+        val token = voiceSessionSeq.incrementAndGet()
         isRecordingCloudVoice = true
         when (target) {
             VoiceTarget.DIRECT_DICTATION, VoiceTarget.POLISH_VOICE -> {
                 updateHoldToTalkVisual(0L, 0f, -60)
             }
             VoiceTarget.ASK_AI -> {
-                btnAskVoice.text = "● 完成"
-                tvAskHeaderStatus.text = "正在听…再点自动发问"
+                btnAskVoice.text = "● 正在听"
+                tvAskHeaderStatus.text = "正在听…松手或再点自动发问"
+                if (holdToTalkActive) {
+                    val onPrimary = ThemeAndLocaleHelper.resolveColor(
+                        themedContext,
+                        com.google.android.material.R.attr.colorOnPrimary
+                    )
+                    btnHoldToTalk.setBackgroundResource(R.drawable.bg_pill_primary)
+                    btnHoldToTalk.setTextColor(onPrimary)
+                    btnHoldToTalk.text = "正在听 · 上滑取消"
+                }
             }
             VoiceTarget.REFINE_REPLY -> {
                 tvContextBanner.text = "正在听…再点「语音改」完成"
                 renderQuickRefineChips()
             }
         }
+
+        // Start AudioRecord + AudioFocus off Main Thread so ACTION_DOWN never drops frames
+        voiceStartJob = serviceScope.launch {
+            val startResult = withContext(Dispatchers.IO) {
+                voiceRecorder.start(
+                    onFocusLost = {
+                        rootView?.post {
+                            if (voiceSessionSeq.get() == token && isRecordingCloudVoice) {
+                                isRecordingCloudVoice = false
+                                holdToTalkActive = false
+                                holdToTalkCancelling = false
+                                showVoiceWarning("音频焦点被其他应用打断，已自动停止录音", badge = "已中断")
+                            }
+                        }
+                    }
+                ) { elapsedMs, level01, dbfs ->
+                    rootView?.post {
+                        if (voiceSessionSeq.get() != token || !isRecordingCloudVoice) return@post
+                        lastVoiceElapsedMs = elapsedMs
+                        val secStr = String.format("%.1fs", elapsedMs / 1000f)
+                        when (voiceTarget) {
+                            VoiceTarget.DIRECT_DICTATION, VoiceTarget.POLISH_VOICE -> {
+                                updateHoldToTalkVisual(elapsedMs, level01, dbfs)
+                            }
+                            VoiceTarget.ASK_AI -> {
+                                btnAskVoice.text = "● $secStr"
+                                tvAskHeaderStatus.text = "正在听 · $secStr · 松手发问"
+                                if (holdToTalkActive) {
+                                    btnHoldToTalk.text = if (holdToTalkCancelling) {
+                                        "松手取消发问"
+                                    } else {
+                                        "正在听 · $secStr · 上滑取消"
+                                    }
+                                }
+                            }
+                            VoiceTarget.REFINE_REPLY -> tvContextBanner.text = "正在听 · $secStr（再点完成）"
+                        }
+                    }
+                }
+            }
+
+            if (voiceSessionSeq.get() != token || !isRecordingCloudVoice) {
+                if (startResult.isSuccess) {
+                    voiceRecorder.cancelAsync()
+                }
+                return@launch
+            }
+            if (startResult.isFailure) {
+                holdToTalkActive = false
+                isRecordingCloudVoice = false
+                val errMsg = startResult.exceptionOrNull()?.message ?: "启动录音失败，请重试。"
+                showVoiceWarning(errMsg, badge = "录音失败")
+                if (target == VoiceTarget.ASK_AI) showAskError(errMsg)
+            }
+        }
     }
 
     private fun finishCloudVoiceRecording(cancelled: Boolean) {
+        voiceSessionSeq.incrementAndGet()
         isRecordingCloudVoice = false
         val target = voiceTarget
         val refineBase = pendingVoiceRefineBase
+        val startPending = voiceStartJob
         btnAskVoice.text = themedContext.getString(R.string.ime_ask_voice)
         renderQuickRefineChips()
 
         if (cancelled) {
             voiceStopJob?.cancel()
             voiceStopJob = serviceScope.launch(Dispatchers.IO) {
+                runCatching { startPending?.join() }
                 voiceRecorder.cancel()
             }
             resetHoldToTalkVisual()
-            setStatusBannerForActiveMode("已取消语音输入")
+            if (currentMode == KeyboardMode.REPLY && replyPanelState == ReplyPanelState.IDLE) {
+                setReplyStatusBanner("")
+            } else {
+                setStatusBannerForActiveMode("已取消语音输入")
+            }
             return
         }
 
-        // Run stop + thread join + local VAD + WAV encoding off the main thread (zero UI stall!)
+        // Wait for async start if still completing, then run stop + VAD + WAV encode off Main Thread
         voiceStopJob?.cancel()
         voiceStopJob = serviceScope.launch {
             val recorded = withContext(Dispatchers.IO) {
+                runCatching { startPending?.join() }
                 voiceRecorder.stopAndEncodeWav()
             }
             handleCompletedVoiceRecording(recorded, target, refineBase)
@@ -3233,7 +3377,11 @@ class AiReplyInputMethodService : InputMethodService() {
             tvHeroVoiceSub.text = banner.subtitle
             tvHeroVoiceBadge.setTextColor(cancelColor)
             tvHeroVoiceBadge.text = banner.badge
-            setStatusBannerForActiveMode(banner.topBanner)
+            if (currentMode == KeyboardMode.REPLY && replyPanelState == ReplyPanelState.IDLE) {
+                setReplyStatusBanner("")
+            } else {
+                setStatusBannerForActiveMode(banner.topBanner)
+            }
         } else {
             val onPrimary = ThemeAndLocaleHelper.resolveColor(
                 themedContext,
@@ -3254,7 +3402,12 @@ class AiReplyInputMethodService : InputMethodService() {
             tvHeroVoiceSub.text = banner.subtitle
             tvHeroVoiceBadge.setTextColor(onPrimary)
             tvHeroVoiceBadge.text = banner.badge
-            setStatusBannerForActiveMode(banner.topBanner)
+            // In Reply Idle mode, keep ALL recording feedback inside Hero Voice Card (zero top-bar layout shift!)
+            if (currentMode == KeyboardMode.REPLY && replyPanelState == ReplyPanelState.IDLE) {
+                setReplyStatusBanner("")
+            } else {
+                setStatusBannerForActiveMode(banner.topBanner)
+            }
         }
     }
 
@@ -3309,9 +3462,11 @@ class AiReplyInputMethodService : InputMethodService() {
         btnHoldToTalk.setTextColor(warnText)
         btnHoldToTalk.text = reason.take(24)
         // In Reply Idle mode, render the warning exclusively inside the Hero Voice Panel
-        // (zero duplicate text & zero layout jump above the 2x2 action grid!)
+        // AND explicitly clear tvContextBanner so zero stale "正在听" banner can ever linger!
         if (currentMode == KeyboardMode.ASK_AI || replyPanelState != ReplyPanelState.IDLE) {
             setStatusBannerForActiveMode(banner.topBanner)
+        } else {
+            setReplyStatusBanner("")
         }
         scheduleVoiceVisualAutoReset(3200L)
     }
@@ -3361,7 +3516,7 @@ class AiReplyInputMethodService : InputMethodService() {
         heroVoiceWaveform.visibility = View.VISIBLE
         btnHoldToTalk.setBackgroundResource(R.drawable.bg_chip_recommended)
         btnHoldToTalk.setTextColor(onPrimaryContainer)
-        btnHoldToTalk.text = titleText
+        btnHoldToTalk.text = if (currentMode == KeyboardMode.ASK_AI) "按住说话 · 直接问 AI" else titleText
 
         idleVoiceHeroCard.setBackgroundResource(R.drawable.bg_voice_hero_idle)
         ivHeroMic.setColorFilter(onPrimaryContainer)
@@ -3668,7 +3823,7 @@ class AiReplyInputMethodService : InputMethodService() {
         btnCoolDownHold.visibility = if (showCoolDown) View.VISIBLE else View.GONE
         judgeRestraintRow.visibility = if (showMirror || showCoolDown) View.VISIBLE else View.GONE
 
-        tvJudgeIntent.text = "${judge.intent} · ${(judge.confidence * 100).toInt()}%"
+        tvJudgeIntent.text = judge.intent
         tvJudgeRisk.text = "${judge.riskLabel} ${judge.risk}/9"
         when {
             judge.risk >= 7 -> {
@@ -3789,19 +3944,23 @@ class AiReplyInputMethodService : InputMethodService() {
     }
 
     private fun handleAppendClipboardOnly() {
-        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        val rawText = clipboard?.primaryClip?.takeIf { it.itemCount > 0 }
-            ?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
+        val (rawText, isSensitive) = readClipboardTextSafe()
+        if (isSensitive) {
+            setReplyStatusBanner("隐私保护：敏感剪贴板内容（密码/验证码）已拦截")
+            return
+        }
         if (rawText.isEmpty()) {
-            tvContextBanner.text = "剪贴板为空，无法追加"
+            setReplyStatusBanner("剪贴板为空，无法追加")
             return
         }
         val added = clipboardBuffer.append(rawText)
-        tvContextBanner.text = if (added) {
-            "已拼接第 ${clipboardBuffer.count()} 条消息，点「读剪贴板」统一研判"
-        } else {
-            "该条已在缓存中（共 ${clipboardBuffer.count()} 条）"
-        }
+        setReplyStatusBanner(
+            if (added) {
+                "已拼接第 ${clipboardBuffer.count()} 条消息，点「读剪贴板」统一研判"
+            } else {
+                "该条已在缓存中（共 ${clipboardBuffer.count()} 条）"
+            }
+        )
     }
 
     private fun renderResponse(response: PipelineResponse) {
@@ -3879,16 +4038,17 @@ class AiReplyInputMethodService : InputMethodService() {
             val isSelected = tone.name == selectedToneName
             val isRecommended = tone.name in recommended
             val chip = TextView(themedContext).apply {
-                text = if (isRecommended) "★ ${tone.name}" else tone.name
+                text = if (isRecommended && !isSelected) "${tone.name} · 推荐" else tone.name
                 textSize = 11.5f
                 setPadding((10 * dp).toInt(), (4 * dp).toInt(), (10 * dp).toInt(), (4 * dp).toInt())
                 when {
                     isSelected -> {
                         setBackgroundResource(R.drawable.bg_chip_selected)
                         setTextColor(colorOnPrimary)
+                        setTypeface(null, android.graphics.Typeface.BOLD)
                     }
                     isRecommended -> {
-                        setBackgroundResource(R.drawable.bg_chip_recommended)
+                        setBackgroundResource(R.drawable.bg_chip_recommended_outline)
                         setTextColor(colorOnPrimaryContainer)
                     }
                     else -> {
@@ -4049,14 +4209,13 @@ class AiReplyInputMethodService : InputMethodService() {
             val tvMeta = itemView.findViewById<TextView>(R.id.tvCandidateMeta)
             val tvText = itemView.findViewById<TextView>(R.id.tvCandidateText)
             val tvBackTrans = itemView.findViewById<TextView>(R.id.tvCandidateBackTranslation)
-            val btnTune = itemView.findViewById<TextView>(R.id.btnTuneCard)
             val btnRewrite = itemView.findViewById<TextView>(R.id.btnRewriteThis)
             val segmentsRow = itemView.findViewById<LinearLayout>(R.id.segmentsRow)
             val btnSeg1 = itemView.findViewById<TextView>(R.id.btnSegment1)
             val btnSeg2 = itemView.findViewById<TextView>(R.id.btnSegment2)
 
             val angleText = candidate.angle.ifBlank { activeTone }
-            tvMeta.text = "$angleText · ${candidate.fitScore}%"
+            tvMeta.text = angleText
             tvText.text = if (candidate.segments.size >= 2) {
                 "① ${candidate.segments[0]}\n② ${candidate.segments[1]}"
             } else {
@@ -4070,33 +4229,6 @@ class AiReplyInputMethodService : InputMethodService() {
                 tvBackTrans.visibility = View.GONE
             }
 
-            val isLockedForRefine = refineSession.isTargetSelected(candidate.text)
-            if (isLockedForRefine && (coEditExpanded || rewriteStepBanner.visibility == View.VISIBLE)) {
-                val colorOnPrimary = ThemeAndLocaleHelper.resolveColor(
-                    themedContext, com.google.android.material.R.attr.colorOnPrimary
-                )
-                btnTune.setBackgroundResource(R.drawable.bg_chip_selected)
-                btnTune.setTextColor(colorOnPrimary)
-                btnTune.text = themedContext.getString(R.string.ime_btn_tuning_locked)
-            } else {
-                val colorVariant = ThemeAndLocaleHelper.resolveColor(
-                    themedContext, com.google.android.material.R.attr.colorOnSurfaceVariant
-                )
-                btnTune.setBackgroundResource(R.drawable.bg_badge_neutral)
-                btnTune.setTextColor(colorVariant)
-                btnTune.text = themedContext.getString(R.string.ime_btn_tune)
-            }
-
-            btnTune.setOnClickListener {
-                if (coEditExpanded && refineSession.isTargetSelected(candidate.text)) {
-                    setCoEditExpanded(false)
-                } else {
-                    refineSession.selectTarget(candidate.text)
-                    setCoEditExpanded(true)
-                    tvContextBanner.text = "已锁定微调目标：${candidate.text.take(18)}"
-                }
-                renderCandidates(lastCandidates, selectedToneName ?: "")
-            }
             btnRewrite.setOnClickListener { startPlainTextRewrite(candidate.text) }
 
             if (candidate.segments.size >= 2) {
@@ -4126,9 +4258,16 @@ class AiReplyInputMethodService : InputMethodService() {
     private fun insertTextIntoInput(text: String, replaceDraft: Boolean): Boolean {
         val ic = currentInputConnection
         if (ic == null) {
-            // Never silently lose transcribed text if the host app dropped InputConnection
+            // Never silently lose transcribed text if the host app dropped InputConnection;
+            // mark as sensitive on Android 13+ so OS clipboard preview respects privacy.
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            cm?.setPrimaryClip(ClipData.newPlainText("cuekey_voice", text))
+            val clip = ClipData.newPlainText("cuekey_draft", text)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                clip.description.extras = PersistableBundle().apply {
+                    putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                }
+            }
+            cm?.setPrimaryClip(clip)
             setStatusBannerForActiveMode("输入框未聚焦，已复制到剪贴板")
             return false
         }

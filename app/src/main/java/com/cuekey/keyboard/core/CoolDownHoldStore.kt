@@ -1,13 +1,17 @@
 package com.cuekey.keyboard.core
 
+import android.content.Context
+import android.content.SharedPreferences
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 /**
  * Restrained "Pause & Weigh" 10-minute cool-down vault ("半拍冷静舱").
  * When CueKey detects high conflict/impulse risk (risk >= 6) or a natural closing turn,
  * users can stash their draft/context for 10 minutes with one tap, clear the input box,
- * and step away with dignity — embodying CueKey's core ethos:
- * "The highest restraint is sometimes not hitting send right now."
+ * and step away with dignity — persisted to app-private SharedPreferences so drafts
+ * survive IME process death during the cool-down window.
  */
 @Serializable
 data class CoolDownHoldItem(
@@ -51,8 +55,29 @@ data class CoolDownHoldItem(
 
 object CoolDownHoldStore {
 
+    private const val PREFS_NAME = "cuekey_cooldown_hold"
+    private const val KEY_ACTIVE_HOLD = "active_hold_json"
+
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    @Volatile
+    private var prefs: SharedPreferences? = null
+
     @Volatile
     private var activeHold: CoolDownHoldItem? = null
+
+    @Synchronized
+    fun init(context: Context) {
+        if (prefs != null) return
+        val p = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs = p
+        if (activeHold == null) {
+            val raw = p.getString(KEY_ACTIVE_HOLD, null)
+            if (!raw.isNullOrBlank()) {
+                activeHold = runCatching { json.decodeFromString<CoolDownHoldItem>(raw) }.getOrNull()
+            }
+        }
+    }
 
     @Synchronized
     fun hold(
@@ -74,6 +99,7 @@ object CoolDownHoldStore {
             releaseAtMs = nowMs + durationMs.coerceAtLeast(1_000L)
         )
         activeHold = item
+        persistLocked(item)
         return item
     }
 
@@ -82,6 +108,7 @@ object CoolDownHoldStore {
         val item = activeHold ?: return null
         if (nowMs - item.createdAtMs > CoolDownHoldItem.MAX_RETENTION_MS) {
             activeHold = null
+            persistLocked(null)
             return null
         }
         return item
@@ -90,5 +117,17 @@ object CoolDownHoldStore {
     @Synchronized
     fun clear() {
         activeHold = null
+        persistLocked(null)
+    }
+
+    private fun persistLocked(item: CoolDownHoldItem?) {
+        val p = prefs ?: return
+        runCatching {
+            if (item == null) {
+                p.edit().remove(KEY_ACTIVE_HOLD).apply()
+            } else {
+                p.edit().putString(KEY_ACTIVE_HOLD, json.encodeToString(item)).apply()
+            }
+        }
     }
 }

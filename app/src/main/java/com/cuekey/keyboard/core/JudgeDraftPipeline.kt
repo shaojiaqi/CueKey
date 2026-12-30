@@ -249,24 +249,29 @@ class JudgeDraftPipeline(
             maxCount = 5,
             scenarioPackId = scenarioPack.id
         )
+        val mirrorTelemetry = if (scenarioPack.id != BuiltInScenarioPacks.ID_AI_PROMPT) {
+            ConversationMirrorAnalyzer.analyze(
+                contextText = effectiveContext,
+                riskScore = judgeResult.risk,
+                intentLabel = judgeResult.intent
+            )
+        } else {
+            null
+        }
         val candidates = CandidateSanitizer.applyQualityGate(
             candidates = rawCandidates,
             contextText = effectiveContext,
             judge = judgeResult,
             selfProfile = selfProfile,
             scenarioPackId = scenarioPack.id,
-            maxCount = 3
+            maxCount = 3,
+            mirrorTelemetry = mirrorTelemetry
         )
             .ifEmpty {
                 throw IllegalStateException("未生成有效候选回复，请点击「换一批」重试。")
             }
 
         val summary = buildContextSummary(mode, effectiveContext)
-        val mirrorTelemetry = if (scenarioPack.id != BuiltInScenarioPacks.ID_AI_PROMPT) {
-            ConversationMirrorAnalyzer.analyze(effectiveContext)
-        } else {
-            null
-        }
         return PipelineResponse(
             mode = mode,
             contextSummary = summary,

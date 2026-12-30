@@ -28,25 +28,54 @@ object OfflineScreenshotOcrEngine {
     @Volatile
     private var cachedRecognizer: com.google.mlkit.vision.text.TextRecognizer? = null
 
-    private fun obtainRecognizer(): com.google.mlkit.vision.text.TextRecognizer {
-        return cachedRecognizer ?: synchronized(lock) {
-            cachedRecognizer ?: TextRecognition.getClient(
+    private var inFlightCount: Int = 0
+    private var pendingRelease: Boolean = false
+
+    private fun acquireRecognizer(): com.google.mlkit.vision.text.TextRecognizer {
+        return synchronized(lock) {
+            pendingRelease = false
+            val rec = cachedRecognizer ?: TextRecognition.getClient(
                 ChineseTextRecognizerOptions.Builder().build()
             ).also { cachedRecognizer = it }
+            inFlightCount++
+            rec
+        }
+    }
+
+    private fun releaseRecognizerRef(recognizer: com.google.mlkit.vision.text.TextRecognizer) {
+        val toClose: com.google.mlkit.vision.text.TextRecognizer? = synchronized(lock) {
+            inFlightCount = (inFlightCount - 1).coerceAtLeast(0)
+            if (pendingRelease && inFlightCount == 0 && cachedRecognizer === recognizer) {
+                pendingRelease = false
+                cachedRecognizer = null
+                recognizer
+            } else {
+                null
+            }
+        }
+        try {
+            toClose?.close()
+        } catch (_: Exception) {
         }
     }
 
     /**
      * Releases ML Kit native OCR resources cleanly when IME enters background or receives trimMemory.
-     * Re-created lazily on next screenshot read.
+     * If an OCR pass is currently in flight, defers close() until it finishes to prevent native UAF.
      */
     fun release() {
-        synchronized(lock) {
-            try {
-                cachedRecognizer?.close()
-            } catch (_: Exception) {
+        val toClose: com.google.mlkit.vision.text.TextRecognizer? = synchronized(lock) {
+            if (inFlightCount > 0) {
+                pendingRelease = true
+                null
+            } else {
+                pendingRelease = false
+                cachedRecognizer.also { cachedRecognizer = null }
             }
-            cachedRecognizer = null
+        }
+        try {
+            toClose?.close()
+        } catch (_: Exception) {
         }
     }
 
@@ -55,19 +84,32 @@ object OfflineScreenshotOcrEngine {
         val width = bitmap.width.coerceAtLeast(1).toFloat()
         val height = bitmap.height.coerceAtLeast(1).toFloat()
 
-        val recognizer = obtainRecognizer()
-        val visionText = suspendCancellableCoroutine { cont ->
-            val inputImage = InputImage.fromBitmap(bitmap, 0)
-            recognizer.process(inputImage)
-                .addOnSuccessListener { text ->
-                    if (cont.isActive) cont.resume(text)
-                }
-                .addOnFailureListener { err ->
-                    if (cont.isActive) cont.resumeWithException(err)
-                }
+        val recognizer = acquireRecognizer()
+        val visionText = try {
+            suspendCancellableCoroutine { cont ->
+                val inputImage = InputImage.fromBitmap(bitmap, 0)
+                recognizer.process(inputImage)
+                    .addOnSuccessListener { text ->
+                        if (cont.isActive) cont.resume(text)
+                    }
+                    .addOnFailureListener { err ->
+                        if (cont.isActive) cont.resumeWithException(err)
+                    }
+            }
+        } finally {
+            releaseRecognizerRef(recognizer)
         }
 
-        val canvasLuma = sampleCanvasLuma(bitmap)
+        // Bulk single-copy pixel buffer avoids hundreds of per-pixel JNI crossings
+        val w = bitmap.width
+        val h = bitmap.height
+        val pixels = if (w > 0 && h > 0 && !bitmap.isRecycled) {
+            IntArray(w * h).also { bitmap.getPixels(it, 0, w, 0, 0, w, h) }
+        } else {
+            IntArray(0)
+        }
+
+        val canvasLuma = sampleCanvasLuma(pixels, w, h)
         val isDarkCanvas = BubbleToneClassifier.isDarkCanvasLuma(canvasLuma)
 
         val ocrLines = mutableListOf<OcrTextLine>()
@@ -76,7 +118,7 @@ object OfflineScreenshotOcrEngine {
                 val box = line.boundingBox ?: continue
                 val cleanText = line.text.trim()
                 if (cleanText.isEmpty()) continue
-                val toneHint = sampleBubbleToneHint(bitmap, box, isDarkCanvas)
+                val toneHint = sampleBubbleToneHint(pixels, w, h, box, isDarkCanvas)
                 ocrLines.add(
                     OcrTextLine(
                         text = cleanText,
@@ -98,10 +140,8 @@ object OfflineScreenshotOcrEngine {
      * Estimates the main chat page canvas luminance by sampling sparse margin and center pixels
      * across the chat body region (`y in [0.14, 0.82]`). Median suppresses avatars and bubbles.
      */
-    private fun sampleCanvasLuma(bitmap: Bitmap): Int {
-        val w = bitmap.width
-        val h = bitmap.height
-        if (w < 20 || h < 20) return 255
+    private fun sampleCanvasLuma(pixels: IntArray, w: Int, h: Int): Int {
+        if (w < 20 || h < 20 || pixels.size < w * h) return 255
 
         val xRatios = floatArrayOf(0.01f, 0.99f, 0.50f)
         val samples = ArrayList<Triple<Int, Int, Int>>(42)
@@ -110,7 +150,7 @@ object OfflineScreenshotOcrEngine {
             val y = (yRatio * h).toInt().coerceIn(0, h - 1)
             for (xr in xRatios) {
                 val x = (xr * w).toInt().coerceIn(0, w - 1)
-                val px = bitmap.getPixel(x, y)
+                val px = pixels[y * w + x]
                 samples.add(Triple(Color.red(px), Color.green(px), Color.blue(px)))
             }
         }
@@ -122,13 +162,13 @@ object OfflineScreenshotOcrEngine {
      * padding) to distinguish self-bubbles from incoming bubbles on both light and dark canvases.
      */
     private fun sampleBubbleToneHint(
-        bitmap: Bitmap,
+        pixels: IntArray,
+        w: Int,
+        h: Int,
         box: Rect,
         isDarkCanvas: Boolean
     ): PixelToneHint {
-        val w = bitmap.width
-        val h = bitmap.height
-        if (w < 10 || h < 10) return PixelToneHint.UNKNOWN
+        if (w < 10 || h < 10 || pixels.size < w * h) return PixelToneHint.UNKNOWN
 
         val leftRatio = (box.left / w.toFloat()).coerceIn(0f, 1f)
         val rightRatio = (box.right / w.toFloat()).coerceIn(0f, 1f)
@@ -158,15 +198,13 @@ object OfflineScreenshotOcrEngine {
             rightPadX to bottomPadY
         )
 
-        // For short trailing lines inside a wide right-aligned bubble, sample slightly further right
-        // where bubble interior padding is guaranteed free of glyphs.
         val rightInteriorX = (box.right + padX * 2).coerceIn(0, w - 1)
         if (rightInteriorX > rightPadX && rightInteriorX < (w * 0.85f).toInt()) {
             points.add(rightInteriorX to midY)
         }
 
         val votes = points.map { (x, y) ->
-            val pixel = bitmap.getPixel(x, y)
+            val pixel = pixels[y * w + x]
             BubbleToneClassifier.classifyRgb(
                 r = Color.red(pixel),
                 g = Color.green(pixel),

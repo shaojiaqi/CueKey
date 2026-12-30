@@ -44,6 +44,9 @@ class PcmWavVoiceRecorder(context: Context? = null) {
     private var audioRecord: AudioRecord? = null
 
     @Volatile
+    private var deferredReleaseRecorder: AudioRecord? = null
+
+    @Volatile
     private var workerThread: Thread? = null
 
     @Volatile
@@ -107,11 +110,12 @@ class PcmWavVoiceRecorder(context: Context? = null) {
         try {
             recorder.startRecording()
             recording.set(true)
-            val thread = Thread({
-                val chunk = ByteArray(2048)
-                var lastReportMs = 0L
-                var smoothedLevel = 0f
-                var latestDbfs = -60
+        val thread = Thread({
+            val chunk = ByteArray(2048)
+            var lastReportMs = 0L
+            var smoothedLevel = 0f
+            var latestDbfs = -60
+            try {
                 while (recording.get()) {
                     val read = try {
                         recorder.read(chunk, 0, chunk.size)
@@ -146,7 +150,23 @@ class PcmWavVoiceRecorder(context: Context? = null) {
                         recording.set(false)
                     }
                 }
-            }, "CueKey-PcmRecorder")
+            } finally {
+                // If stopInternalLocked timed out waiting for join(), worker thread safely releases HAL handle
+                if (deferredReleaseRecorder === recorder) {
+                    deferredReleaseRecorder = null
+                    try {
+                        if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                            recorder.stop()
+                        }
+                    } catch (_: Exception) {
+                    }
+                    try {
+                        recorder.release()
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        }, "CueKey-PcmRecorder")
             workerThread = thread
             thread.start()
             Result.success(Unit)
@@ -228,13 +248,21 @@ class PcmWavVoiceRecorder(context: Context? = null) {
         }
         val thread = workerThread
         workerThread = null
+        var workerStillAlive = false
         if (thread != null && thread !== Thread.currentThread()) {
             try {
                 thread.join(350L)
             } catch (_: InterruptedException) {
             }
+            workerStillAlive = thread.isAlive
         }
-        releaseRecorderQuietly()
+        if (workerStillAlive && rec != null) {
+            // Avoid concurrent native read() vs release() against Audio HAL: hand off release to worker finally
+            deferredReleaseRecorder = rec
+            audioRecord = null
+        } else {
+            releaseRecorderQuietly()
+        }
         abandonAudioFocusQuietly()
     }
 

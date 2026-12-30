@@ -653,7 +653,7 @@ class AiApiClient(
                     override fun onResponse(call: Call, response: Response) {
                         response.use { resp ->
                             val raw = try {
-                                resp.body?.string().orEmpty()
+                                readBoundedUtf8Body(resp.body)
                             } catch (e: IOException) {
                                 if (cont.isActive) cont.resumeWithException(e)
                                 return
@@ -681,7 +681,7 @@ class AiApiClient(
         } catch (e: UnknownHostException) {
             throw ApiCallException(
                 httpCode = null,
-                isRetryable = true,
+                isRetryable = false,
                 friendlyMessage = "无法连接到模型服务，请检查手机网络或 Base URL",
                 cause = e
             )
@@ -693,6 +693,16 @@ class AiApiClient(
                 cause = e
             )
         }
+    }
+
+    private fun readBoundedUtf8Body(body: okhttp3.ResponseBody?): String {
+        if (body == null) return ""
+        val maxBytes = 2 * 1024 * 1024 // 2 MB cap prevents abnormal responses from OOMing IME
+        val source = body.source()
+        source.request(maxBytes.toLong() + 1L)
+        val buffer = source.buffer
+        val bytesToRead = minOf(buffer.size, maxBytes.toLong())
+        return buffer.clone().readUtf8(bytesToRead)
     }
 
     private fun mapHttpFailure(code: Int, rawBody: String, prefix: String = "生成失败"): ApiCallException {
