@@ -7,11 +7,11 @@
 [![Release](https://img.shields.io/github/v/release/shaojiaqi/CueKey?style=flat-square&color=4f6f44)](https://github.com/shaojiaqi/CueKey/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B%20(11%2B%20支持一键截屏)-3ddc84?style=flat-square&logo=android&logoColor=white)](#快速上手)
-[![Tests](https://img.shields.io/badge/单元测试-156%20全部通过-brightgreen?style=flat-square)](#源码构建指南)
+[![Tests](https://img.shields.io/badge/单元测试-167%20全部通过-brightgreen?style=flat-square)](#源码构建指南)
 
 [English](README.md) | **简体中文** | [繁體中文](README.zh-TW.md)
 
-[下载安装包 (v2.4.1)](https://github.com/shaojiaqi/CueKey/releases/latest) · [5 分钟上手指南](https://jiaqi.chat/cuekey/guide/) · [场景包 JSON 规范](docs/SCENARIO_PACK_SPEC.md) · [产品介绍页](https://jiaqi.chat/cuekey/) · [中文技术手册](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) · [适用场景](#典型适用场景) · [能力分级](#能力按轻重缓急分级) · [真机实测截图](#真机实测截图) · [快速上手](#快速上手) · [隐私与安全承诺](#隐私与安全承诺)
+[下载安装包 (v2.5.0)](https://github.com/shaojiaqi/CueKey/releases/latest) · [5 分钟上手指南](https://jiaqi.chat/cuekey/guide/) · [场景包 JSON 规范](docs/SCENARIO_PACK_SPEC.md) · [产品介绍页](https://jiaqi.chat/cuekey/) · [中文技术手册](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) · [适用场景](#典型适用场景) · [能力分级](#能力按轻重缓急分级) · [真机实测截图](#真机实测截图) · [快速上手](#快速上手) · [隐私与安全承诺](#隐私与安全承诺)
 
 iOS 用户可直接加入 **[TestFlight 公开测试](https://testflight.apple.com/join/AKhtmvSK)**（上限 200 人，开源仓库见 [shaojiaqi/CueKey-iOS](https://github.com/shaojiaqi/CueKey-iOS)）
 
@@ -39,6 +39,11 @@ iOS 用户可直接加入 **[TestFlight 公开测试](https://testflight.apple.c
 ## 能力按轻重缓急分级
 
 ### P0 · 核心主线（每天都在用）
+- **v2.5.0 旗舰分寸打磨：镜像刻度尺、分寸温标、半拍冷静舱与底层安全提速**：
+  - **镜像刻度尺（`ConversationMirrorAnalyzer`）**：`<1 ms` 纯端侧分析对方近 1–5 条消息（中英词长单位归一化 + 融合 Stage 1 风险/意图），自动校准回复字数上限（如 `镜像尺度 · 谨慎试探 ≤24字`），严格做到「对方进半步，我方绝不扑三步」。
+  - **分寸温标 & 硬件加密半拍冷静舱（`TactRiskGaugeView` + `CoolDownHoldStore`）**：研判卡顶部新增 `3dp` 动画风险色阶条；高翻车风险（`risk >= 6`）或自然收尾轮次支持一键「先存 10 分钟，暂不发」，经 Android Keystore 硬件加密暂存草稿并清空输入框，冷静期内提前取回需二次确认防冲动（无痕输入框自动禁止落盘）。
+  - **Stage 2.5 确定性质量门控 + 24/24 对抗性多 IM 离线 OCR**：正则防捏造硬约束、双语法自定义禁用词强拦截、语义撞车去重；多 IM 离线 OCR 通过 24/24 对抗基准（微信红包/转账/通话/撤回重编辑、Tinder、WhatsApp、小红书、IG），并改用 `4 KB` 单行复用缓冲消除整帧堆分配。
+  - **Material 3 旗舰视觉、冷启动提速 33% 与全链路安全并发加固**：`ViewStub` 懒加载 Tab + 写穿单例缓存 + 后台 Keystore 预热，Pixel 8 冷启动从 `755 ms` 降至 `~503 ms`；120Hz `dt` 归一化声纹波形与分级触感、统一密码框零绕过与 Android 13+ `EXTRA_IS_SENSITIVE` 敏感剪贴板拦截、`Dispatchers.IO` 引用计数原生引擎安全释放、以及 APK 签名证书指纹 + 版本号防降级校验。
 - **先研判、再起草（语境准确 + 不跑偏）**：
   - **249 ms 本地离线 OCR + 无障碍一键内存截屏与 Android 13+ 受限设置引导（v2.4.0）**：内置 Google ML Kit 中文离线 OCR（Pixel 8 温启动实测 249 ms，纯文字聊天截图零视觉 Token、不出设备）；Android 11+ 可在 **「外观与系统」** 或 **「首页」** 主动开启极克制的无障碍一键内存截屏（基于原生 `AccessibilityService.takeScreenshot()`，默认关闭、`canRetrieveWindowContent="false"`、`canTakeScreenshot="true"`），点击「读截图 / 一键截屏」自动收起键盘避开遮挡并内存直传 OCR / 研判（0 写相册、绕开旧截图过期提醒），关闭或未开启时平滑回退相册读图（继续受 v2.3.2 三档旧截图阈值保护）；针对 Android 13+ 侧载安装常见「受限设置」灰色拦截，内置一步跳转「应用信息（`⋮ → 允许受限设置`）」与「系统无障碍设置」的分步引导弹窗及返回自动检测；遇到纯图片/表情包可按需点「用 VL 看图」复用同一帧内存截图。
   - **深色模式多行气泡与引用条准确归属**：结合 RGB/饱和度气泡底色采样（覆盖微信浅/深绿 `#95EC69`/`#49BF88`/`#3EB575`/`#2AAE67`/`#286446`、蓝气泡与深灰对方气泡）、同气泡短末行垂直邻接继承、右对齐深灰引用条归并（折叠为 `（引用：...）`）以及独立语音时长气泡隔离。
@@ -126,7 +131,7 @@ iOS 用户可直接加入 **[TestFlight 公开测试](https://testflight.apple.c
 
 > 想看图文精排版一步步配通？直接阅读 **[5 分钟上手指南](https://jiaqi.chat/cuekey/guide/)**；更多介绍与完整技术细节可查阅 [产品介绍页](https://jiaqi.chat/cuekey/) 与 [中文技术手册](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045)。
 
-1. **下载安装**：前往 [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/latest) 下载最新 `CueKey-v2.4.1.apk`（约 `57 MB`）并安装（支持 Android 8.0+，推荐 Android 11+ 以使用可选无障碍一键内存截屏）。后续版本可直接在 **「外观与系统 → 检查更新」** 中一键升级。
+1. **下载安装**：前往 [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/latest) 下载最新 `CueKey-v2.5.0.apk`（约 `57 MB`）并安装（支持 Android 8.0+，推荐 Android 11+ 以使用可选无障碍一键内存截屏）。后续版本可直接在 **「外观与系统 → 检查更新」** 中一键升级。
 2. **配置自有 API Key（BYOK）**：
    - 打开 **CueKey 分寸键盘** → **「模型与语音」** 页 → 一键填入 **硅基流动预设**（或填写任意 OpenAI 兼容 Base URL，如 `https://api.siliconflow.cn/v1`）。
    - 推荐硅基流动模型组合：
@@ -158,7 +163,7 @@ iOS 用户可直接加入 **[TestFlight 公开测试](https://testflight.apple.c
 ```sh
 ./gradlew testDebugUnitTest assembleDebug
 ```
-运行 **156 项全部通过的单元测试**（含跨端黄金夹具差异测试与 2×100 属性测试；另有 4 项需配置 `SILICONFLOW_API_KEY` 的实时联调测试默认跳过，总计 160 项），编译产物位于 `app/build/outputs/apk/debug/app-debug.apk`（约 58.9 MB，内含离线 ML Kit 中文 OCR 模型与 Sherpa-ONNX 推理库，SenseVoice ~155 MB 与 WenetSpeech-Wu ~111 MB 权重均按需下载、不内置进安装包）。
+运行 **167 项全部通过的单元测试**（含 24/24 对抗性多 IM OCR 基准、跨端黄金夹具差异测试与 2×100 属性测试；另有 6 项需配置 `SILICONFLOW_API_KEY` 的实时联调测试默认跳过，总计 173 项），编译产物位于 `app/build/outputs/apk/debug/app-debug.apk`（约 58.9 MB，内含离线 ML Kit 中文 OCR 模型与 Sherpa-ONNX 推理库，SenseVoice ~155 MB 与 WenetSpeech-Wu ~111 MB 权重均按需下载、不内置进安装包）。
 
 ### 通过 ADB 安装与授权
 ```sh
