@@ -194,8 +194,32 @@ class DashboardDeclutterPolicyTest {
                 hasActiveCrossTalkAlert = true
             )
         )
+        assertFalse(numericPad.showToolsToggleButton)
         assertFalse(numericPad.showToolsDrawer)
         assertEquals(HeaderSafetyCapsuleKind.NONE, numericPad.headerSafetyCapsuleKind)
+        assertTrue(askAi.showToolsToggleButton)
+    }
+
+    @Test
+    fun resultBlockedByErrorOrStaleOverlay_hidesCoEditAndRewriteTools() {
+        val blocked = DashboardDeclutterPolicy.resolve(
+            DashboardVisibilityInput(
+                isReplyMode = true,
+                isResultState = true,
+                toolsDrawerExpanded = true,
+                coEditExpanded = true,
+                hasCandidates = true,
+                isResultBlockedByOverlay = true,
+                hasRewriteBanner = true,
+                hasVlFallbackAvailable = true
+            )
+        )
+        assertTrue(blocked.showToolsToggleButton)
+        assertTrue(blocked.showToolsDrawer)
+        assertFalse(blocked.showResultCoEditTool)
+        assertFalse(blocked.showResultRewriteTool)
+        assertFalse(blocked.showCandidateRewriteAction)
+        assertTrue(blocked.showToolsVlSwitch)
     }
 
     @Test
@@ -257,6 +281,11 @@ class DashboardDeclutterPolicyTest {
         val contextPicker = findById(imeDoc.documentElement, "contextPickerOverlay")
         assertNotNull(contextPicker)
         assertNotNull(findById(contextPicker!!, "btnPickerCreatePersona"))
+
+        // 5b. Target language menu list is wrapped inside a ScrollView to avoid compact-height clipping
+        val targetLangScroll = findById(imeDoc.documentElement, "targetLangMenuScroll")
+        assertNotNull("targetLangMenuScroll must wrap targetLangMenuList", targetLangScroll)
+        assertNotNull(findById(targetLangScroll!!, "targetLangMenuList"))
 
         // 6. Candidate card (Key #3) hides btnRewriteThis by default on first screen
         val rewriteBtn = findById(candidateDoc.documentElement, "btnRewriteThis")

@@ -22,6 +22,7 @@ data class DashboardVisibilityInput(
     val toolsDrawerExpanded: Boolean = false,
     val coEditExpanded: Boolean = false,
     val hasCandidates: Boolean = false,
+    val isResultBlockedByOverlay: Boolean = false,
     val hasRewriteBanner: Boolean = false,
     val hasActiveCrossTalkAlert: Boolean = false,
     val isBoundSocialOrScenarioApp: Boolean = false,
@@ -37,6 +38,7 @@ data class DashboardVisibilityInput(
  * Deterministic visibility outputs applied by [AiReplyInputMethodService].
  */
 data class DashboardVisibilitySpec(
+    val showToolsToggleButton: Boolean,
     val showToolsDrawer: Boolean,
     val showToolsContextRow: Boolean,
     val headerSafetyCapsuleKind: HeaderSafetyCapsuleKind,
@@ -64,6 +66,7 @@ object DashboardDeclutterPolicy {
 
     fun resolve(input: DashboardVisibilityInput): DashboardVisibilitySpec {
         val inReplyActive = input.isReplyMode && !input.isNumericPadActive
+        val showToolsToggleButton = !input.isNumericPadActive
         val showToolsDrawer = input.toolsDrawerExpanded && !input.isNumericPadActive
 
         val safetyCapsuleKind = when {
@@ -75,9 +78,11 @@ object DashboardDeclutterPolicy {
             else -> HeaderSafetyCapsuleKind.NONE
         }
 
-        val showResultCandidateTools = inReplyActive && input.isResultState && input.hasCandidates
+        val showResultCandidateTools =
+            inReplyActive && input.isResultState && input.hasCandidates && !input.isResultBlockedByOverlay
         val showCandidateRewriteAction =
-            input.toolsDrawerExpanded || input.coEditExpanded || input.hasRewriteBanner
+            !input.isResultBlockedByOverlay &&
+                (input.toolsDrawerExpanded || input.coEditExpanded || input.hasRewriteBanner)
 
         val showToolsVlSwitch = when {
             !inReplyActive -> false
@@ -93,6 +98,7 @@ object DashboardDeclutterPolicy {
                 input.isNonAutoTargetLanguage)
 
         return DashboardVisibilitySpec(
+            showToolsToggleButton = showToolsToggleButton,
             showToolsDrawer = showToolsDrawer,
             showToolsContextRow = inReplyActive,
             headerSafetyCapsuleKind = safetyCapsuleKind,

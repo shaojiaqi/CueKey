@@ -860,8 +860,15 @@ class AiReplyInputMethodService : InputMethodService() {
         }
         btnToggleCoEdit.setOnClickListener {
             ImeHaptics.subtleTick(it)
-            setCoEditExpanded(!coEditExpanded)
-            if (lastCandidates.isNotEmpty()) {
+            val nextExpanded = !coEditExpanded
+            if (nextExpanded && toolsDrawerExpanded) {
+                setToolsDrawerExpanded(false)
+            }
+            setCoEditExpanded(nextExpanded)
+            if (lastCandidates.isNotEmpty() &&
+                errorStateCard.visibility != View.VISIBLE &&
+                staleScreenshotCard.visibility != View.VISIBLE
+            ) {
                 renderCandidates(lastCandidates, selectedToneName ?: "")
             }
         }
@@ -1112,10 +1119,11 @@ class AiReplyInputMethodService : InputMethodService() {
         startActivity(intent)
     }
 
-    private fun setToolsDrawerExpanded(expanded: Boolean) {
-        val changed = toolsDrawerExpanded != expanded
-        toolsDrawerExpanded = expanded
-        if (!expanded && rootView != null) {
+    private fun setToolsDrawerExpanded(expanded: Boolean, dismissOverlays: Boolean = true) {
+        val effectiveExpanded = expanded && !numericPadAutoActive
+        val changed = toolsDrawerExpanded != effectiveExpanded
+        toolsDrawerExpanded = effectiveExpanded
+        if (!effectiveExpanded && dismissOverlays && rootView != null) {
             contextPickerOverlay.visibility = View.GONE
             targetLangMenuOverlay.visibility = View.GONE
         }
@@ -1129,6 +1137,8 @@ class AiReplyInputMethodService : InputMethodService() {
         val config = repository.getConfig()
         val isBoundApp = currentHostPackage.isNotEmpty() &&
             repository.resolveScenarioPackForPackage(currentHostPackage) != null
+        val isBlockedOverlay = rootView != null &&
+            (errorStateCard.visibility == View.VISIBLE || staleScreenshotCard.visibility == View.VISIBLE)
         return DashboardVisibilityInput(
             isReplyMode = currentMode == KeyboardMode.REPLY,
             isResultState = replyPanelState == ReplyPanelState.RESULT,
@@ -1136,6 +1146,7 @@ class AiReplyInputMethodService : InputMethodService() {
             toolsDrawerExpanded = toolsDrawerExpanded,
             coEditExpanded = coEditExpanded,
             hasCandidates = lastCandidates.isNotEmpty(),
+            isResultBlockedByOverlay = isBlockedOverlay,
             hasRewriteBanner = rootView != null && rewriteStepBanner.visibility == View.VISIBLE,
             hasActiveCrossTalkAlert = hasActiveCrossTalkAlert,
             isBoundSocialOrScenarioApp = isBoundApp,
@@ -1152,6 +1163,7 @@ class AiReplyInputMethodService : InputMethodService() {
         if (rootView == null) return
         val spec = DashboardDeclutterPolicy.resolve(buildDashboardVisibilityInput())
 
+        btnToggleTools.visibility = if (spec.showToolsToggleButton) View.VISIBLE else View.GONE
         toolsDrawer.visibility = if (spec.showToolsDrawer) View.VISIBLE else View.GONE
         toolsContextRow.visibility = if (spec.showToolsContextRow) View.VISIBLE else View.GONE
 
@@ -1417,6 +1429,7 @@ class AiReplyInputMethodService : InputMethodService() {
     private fun applyNumericPadVisibility(show: Boolean) {
         numericPadAutoActive = show
         if (show) {
+            toolsDrawerExpanded = false
             hideQuickTypoFix()
             contextPickerOverlay.visibility = View.GONE
             targetLangMenuOverlay.visibility = View.GONE
@@ -1684,6 +1697,9 @@ class AiReplyInputMethodService : InputMethodService() {
             contextPickerOverlay.visibility = View.GONE
             return
         }
+        if (toolsDrawerExpanded) {
+            setToolsDrawerExpanded(false, dismissOverlays = false)
+        }
         renderContextPickerLists()
         contextPickerOverlay.visibility = View.VISIBLE
     }
@@ -1693,6 +1709,9 @@ class AiReplyInputMethodService : InputMethodService() {
         if (targetLangMenuOverlay.visibility == View.VISIBLE) {
             targetLangMenuOverlay.visibility = View.GONE
             return
+        }
+        if (toolsDrawerExpanded) {
+            setToolsDrawerExpanded(false, dismissOverlays = false)
         }
         renderTargetLangMenuItems()
         targetLangMenuOverlay.visibility = View.VISIBLE
@@ -2406,6 +2425,8 @@ class AiReplyInputMethodService : InputMethodService() {
     }
 
     private fun handleReadClipboard() {
+        lastResultSupportsVlFallback = false
+        hasActiveCrossTalkAlert = false
         val (rawText, isSensitive) = readClipboardTextSafe()
         if (isSensitive) {
             showMessage("隐私保护：剪贴板内容被系统标记为敏感信息（如密码/验证码），已拦截上传至云端。")
@@ -2433,6 +2454,8 @@ class AiReplyInputMethodService : InputMethodService() {
     }
 
     private fun handleSmartDraftOrKeyword() {
+        lastResultSupportsVlFallback = false
+        hasActiveCrossTalkAlert = false
         if (isSensitivePasswordInputField()) {
             showMessage("隐私保护：当前为密码输入框，已禁止读取或发送至云端。")
             return
@@ -2456,6 +2479,8 @@ class AiReplyInputMethodService : InputMethodService() {
     }
 
     private fun handleIcebreaker() {
+        lastResultSupportsVlFallback = false
+        hasActiveCrossTalkAlert = false
         val persona = repository.getActivePersona()
         val pack = repository.getActiveScenarioPack()
         val recentHint = clipboardBuffer.latest()?.let { "最近聊过：$it" }
@@ -2534,6 +2559,7 @@ class AiReplyInputMethodService : InputMethodService() {
         activeJob?.cancel()
         val requestToken = langSwitchCoordinator.beginScreenshotRequest(forceCloudVl = forceCloudVl)
         applyReplyPanelState(ReplyPanelState.RESULT)
+        hasActiveCrossTalkAlert = false
         panelScrollView.scrollTo(0, 0)
         staleScreenshotCard.visibility = View.GONE
         tvPlaceholder.visibility = View.GONE
@@ -3527,6 +3553,8 @@ class AiReplyInputMethodService : InputMethodService() {
     }
 
     private fun handleVoicePolishIntoTargetLanguage(spokenNativeThought: String) {
+        lastResultSupportsVlFallback = false
+        hasActiveCrossTalkAlert = false
         val apiKey = repository.getApiKey()
         if (apiKey.isBlank()) {
             showMessage("尚未配置 API Key，请先在「设置 → 模型与语音」配置密钥。")
@@ -4622,7 +4650,7 @@ class AiReplyInputMethodService : InputMethodService() {
                     })
                 })
             }
-            msg.contains("VL") || msg.contains("纯图片") -> {
+            lastResultSupportsVlFallback && (msg.contains("VL") || msg.contains("纯图片")) -> {
                 actions.add(themedContext.getString(R.string.ime_btn_vl_fallback) to {
                     val staleApproved = approvedStaleScreenshotKey != null &&
                         approvedStaleScreenshotKey == lastProcessedScreenshotKey
