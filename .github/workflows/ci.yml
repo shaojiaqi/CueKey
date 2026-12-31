@@ -1,0 +1,115 @@
+name: Android CI
+
+on:
+  push:
+    branches:
+      - develop
+  pull_request:
+    branches:
+      - main
+      - develop
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  android-ci:
+    name: android-ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17 with Gradle cache
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Cache Sherpa-ONNX Android AAR
+        uses: actions/cache@v4
+        with:
+          path: app/libs/sherpa-onnx-*.aar
+          key: ${{ runner.os }}-sherpa-onnx-${{ hashFiles('app/build.gradle.kts') }}
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x ./gradlew
+
+      - name: Run unit tests and assemble Debug APK
+        run: ./gradlew testDebugUnitTest assembleDebug --no-daemon --stacktrace
+
+      - name: Deterministic secret leak scan
+        run: |
+          python3 - <<'PY'
+          import re
+          import subprocess
+          import sys
+
+          BINARY_EXTS = {
+              ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico",
+              ".jar", ".aar", ".so", ".apk", ".aab", ".jks", ".keystore",
+              ".ttf", ".otf", ".woff", ".woff2", ".zip", ".gz", ".tar", ".bz2",
+              ".mp3", ".wav", ".ogg", ".bin", ".onnx",
+          }
+
+          # Split marker literals so this scanner does not match its own source if ever scanned.
+          PRIV_KEY_RE = re.compile(r"-----" + r"BEGIN [A-Z0-9 ]*PRIVATE KEY" + r"-----")
+          COMMON_SECRETS = [
+              ("GitHub Token", re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b")),
+              ("GitHub Fine-Grained PAT", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b")),
+              ("Google API Key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
+              ("AWS Access Key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+              ("Private Key Block", PRIV_KEY_RE),
+          ]
+          PROD_KEY_PATTERNS = [
+              ("Secret Key (sk-)", re.compile(r"\bsk-[A-Za-z0-9_-]{12,}\b")),
+              ("Public/Secret Key (pk-/pk_)", re.compile(r"\bpk[-_][A-Za-z0-9_-]{12,}\b")),
+          ]
+          TEST_REAL_KEY_PATTERNS = [
+              ("Long Secret Key (sk-)", re.compile(r"\bsk-[A-Za-z0-9_-]{24,}\b")),
+              ("Long Public/Secret Key (pk-/pk_)", re.compile(r"\bpk[-_][A-Za-z0-9_-]{24,}\b")),
+          ]
+          TEST_SAFE_MARKERS = ("dummy", "test", "example", "placeholder", "fake", "mock")
+
+          files = subprocess.check_output(["git", "ls-files", "-z"]).decode("utf-8").split("\0")
+          findings = []
+
+          for path in files:
+              if not path or path == ".github/workflows/ci.yml":
+                  continue
+              lower = path.lower()
+              if any(lower.endswith(ext) for ext in BINARY_EXTS):
+                  continue
+              try:
+                  with open(path, "r", encoding="utf-8", errors="strict") as f:
+                      lines = f.readlines()
+              except (UnicodeDecodeError, OSError):
+                  continue
+
+              is_test_file = "/src/test/" in path or "/src/androidTest/" in path
+              patterns = COMMON_SECRETS + (TEST_REAL_KEY_PATTERNS if is_test_file else PROD_KEY_PATTERNS)
+
+              for lineno, line in enumerate(lines, start=1):
+                  for label, regex in patterns:
+                      for match in regex.finditer(line):
+                          token = match.group(0)
+                          if is_test_file and any(m in token.lower() for m in TEST_SAFE_MARKERS):
+                              continue
+                          masked = token[:6] + "***" + token[-2:] if len(token) > 10 else "***"
+                          findings.append(f"{path}:{lineno}: [{label}] matched {masked}")
+
+          if findings:
+              print("Secret leak scan FAILED. Potential plaintext secrets detected:")
+              for item in findings:
+                  print("  -", item)
+              sys.exit(1)
+
+          print("Secret leak scan PASSED: no plaintext secrets detected across tracked files.")
+          PY
