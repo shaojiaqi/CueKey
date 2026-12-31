@@ -278,4 +278,14 @@
     <string name="diag_btn_clear">Clear</string>
     <string name="diag_copied_toast">Sanitized diagnostic report copied (keys &amp; sensitive URLs masked)</string>
     <string name="diag_cleared_toast">Local diagnostic logs cleared</string>
+
+    <!-- CUEKEY-1 Dashboard Declutter (3 Physical Keys + Collapsible Tools) -->
+    <string name="ime_btn_tools">Tools</string>
+    <string name="ime_btn_tools_close">Hide Tools</string>
+    <string name="ime_tools_hint_active">Tools·</string>
+    <string name="ime_idle_analyze_chip">Analyze</string>
+    <string name="ime_btn_append_clip">+Append</string>
+    <string name="ime_btn_append_clip_count">+Append(%1$d)</string>
+    <string name="ime_btn_vl_capture">VL Vision</string>
+    <string name="ime_safety_crosstalk_chip">Guard · %1$s</string>
 </resources>

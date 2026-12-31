@@ -168,26 +168,38 @@ class AiReplyInputMethodService : InputMethodService() {
     private var voiceInputMode = VoiceInputMode.DIRECT
     private var currentMode = KeyboardMode.REPLY
     private var replyPanelState = ReplyPanelState.IDLE
+    private var toolsDrawerExpanded = false
     private var coEditExpanded = false
     private var symbolsBarExpanded = false
     private var symbolsNumericMode = false
     private var numericPadAutoActive = false
+    private var hasActiveCrossTalkAlert = false
+    private var hasAppAutoSwitchedScenario = false
+    private var lastResultSupportsVlFallback = false
 
     // Shared header & mode views
     private var rootView: View? = null
     private lateinit var middleCanvas: ViewGroup
     private lateinit var btnModeReply: TextView
     private lateinit var btnModeAskAi: TextView
+    private lateinit var btnToggleTools: TextView
+    private lateinit var btnHeaderSafetyCapsule: TextView
+    private lateinit var toolsDrawer: LinearLayout
+    private lateinit var toolsContextRow: LinearLayout
     private lateinit var btnHideForScreenshot: TextView
     private lateinit var replyHeaderControls: LinearLayout
     private lateinit var askHeaderControls: LinearLayout
     private lateinit var replyModeContainer: LinearLayout
     private lateinit var askAiModeContainer: LinearLayout
 
-    // Top bar reply views
+    // Tools drawer controls (Scenario/Persona, Target Lang, Clear, Secondary actions)
     private lateinit var btnContextPicker: TextView
     private lateinit var btnTargetLang: TextView
     private lateinit var btnPrivacyClear: TextView
+    private lateinit var btnToolsRewrite: TextView
+    private lateinit var btnToolsClipboard: TextView
+    private lateinit var btnToolsDraft: TextView
+    private lateinit var btnToolsIcebreaker: TextView
 
     // Context status & overlay picker
     private lateinit var contextStatusRow: LinearLayout
@@ -202,12 +214,13 @@ class AiReplyInputMethodService : InputMethodService() {
     private lateinit var btnNumericExitToAi: TextView
     private lateinit var contextPickerOverlay: LinearLayout
     private lateinit var btnCloseContextPicker: TextView
+    private lateinit var btnPickerCreatePersona: TextView
     private lateinit var pickerScenarioList: LinearLayout
     private lateinit var pickerPersonaList: LinearLayout
     private lateinit var targetLangMenuOverlay: FrameLayout
     private lateinit var targetLangMenuList: LinearLayout
 
-    // Idle 2x2 grid + giant press-to-talk hero views
+    // Idle 2-physical-key primary cockpit + hold-to-talk hero views
     private lateinit var idleActionGrid: LinearLayout
     private lateinit var coolDownIdleStrip: LinearLayout
     private lateinit var tvCoolDownIdleText: TextView
@@ -218,13 +231,8 @@ class AiReplyInputMethodService : InputMethodService() {
     private lateinit var cardIdleScreenshot: LinearLayout
     private lateinit var tvIdleScreenshotTitle: TextView
     private lateinit var tvIdleScreenshotSub: TextView
-    private lateinit var cardIdleClipboard: LinearLayout
     private lateinit var btnIdleAppendClip: TextView
-    private lateinit var cardIdleDraft: LinearLayout
-    private lateinit var cardIdleIcebreaker: LinearLayout
     private lateinit var idleVoiceHeroCard: LinearLayout
-    private lateinit var btnHeroVoiceModeDirect: TextView
-    private lateinit var btnHeroVoiceModePolish: TextView
     private lateinit var tvHeroVoiceBadge: TextView
     private lateinit var btnHeroHoldToTalk: LinearLayout
     private lateinit var ivHeroMic: ImageView
@@ -372,6 +380,7 @@ class AiReplyInputMethodService : InputMethodService() {
         setSymbolsBarExpanded(symbolsBarExpanded)
         applyNumericPadVisibility(numericPadAutoActive)
         refreshHeaderAndChips()
+        syncDashboardDeclutterState()
         renderAskAiHistory()
         if (lastJudge != null && replyPanelState == ReplyPanelState.RESULT) {
             renderJudgeOnly(lastJudge!!)
@@ -432,7 +441,10 @@ class AiReplyInputMethodService : InputMethodService() {
             val hadQueue = clipboardBuffer.count() > 0 || lastJudge != null || lastContextText.isNotEmpty()
             resetContextForCrossTalk(hostResetReason, cancelActiveJob = true)
             if (hadQueue) {
+                hasActiveCrossTalkAlert = true
                 bannerMessage = "防串台：切换应用已自动清空上轮队列与上下文"
+            } else {
+                hasActiveCrossTalkAlert = false
             }
         }
 
@@ -451,7 +463,10 @@ class AiReplyInputMethodService : InputMethodService() {
                 repository.setActiveScenarioPackId(resolved.id)
                 selectedToneName = null
                 lastJudge = null
+                hasAppAutoSwitchedScenario = true
                 bannerMessage = "防串台：已按当前应用切换为 ${resolved.shortTitle()}"
+            } else if (resolved == null) {
+                hasAppAutoSwitchedScenario = false
             }
         }
         if (rootView != null) {
@@ -462,6 +477,7 @@ class AiReplyInputMethodService : InputMethodService() {
             refreshHeaderAndChips()
             val shouldShowNumeric = NumericInputDetector.shouldAutoShowNumericPad(info?.inputType ?: 0)
             applyNumericPadVisibility(shouldShowNumeric)
+            syncDashboardDeclutterState()
             if (!bannerMessage.isNullOrBlank()) {
                 setReplyStatusBanner(bannerMessage)
             }
@@ -474,9 +490,12 @@ class AiReplyInputMethodService : InputMethodService() {
         voiceStartJob?.cancel()
         stopVoiceListening()
         clearTransientVoiceFeedback()
+        toolsDrawerExpanded = false
         if (rootView != null) {
+            toolsDrawer.visibility = View.GONE
             contextPickerOverlay.visibility = View.GONE
             targetLangMenuOverlay.visibility = View.GONE
+            syncDashboardDeclutterState()
         }
         // Schedule delayed release of heavy native OCR / local ASR engines off Main Thread after 45s idle
         idleReleaseJob?.cancel()
@@ -593,6 +612,7 @@ class AiReplyInputMethodService : InputMethodService() {
         pendingFactSelections.clear()
         lastScreenshotDetectedContactName = null
         unmatchedDetectedContactName = null
+        lastResultSupportsVlFallback = false
 
         if (rootView != null) {
             if (cancelActiveJob) {
@@ -600,7 +620,6 @@ class AiReplyInputMethodService : InputMethodService() {
             }
             hideQuickTypoFix()
             btnQuickCreatePersona.visibility = View.GONE
-            btnFallbackToVl.visibility = View.GONE
             cancelPendingRewrite()
             staleScreenshotCard.visibility = View.GONE
             judgeCard.visibility = View.GONE
@@ -618,6 +637,7 @@ class AiReplyInputMethodService : InputMethodService() {
             renderToneChips()
             renderQuickRefineChips()
             updateIdleAppendBadge()
+            syncDashboardDeclutterState()
         }
     }
 
@@ -625,6 +645,10 @@ class AiReplyInputMethodService : InputMethodService() {
         middleCanvas = view.findViewById(R.id.middleCanvas)
         btnModeReply = view.findViewById(R.id.btnModeReply)
         btnModeAskAi = view.findViewById(R.id.btnModeAskAi)
+        btnToggleTools = view.findViewById(R.id.btnToggleTools)
+        btnHeaderSafetyCapsule = view.findViewById(R.id.btnHeaderSafetyCapsule)
+        toolsDrawer = view.findViewById(R.id.toolsDrawer)
+        toolsContextRow = view.findViewById(R.id.toolsContextRow)
         btnHideForScreenshot = view.findViewById(R.id.btnHideForScreenshot)
         replyHeaderControls = view.findViewById(R.id.replyHeaderControls)
         askHeaderControls = view.findViewById(R.id.askHeaderControls)
@@ -634,6 +658,10 @@ class AiReplyInputMethodService : InputMethodService() {
         btnContextPicker = view.findViewById(R.id.btnContextPicker)
         btnTargetLang = view.findViewById(R.id.btnTargetLang)
         btnPrivacyClear = view.findViewById(R.id.btnPrivacyClear)
+        btnToolsRewrite = view.findViewById(R.id.btnToolsRewrite)
+        btnToolsClipboard = view.findViewById(R.id.btnToolsClipboard)
+        btnToolsDraft = view.findViewById(R.id.btnToolsDraft)
+        btnToolsIcebreaker = view.findViewById(R.id.btnToolsIcebreaker)
 
         contextStatusRow = view.findViewById(R.id.contextStatusRow)
         btnBackToIdle = view.findViewById(R.id.btnBackToIdle)
@@ -647,6 +675,7 @@ class AiReplyInputMethodService : InputMethodService() {
         btnNumericExitToAi = view.findViewById(R.id.btnNumericExitToAi)
         contextPickerOverlay = view.findViewById(R.id.contextPickerOverlay)
         btnCloseContextPicker = view.findViewById(R.id.btnCloseContextPicker)
+        btnPickerCreatePersona = view.findViewById(R.id.btnPickerCreatePersona)
         pickerScenarioList = view.findViewById(R.id.pickerScenarioList)
         pickerPersonaList = view.findViewById(R.id.pickerPersonaList)
         targetLangMenuOverlay = view.findViewById(R.id.targetLangMenuOverlay)
@@ -662,13 +691,8 @@ class AiReplyInputMethodService : InputMethodService() {
         cardIdleScreenshot = view.findViewById(R.id.cardIdleScreenshot)
         tvIdleScreenshotTitle = view.findViewById(R.id.tvIdleScreenshotTitle)
         tvIdleScreenshotSub = view.findViewById(R.id.tvIdleScreenshotSub)
-        cardIdleClipboard = view.findViewById(R.id.cardIdleClipboard)
         btnIdleAppendClip = view.findViewById(R.id.btnIdleAppendClip)
-        cardIdleDraft = view.findViewById(R.id.cardIdleDraft)
-        cardIdleIcebreaker = view.findViewById(R.id.cardIdleIcebreaker)
         idleVoiceHeroCard = view.findViewById(R.id.idleVoiceHeroCard)
-        btnHeroVoiceModeDirect = view.findViewById(R.id.btnHeroVoiceModeDirect)
-        btnHeroVoiceModePolish = view.findViewById(R.id.btnHeroVoiceModePolish)
         tvHeroVoiceBadge = view.findViewById(R.id.tvHeroVoiceBadge)
         btnHeroHoldToTalk = view.findViewById(R.id.btnHeroHoldToTalk)
         ivHeroMic = view.findViewById(R.id.ivHeroMic)
@@ -761,9 +785,7 @@ class AiReplyInputMethodService : InputMethodService() {
 
     private fun setupClickListeners() {
         ImeHaptics.attachPressScale(cardIdleScreenshot)
-        ImeHaptics.attachPressScale(cardIdleClipboard)
-        ImeHaptics.attachPressScale(cardIdleDraft)
-        ImeHaptics.attachPressScale(cardIdleIcebreaker)
+        ImeHaptics.attachPressScale(btnToggleTools, 0.96f)
         ImeHaptics.attachPressScale(btnToggleSymbols, 0.95f)
         ImeHaptics.attachPressScale(btnUndoCommit, 0.97f)
         ImeHaptics.attachPressScale(btnClearInput, 0.97f)
@@ -787,8 +809,20 @@ class AiReplyInputMethodService : InputMethodService() {
             ImeHaptics.subtleTick(it)
             applyKeyboardMode(KeyboardMode.ASK_AI)
         }
+        btnToggleTools.setOnClickListener {
+            ImeHaptics.subtleTick(it)
+            setToolsDrawerExpanded(!toolsDrawerExpanded)
+        }
+        btnHeaderSafetyCapsule.setOnClickListener {
+            ImeHaptics.subtleTick(it)
+            hasActiveCrossTalkAlert = false
+            hasAppAutoSwitchedScenario = false
+            syncDashboardDeclutterState()
+            toggleContextPicker()
+        }
         btnHideForScreenshot.setOnClickListener {
             ImeHaptics.keyTap(it)
+            setToolsDrawerExpanded(false)
             requestHideSelf(0)
             Toast.makeText(applicationContext, "已收起，截屏后点输入框读截图", Toast.LENGTH_SHORT).show()
         }
@@ -802,6 +836,11 @@ class AiReplyInputMethodService : InputMethodService() {
             ImeHaptics.subtleTick(it)
             contextPickerOverlay.visibility = View.GONE
         }
+        btnPickerCreatePersona.setOnClickListener {
+            ImeHaptics.keyTap(it)
+            contextPickerOverlay.visibility = View.GONE
+            openPersonaCreationScreen(unmatchedDetectedContactName.orEmpty())
+        }
 
         // Target reply language compact 5-in-1 popup menu
         btnTargetLang.setOnClickListener {
@@ -812,6 +851,7 @@ class AiReplyInputMethodService : InputMethodService() {
 
         btnPrivacyClear.setOnClickListener {
             ImeHaptics.keyTap(it)
+            setToolsDrawerExpanded(false)
             performPrivacyClear()
         }
         btnBackToIdle.setOnClickListener {
@@ -823,6 +863,14 @@ class AiReplyInputMethodService : InputMethodService() {
             setCoEditExpanded(!coEditExpanded)
             if (lastCandidates.isNotEmpty()) {
                 renderCandidates(lastCandidates, selectedToneName ?: "")
+            }
+        }
+        btnToolsRewrite.setOnClickListener {
+            ImeHaptics.keyTap(it)
+            val target = refineSession.currentTarget(lastCandidates)
+            if (target.isNotBlank()) {
+                setToolsDrawerExpanded(false)
+                startPlainTextRewrite(target)
             }
         }
         judgeCard.setOnClickListener {
@@ -854,18 +902,23 @@ class AiReplyInputMethodService : InputMethodService() {
             applyNumericPadVisibility(false)
         }
 
-        // Idle 2x2 action cards
+        // Physical Key #1: Full-width One-Tap Screen Read / Auto-Analyze Hero Card
         cardIdleScreenshot.setOnClickListener {
             ImeHaptics.keyTap(it)
+            setToolsDrawerExpanded(false)
             handleReadScreenshot(forceCloudVl = false, reuseInMemoryIfAvailable = false)
         }
         cardIdleScreenshot.setOnLongClickListener {
             ImeHaptics.voicePress(it)
+            setToolsDrawerExpanded(false)
             handleReadScreenshot(forceCloudVl = true, reuseInMemoryIfAvailable = false)
             true
         }
-        cardIdleClipboard.setOnClickListener {
+
+        // Secondary & Advanced Controls inside Collapsible Tools Drawer
+        btnToolsClipboard.setOnClickListener {
             ImeHaptics.keyTap(it)
+            setToolsDrawerExpanded(false)
             handleReadClipboard()
         }
         btnIdleAppendClip.setOnClickListener {
@@ -874,21 +927,26 @@ class AiReplyInputMethodService : InputMethodService() {
             updateIdleAppendBadge()
             renderQuickRefineChips()
         }
-        cardIdleDraft.setOnClickListener {
+        btnToolsDraft.setOnClickListener {
             ImeHaptics.keyTap(it)
+            setToolsDrawerExpanded(false)
             handleSmartDraftOrKeyword()
         }
-        cardIdleIcebreaker.setOnClickListener {
+        btnToolsIcebreaker.setOnClickListener {
             ImeHaptics.keyTap(it)
+            setToolsDrawerExpanded(false)
             handleIcebreaker()
         }
 
         btnFallbackToVl.setOnClickListener {
+            ImeHaptics.keyTap(it)
+            setToolsDrawerExpanded(false)
             val staleApproved = approvedStaleScreenshotKey != null &&
                 approvedStaleScreenshotKey == lastProcessedScreenshotKey
+            val reuseInMemory = replyPanelState == ReplyPanelState.RESULT
             handleReadScreenshot(
                 forceCloudVl = true,
-                reuseInMemoryIfAvailable = true,
+                reuseInMemoryIfAvailable = reuseInMemory,
                 allowStaleOverride = staleApproved
             )
         }
@@ -906,13 +964,7 @@ class AiReplyInputMethodService : InputMethodService() {
             )
         }
         btnQuickCreatePersona.setOnClickListener {
-            val name = unmatchedDetectedContactName.orEmpty()
-            val intent = Intent(this, MainActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                putExtra("tab", "personas")
-                if (name.isNotBlank()) putExtra("prefill_persona_name", name)
-            }
-            startActivity(intent)
+            openPersonaCreationScreen(unmatchedDetectedContactName.orEmpty())
         }
 
         btnConfirmFacts.setOnClickListener { handleConfirmFacts() }
@@ -996,20 +1048,12 @@ class AiReplyInputMethodService : InputMethodService() {
             tvAskHeaderStatus.text = "已停止当前回答"
         }
 
-        // Bottom Voice mode toggle + Idle Hero Voice toggle + Hold-to-Talk + Micro-edit bar
+        // Voice mode toggle (inside Tools drawer) + Hold-to-Talk + Micro-edit bar
         btnVoiceModeDirect.setOnClickListener {
             ImeHaptics.subtleTick(it)
             applyVoiceInputMode(VoiceInputMode.DIRECT)
         }
         btnVoiceModePolish.setOnClickListener {
-            ImeHaptics.subtleTick(it)
-            applyVoiceInputMode(VoiceInputMode.POLISH)
-        }
-        btnHeroVoiceModeDirect.setOnClickListener {
-            ImeHaptics.subtleTick(it)
-            applyVoiceInputMode(VoiceInputMode.DIRECT)
-        }
-        btnHeroVoiceModePolish.setOnClickListener {
             ImeHaptics.subtleTick(it)
             applyVoiceInputMode(VoiceInputMode.POLISH)
         }
@@ -1059,6 +1103,135 @@ class AiReplyInputMethodService : InputMethodService() {
         }
     }
 
+    private fun openPersonaCreationScreen(prefillName: String) {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            putExtra("tab", "personas")
+            if (prefillName.isNotBlank()) putExtra("prefill_persona_name", prefillName)
+        }
+        startActivity(intent)
+    }
+
+    private fun setToolsDrawerExpanded(expanded: Boolean) {
+        val changed = toolsDrawerExpanded != expanded
+        toolsDrawerExpanded = expanded
+        if (!expanded && rootView != null) {
+            contextPickerOverlay.visibility = View.GONE
+            targetLangMenuOverlay.visibility = View.GONE
+        }
+        if (changed) {
+            beginSubtleTransition(rootView as? ViewGroup)
+        }
+        syncDashboardDeclutterState()
+    }
+
+    private fun buildDashboardVisibilityInput(): DashboardVisibilityInput {
+        val config = repository.getConfig()
+        val isBoundApp = currentHostPackage.isNotEmpty() &&
+            repository.resolveScenarioPackForPackage(currentHostPackage) != null
+        return DashboardVisibilityInput(
+            isReplyMode = currentMode == KeyboardMode.REPLY,
+            isResultState = replyPanelState == ReplyPanelState.RESULT,
+            isNumericPadActive = numericPadAutoActive,
+            toolsDrawerExpanded = toolsDrawerExpanded,
+            coEditExpanded = coEditExpanded,
+            hasCandidates = lastCandidates.isNotEmpty(),
+            hasRewriteBanner = rootView != null && rewriteStepBanner.visibility == View.VISIBLE,
+            hasActiveCrossTalkAlert = hasActiveCrossTalkAlert,
+            isBoundSocialOrScenarioApp = isBoundApp,
+            hasAppAutoSwitchedScenario = hasAppAutoSwitchedScenario,
+            hasUnmatchedOcrContact = !unmatchedDetectedContactName.isNullOrBlank(),
+            hasVlFallbackAvailable = lastResultSupportsVlFallback,
+            hasClipboardQueue = clipboardBuffer.count() > 0,
+            isVoicePolishMode = voiceInputMode == VoiceInputMode.POLISH,
+            isNonAutoTargetLanguage = config.replyLanguage != ReplyLanguage.AUTO
+        )
+    }
+
+    private fun syncDashboardDeclutterState() {
+        if (rootView == null) return
+        val spec = DashboardDeclutterPolicy.resolve(buildDashboardVisibilityInput())
+
+        toolsDrawer.visibility = if (spec.showToolsDrawer) View.VISIBLE else View.GONE
+        toolsContextRow.visibility = if (spec.showToolsContextRow) View.VISIBLE else View.GONE
+
+        val colorOnPrimary = ThemeAndLocaleHelper.resolveColor(
+            themedContext, com.google.android.material.R.attr.colorOnPrimary
+        )
+        val colorPrimary = ThemeAndLocaleHelper.resolveColor(
+            themedContext, com.google.android.material.R.attr.colorPrimary
+        )
+        if (spec.showToolsDrawer) {
+            btnToggleTools.setBackgroundResource(R.drawable.bg_chip_selected)
+            btnToggleTools.setTextColor(colorOnPrimary)
+            btnToggleTools.text = "${themedContext.getString(R.string.ime_btn_tools_close)} ▴"
+        } else {
+            btnToggleTools.setBackgroundResource(R.drawable.bg_keycap_subtle)
+            btnToggleTools.setTextColor(colorPrimary)
+            val label = if (spec.showToolsBadgeIndicator) {
+                themedContext.getString(R.string.ime_tools_hint_active)
+            } else {
+                themedContext.getString(R.string.ime_btn_tools)
+            }
+            btnToggleTools.text = "$label ▾"
+        }
+
+        // On-demand top-bar safety / social-target switch capsule (quiet by default!)
+        val pack = repository.getActiveScenarioPack()
+        val persona = repository.getActivePersona()
+        when (spec.headerSafetyCapsuleKind) {
+            HeaderSafetyCapsuleKind.CROSS_TALK_ALERT -> {
+                btnHeaderSafetyCapsule.visibility = View.VISIBLE
+                btnHeaderSafetyCapsule.setBackgroundResource(R.drawable.bg_badge_risk_mid)
+                val warnColor = ContextCompat.getColor(themedContext, R.color.risk_mid_text)
+                btnHeaderSafetyCapsule.setTextColor(warnColor)
+                btnHeaderSafetyCapsule.compoundDrawableTintList = android.content.res.ColorStateList.valueOf(warnColor)
+                btnHeaderSafetyCapsule.text = themedContext.getString(
+                    R.string.ime_safety_crosstalk_chip,
+                    persona.name
+                )
+            }
+            HeaderSafetyCapsuleKind.SOCIAL_TARGET_SWITCH -> {
+                btnHeaderSafetyCapsule.visibility = View.VISIBLE
+                btnHeaderSafetyCapsule.setBackgroundResource(R.drawable.bg_chip_recommended)
+                val onContainer = ThemeAndLocaleHelper.resolveColor(
+                    themedContext, com.google.android.material.R.attr.colorOnPrimaryContainer
+                )
+                btnHeaderSafetyCapsule.setTextColor(onContainer)
+                btnHeaderSafetyCapsule.compoundDrawableTintList = android.content.res.ColorStateList.valueOf(onContainer)
+                btnHeaderSafetyCapsule.text = "${pack.icon} ${pack.name.take(4)} · ${persona.name}"
+            }
+            HeaderSafetyCapsuleKind.NONE -> {
+                btnHeaderSafetyCapsule.visibility = View.GONE
+            }
+        }
+
+        // Secondary & advanced tools inside collapsible drawer
+        btnToggleCoEdit.visibility = if (spec.showResultCoEditTool) View.VISIBLE else View.GONE
+        btnToolsRewrite.visibility = if (spec.showResultRewriteTool) View.VISIBLE else View.GONE
+        btnFallbackToVl.visibility = if (spec.showToolsVlSwitch) View.VISIBLE else View.GONE
+        if (replyPanelState == ReplyPanelState.IDLE) {
+            btnFallbackToVl.text = themedContext.getString(R.string.ime_btn_vl_capture)
+        }
+        btnPrivacyClear.visibility = if (spec.showToolsPrivacyClear) View.VISIBLE else View.GONE
+        val assistVis = if (spec.showToolsIdleAssistActions) View.VISIBLE else View.GONE
+        btnToolsClipboard.visibility = assistVis
+        btnIdleAppendClip.visibility = assistVis
+        btnToolsDraft.visibility = assistVis
+        btnToolsIcebreaker.visibility = assistVis
+
+        // On-demand unmatched contact quick-create prompt in status strip
+        btnQuickCreatePersona.visibility = if (spec.showQuickCreatePersonaOnDemand) View.VISIBLE else View.GONE
+
+        // Keep candidate cards pure 1-tap physical keys unless tools / co-edit / rewrite is active
+        val rewriteVis = if (spec.showCandidateRewriteAction) View.VISIBLE else View.GONE
+        for (i in 0 until candidatesContainer.childCount) {
+            val child = candidatesContainer.getChildAt(i)
+            child.findViewById<View>(R.id.btnRewriteThis)?.visibility = rewriteVis
+        }
+        syncContextStatusRowVisibility()
+    }
+
     private fun setReplyStatusBanner(msg: String?) {
         val text = msg?.trim().orEmpty()
         tvContextBanner.text = text
@@ -1068,9 +1241,7 @@ class AiReplyInputMethodService : InputMethodService() {
     private fun syncContextStatusRowVisibility() {
         val hasActionButtons = btnBackToIdle.visibility == View.VISIBLE ||
             btnQuickTypoFix.visibility == View.VISIBLE ||
-            btnQuickCreatePersona.visibility == View.VISIBLE ||
-            btnFallbackToVl.visibility == View.VISIBLE ||
-            btnToggleCoEdit.visibility == View.VISIBLE
+            btnQuickCreatePersona.visibility == View.VISIBLE
         val hasBannerText = tvContextBanner.text.isNotBlank()
         contextStatusRow.visibility = if (replyPanelState == ReplyPanelState.RESULT || hasActionButtons || hasBannerText) {
             View.VISIBLE
@@ -1110,6 +1281,7 @@ class AiReplyInputMethodService : InputMethodService() {
             renderAskAiHistory()
         }
         syncVoiceBarVisibility()
+        syncDashboardDeclutterState()
     }
 
     private fun applyReplyPanelState(state: ReplyPanelState) {
@@ -1121,11 +1293,10 @@ class AiReplyInputMethodService : InputMethodService() {
         idleActionGrid.visibility = if (isIdle) View.VISIBLE else View.GONE
         resultPanelContainer.visibility = if (isIdle) View.GONE else View.VISIBLE
         btnBackToIdle.visibility = if (isIdle) View.GONE else View.VISIBLE
-        btnToggleCoEdit.visibility = if (!isIdle && lastCandidates.isNotEmpty()) View.VISIBLE else View.GONE
-        btnPrivacyClear.visibility = if (!isIdle || clipboardBuffer.count() > 0) View.VISIBLE else View.GONE
         if (isIdle) {
             setCoEditExpanded(false)
             refineSession.clear()
+            lastResultSupportsVlFallback = false
             staleScreenshotCard.visibility = View.GONE
             errorStateCard.visibility = View.GONE
             tvContextBanner.text = ""
@@ -1133,6 +1304,7 @@ class AiReplyInputMethodService : InputMethodService() {
         }
         syncContextStatusRowVisibility()
         syncVoiceBarVisibility()
+        syncDashboardDeclutterState()
     }
 
     @android.annotation.SuppressLint("ClickableViewAccessibility")
@@ -1236,7 +1408,6 @@ class AiReplyInputMethodService : InputMethodService() {
         voiceThumbBar.visibility = if (showCompactVoiceBar) View.VISIBLE else View.GONE
         if (showCompactVoiceBar) {
             val isAskAi = currentMode == KeyboardMode.ASK_AI
-            voiceModeToggleGroup.visibility = if (isAskAi) View.GONE else View.VISIBLE
             if (!isRecordingCloudVoice && !isListeningVoice && !isTranscribingVoice) {
                 btnHoldToTalk.text = if (isAskAi) "按住说话 · 直接问 AI" else idleVoiceTitleText()
             }
@@ -1259,6 +1430,7 @@ class AiReplyInputMethodService : InputMethodService() {
             askAiModeContainer.visibility = if (isReply) View.GONE else View.VISIBLE
         }
         syncVoiceBarVisibility()
+        syncDashboardDeclutterState()
     }
 
     private fun renderNumericPad() {
@@ -1376,6 +1548,7 @@ class AiReplyInputMethodService : InputMethodService() {
         }
         val baseLabel = themedContext.getString(R.string.ime_btn_tune)
         btnToggleCoEdit.text = if (expanded) "$baseLabel ▴" else "$baseLabel ▾"
+        syncDashboardDeclutterState()
     }
 
     private fun setSymbolsBarExpanded(expanded: Boolean) {
@@ -1495,23 +1668,14 @@ class AiReplyInputMethodService : InputMethodService() {
             btnVoiceModeDirect.setTextColor(colorOnPrimary)
             btnVoiceModePolish.background = null
             btnVoiceModePolish.setTextColor(colorVariant)
-
-            btnHeroVoiceModeDirect.setBackgroundResource(R.drawable.bg_chip_selected)
-            btnHeroVoiceModeDirect.setTextColor(colorOnPrimary)
-            btnHeroVoiceModePolish.background = null
-            btnHeroVoiceModePolish.setTextColor(colorVariant)
         } else {
             btnVoiceModePolish.setBackgroundResource(R.drawable.bg_chip_selected)
             btnVoiceModePolish.setTextColor(colorOnPrimary)
             btnVoiceModeDirect.background = null
             btnVoiceModeDirect.setTextColor(colorVariant)
-
-            btnHeroVoiceModePolish.setBackgroundResource(R.drawable.bg_chip_selected)
-            btnHeroVoiceModePolish.setTextColor(colorOnPrimary)
-            btnHeroVoiceModeDirect.background = null
-            btnHeroVoiceModeDirect.setTextColor(colorVariant)
         }
         resetHoldToTalkVisual()
+        syncDashboardDeclutterState()
     }
 
     private fun toggleContextPicker() {
@@ -1677,6 +1841,8 @@ class AiReplyInputMethodService : InputMethodService() {
                 setOnClickListener {
                     val hadPrev = clipboardBuffer.count() > 0 || lastJudge != null || lastContextText.isNotEmpty()
                     repository.setActivePersonaId(persona.id)
+                    hasActiveCrossTalkAlert = false
+                    unmatchedDetectedContactName = null
                     val reason = crossTalkGuard.onPersonaActivated(persona.id, fromOcrAutoSwitch = false)
                     if (reason != CrossTalkResetReason.NONE) {
                         resetContextForCrossTalk(reason, cancelActiveJob = true)
@@ -2214,8 +2380,10 @@ class AiReplyInputMethodService : InputMethodService() {
         approvedStaleScreenshotKey = null
         selectedToneName = null
         lastUndoRestoreText = null
+        hasActiveCrossTalkAlert = false
+        hasAppAutoSwitchedScenario = false
+        lastResultSupportsVlFallback = false
         btnQuickCreatePersona.visibility = View.GONE
-        btnFallbackToVl.visibility = View.GONE
         cancelPendingRewrite()
         setLoading(false)
         staleScreenshotCard.visibility = View.GONE
@@ -2234,6 +2402,7 @@ class AiReplyInputMethodService : InputMethodService() {
         updateIdleAppendBadge()
         renderToneChips()
         renderQuickRefineChips()
+        syncDashboardDeclutterState()
     }
 
     private fun handleReadClipboard() {
@@ -2431,16 +2600,17 @@ class AiReplyInputMethodService : InputMethodService() {
                         if (freshness.shouldBlockByDefault && !overrideEffective) {
                             // Hard block BEFORE bitmap decode, OCR, contact auto-switch, or LLM calls
                             pendingStaleForceCloudVl = forceCloudVl
+                            lastResultSupportsVlFallback = false
                             judgeCard.visibility = View.GONE
                             factConfirmCard.visibility = View.GONE
                             tvPlaceholder.visibility = View.GONE
-                            btnFallbackToVl.visibility = View.GONE
                             candidatesContainer.removeAllViews()
                             tvStaleCardTitle.text = freshness.blockTitle ?: "检测到旧截图（${freshness.ageShortLabel}）"
                             tvStaleCardBody.text = freshness.blockBody
                                 ?: "已默认暂停读取，防止旧图串台和浪费 Token。请重新截屏或点「仍要读取旧图」。"
                             staleScreenshotCard.visibility = View.VISIBLE
                             tvContextBanner.text = "已暂停读取旧截图（${freshness.ageShortLabel}）"
+                            syncDashboardDeclutterState()
                             return@launch
                         }
                         if (freshness.shouldBlockByDefault && allowStaleOverride) {
@@ -2517,6 +2687,7 @@ class AiReplyInputMethodService : InputMethodService() {
                                 }
                                 lastScreenshotDetectedContactName = bindingResolution.detectedName
                                 unmatchedDetectedContactName = null
+                                hasActiveCrossTalkAlert = false
                                 btnQuickCreatePersona.visibility = View.GONE
                                 refreshHeaderAndChips()
                                 "已识别对象：${bindingResolution.targetPersona.name}"
@@ -2535,6 +2706,7 @@ class AiReplyInputMethodService : InputMethodService() {
                                 }
                                 lastScreenshotDetectedContactName = bindingResolution.detectedName
                                 unmatchedDetectedContactName = bindingResolution.detectedName
+                                hasActiveCrossTalkAlert = true
                                 showQuickCreatePersonaPrompt(bindingResolution.detectedName)
                                 refreshHeaderAndChips()
                                 "换人防串台：识别到「${bindingResolution.detectedName}」，已自动解绑为通用"
@@ -2563,23 +2735,25 @@ class AiReplyInputMethodService : InputMethodService() {
                         }
 
                         if (parsed.looksLikeImageHeavy) {
+                            lastResultSupportsVlFallback = true
                             btnFallbackToVl.text = themedContext.getString(R.string.ime_btn_vl_fallback)
-                            btnFallbackToVl.visibility = View.VISIBLE
                             tvContextBanner.text = when {
                                 mildNotice != null -> "$contactStatus · $mildNotice"
                                 isUserConfirmedOld -> "已确认读旧图($ageShort) · $contactStatus"
                                 else -> "$contactStatus · 离线 OCR ${ocr.elapsedMs}ms"
                             }
-                            showMessage("离线 OCR 仅识别到 ${parsed.totalCharCount} 字，疑似纯图片/表情包，请点上方「改用 VL 看画面」。")
+                            syncDashboardDeclutterState()
+                            showMessage("离线 OCR 仅识别到 ${parsed.totalCharCount} 字，疑似纯图片/表情包，请点下方「改用 VL 看画面」。")
                             return@launch
                         }
 
+                        lastResultSupportsVlFallback = true
                         btnFallbackToVl.text = if (parsed.hasRecentImageOrUncertainMedia) {
                             "含图片/背景 · VL 精读"
                         } else {
                             themedContext.getString(R.string.ime_btn_use_vl)
                         }
-                        btnFallbackToVl.visibility = View.VISIBLE
+                        syncDashboardDeclutterState()
                         val elapsedLabel = if (ocr.elapsedMs >= 1000L) String.format("%.1fs", ocr.elapsedMs / 1000f) else "${ocr.elapsedMs}ms"
                         finalBannerText = when {
                             mildNotice != null -> "$contactStatus · $mildNotice"
@@ -2609,7 +2783,8 @@ class AiReplyInputMethodService : InputMethodService() {
                             }
                         )
                     } else {
-                        btnFallbackToVl.visibility = View.GONE
+                        lastResultSupportsVlFallback = false
+                        syncDashboardDeclutterState()
                         val vlTag = if (cachedInMemory != null) "云端 VL（复用内存截屏）" else "云端 VL · $ageShort"
                         finalBannerText = when {
                             mildNotice != null -> "$vlTag · $mildNotice"
@@ -2737,11 +2912,13 @@ class AiReplyInputMethodService : InputMethodService() {
         if (lastCandidates.isNotEmpty()) {
             renderCandidates(lastCandidates, selectedToneName ?: "")
         }
+        syncDashboardDeclutterState()
     }
 
     private fun cancelPendingRewrite() {
         pendingRewriteBase = null
         rewriteStepBanner.visibility = View.GONE
+        syncDashboardDeclutterState()
     }
 
     private fun handleApplyPlainTextRewrite() {
@@ -4030,8 +4207,7 @@ class AiReplyInputMethodService : InputMethodService() {
         ImeHaptics.subtleTick(rootView)
         renderJudgeOnly(response.judge)
         renderCandidates(response.candidates, response.activeTone)
-        btnToggleCoEdit.visibility = if (response.candidates.isNotEmpty()) View.VISIBLE else View.GONE
-        syncContextStatusRowVisibility()
+        syncDashboardDeclutterState()
         if (!response.fallbackUsedNotice.isNullOrBlank()) {
             setReplyStatusBanner(response.fallbackUsedNotice)
         }
@@ -4077,11 +4253,17 @@ class AiReplyInputMethodService : InputMethodService() {
         renderToneChips()
         renderQuickRefineChips()
         renderQuickFollowUps()
+        syncDashboardDeclutterState()
     }
 
     private fun updateIdleAppendBadge() {
         val count = clipboardBuffer.count()
-        btnIdleAppendClip.text = if (count > 0) "+追加($count)" else "+追加"
+        btnIdleAppendClip.text = if (count > 0) {
+            themedContext.getString(R.string.ime_btn_append_clip_count, count)
+        } else {
+            themedContext.getString(R.string.ime_btn_append_clip)
+        }
+        syncDashboardDeclutterState()
     }
 
     private fun renderToneChips() {
@@ -4288,6 +4470,8 @@ class AiReplyInputMethodService : InputMethodService() {
                 tvBackTrans.visibility = View.GONE
             }
 
+            val showRewrite = DashboardDeclutterPolicy.resolve(buildDashboardVisibilityInput()).showCandidateRewriteAction
+            btnRewrite.visibility = if (showRewrite) View.VISIBLE else View.GONE
             btnRewrite.setOnClickListener { startPlainTextRewrite(candidate.text) }
 
             if (candidate.segments.size >= 2) {
@@ -4403,9 +4587,10 @@ class AiReplyInputMethodService : InputMethodService() {
         loadingContainer.visibility = if (loading) View.VISIBLE else View.GONE
         if (statusText.isNotEmpty()) tvLoadingStatus.text = statusText
         cardIdleScreenshot.isEnabled = !loading
-        cardIdleClipboard.isEnabled = !loading
-        cardIdleDraft.isEnabled = !loading
-        cardIdleIcebreaker.isEnabled = !loading
+        btnToolsClipboard.isEnabled = !loading
+        btnToolsDraft.isEnabled = !loading
+        btnToolsIcebreaker.isEnabled = !loading
+        btnFallbackToVl.isEnabled = !loading
     }
 
     private fun showMessage(msg: String) {
@@ -4415,12 +4600,12 @@ class AiReplyInputMethodService : InputMethodService() {
         judgeCard.visibility = View.GONE
         factConfirmCard.visibility = View.GONE
         candidatesContainer.removeAllViews()
-        btnToggleCoEdit.visibility = View.GONE
         errorStateCard.visibility = View.VISIBLE
         tvPlaceholder.visibility = View.VISIBLE
         tvPlaceholder.text = msg
         // Never duplicate the exact same error sentence in both banner and card
         setReplyStatusBanner("提示")
+        syncDashboardDeclutterState()
         renderErrorRecoveryActions(msg)
     }
 
@@ -4435,6 +4620,20 @@ class AiReplyInputMethodService : InputMethodService() {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         putExtra("tab", "models")
                     })
+                })
+            }
+            msg.contains("VL") || msg.contains("纯图片") -> {
+                actions.add(themedContext.getString(R.string.ime_btn_vl_fallback) to {
+                    val staleApproved = approvedStaleScreenshotKey != null &&
+                        approvedStaleScreenshotKey == lastProcessedScreenshotKey
+                    handleReadScreenshot(
+                        forceCloudVl = true,
+                        reuseInMemoryIfAvailable = true,
+                        allowStaleOverride = staleApproved
+                    )
+                })
+                actions.add(themedContext.getString(R.string.ime_error_action_back) to {
+                    applyReplyPanelState(ReplyPanelState.IDLE)
                 })
             }
             msg.contains("输入框为空") -> {
