@@ -7,11 +7,11 @@
 [![Release](https://img.shields.io/github/v/release/shaojiaqi/CueKey?style=flat-square&color=4f6f44)](https://github.com/shaojiaqi/CueKey/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B%20(11%2B%20One--Tap%20Capture)-3ddc84?style=flat-square&logo=android&logoColor=white)](#quick-start)
-[![Tests](https://img.shields.io/badge/Unit%20Tests-167%20Passing-brightgreen?style=flat-square)](#build-from-source)
+[![Tests](https://img.shields.io/badge/Unit%20Tests-174%20Passing-brightgreen?style=flat-square)](#build-from-source)
 
 **English** | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md)
 
-[Download APK (v2.5.0)](https://github.com/shaojiaqi/CueKey/releases/latest) · [5-Min Guide](https://jiaqi.chat/en/cuekey/guide/) · [ScenarioPack Spec](docs/SCENARIO_PACK_SPEC.md) · [Product Page](https://jiaqi.chat/cuekey/) · [Chinese Tech Handbook](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) · [Use Cases](#typical-use-cases) · [Capabilities](#capabilities-by-priority) · [Screenshots](#real-device-screenshots) · [Quick Start](#quick-start) · [Privacy Pledge](#privacy--security-pledge)
+[Download APK (v2.6.0)](https://github.com/shaojiaqi/CueKey/releases/latest) · [5-Min Guide](https://jiaqi.chat/en/cuekey/guide/) · [ScenarioPack Spec](docs/SCENARIO_PACK_SPEC.md) · [Product Page](https://jiaqi.chat/cuekey/) · [Chinese Tech Handbook](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) · [Use Cases](#typical-use-cases) · [Capabilities](#capabilities-by-priority) · [Screenshots](#real-device-screenshots) · [Quick Start](#quick-start) · [Privacy Pledge](#privacy--security-pledge)
 
 Using iOS? Join the **[TestFlight public beta](https://testflight.apple.com/join/AKhtmvSK)** directly (limited to 200 testers; open-source repo at [shaojiaqi/CueKey-iOS](https://github.com/shaojiaqi/CueKey-iOS))
 
@@ -39,6 +39,11 @@ Using iOS? Join the **[TestFlight public beta](https://testflight.apple.com/join
 ## Capabilities by Priority
 
 ### P0 · Core Workflow
+- **v2.6.0 Car-Dashboard 3-Key First Screen, Collapsible Tools Drawer, Blind-Review Hardening & GitHub Actions CI**:
+  - **First-Screen 3 Physical Keys (`DashboardDeclutterPolicy`)**: Declutters the default IME cockpit down to the 3 highest-frequency deterministic actions — **(1) One-Tap Screen Read / Auto-Analyze**, **(2) Hold-to-Talk Voice Input**, and **(3) One-Tap Candidate Commit** — eliminating idle visual noise while keeping cross-talk alerts, bound social/scenario target capsules, and unmatched-contact `+Profile` prompts surfacing on demand.
+  - **Collapsible Secondary Tools Drawer**: Houses low-frequency & advanced controls (scenario/persona picker, 5-in-1 target language menu, `[Direct | Polish]` toggle, Co-Edit / Rewrite tools, Cloud VL fallback switch, Clipboard / Draft / Icebreaker, Privacy Clear) in a default-collapsed drawer with an active-state badge indicator when non-default modes are armed.
+  - **6 Blind-Review State-Machine & Overlay Layout Hardening Fixes**: Auto-collapses the Tools drawer and hides the toggle on numeric pads; suppresses Co-Edit / Rewrite entrypoints while error or stale-screenshot overlays block results; dismisses the Tools drawer before opening Context Picker, Target Language menu, or Co-Edit to prevent cramped stacking; wraps the 5-in-1 target language menu in a `ScrollView` to prevent compact-height clipping; backed by comprehensive pure-Kotlin `DashboardDeclutterPolicyTest` coverage.
+  - **GitHub Actions CI (`android-ci`)**: Runs unit tests, Debug APK assembly, and a deterministic plaintext secret leak scan on every PR/push to `main` and `develop`.
 - **v2.5.0 Flagship Restraint Craft — Mirroring Ruler, Tact Risk Gauge & Encrypted Cool-Down Hold**:
   - **Mirroring Ruler (`ConversationMirrorAnalyzer`)**: `<1 ms` on-device cadence analyzer normalizes CJK vs. Latin word units and fuses Stage 1 risk/intent signals to calibrate reply length automatically (e.g., `镜像尺度 · 谨慎试探 ≤24字`), ensuring CueKey never over-invests on cool or tentative replies.
   - **Tact Risk Gauge & Encrypted 10-Minute Cool-Down Hold (`TactRiskGaugeView` + `CoolDownHoldStore`)**: A `3dp` animated semantic risk bar tops the Judge card; on high conflict/impulse risk (`risk >= 6`) or natural closing turns, tap **"Hold 10 min, don't send yet"** to encrypt-stash the draft in Android Keystore, clear the host input, and step away (with 2-tap recall guard during countdown and `IME_FLAG_NO_PERSONALIZED_LEARNING` incognito respect).
@@ -131,7 +136,7 @@ All screenshots were captured on a **Google Pixel 8** using desensitized sandbox
 
 > Prefer an illustrated step-by-step walkthrough? Read the **[5-Min Guide](https://jiaqi.chat/en/cuekey/guide/)** on [jiaqi.chat](https://jiaqi.chat/cuekey/), or check the [Chinese Tech Handbook](https://confluence.jiaqi.chat/pages/viewpage.action?pageId=161153045) for full technical details.
 
-1. **Download & Install**: Grab `CueKey-v2.5.0.apk` (`~57 MB`) from [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/latest) and install on Android 8.0+ (Android 11+ recommended for optional One-Tap In-Memory Capture). Future releases can be installed directly via **Appearance & System → Check for Updates**.
+1. **Download & Install**: Grab `CueKey-v2.6.0.apk` (`~57 MB`) from [GitHub Releases](https://github.com/shaojiaqi/CueKey/releases/latest) and install on Android 8.0+ (Android 11+ recommended for optional One-Tap In-Memory Capture). Future releases can be installed directly via **Appearance & System → Check for Updates**.
 2. **Configure Your Own API Key (BYOK)**:
    - Open **CueKey** → **Models & Voice** tab → tap the SiliconFlow preset (or enter any OpenAI-compatible Base URL such as `https://api.siliconflow.cn/v1` or `https://api.openai.com/v1`).
    - Example SiliconFlow stack:
@@ -163,7 +168,7 @@ All screenshots were captured on a **Google Pixel 8** using desensitized sandbox
 ```sh
 ./gradlew testDebugUnitTest assembleDebug
 ```
-Runs **167 passing unit tests** (including 24/24 adversarial multi-IM OCR benchmarks, cross-platform golden differential & 2×100 deterministic property tests, plus 6 live-API tests skipped unless `SILICONFLOW_API_KEY` is set; 173 total) and emits `app/build/outputs/apk/debug/app-debug.apk` (~58.9 MB, bundling offline ML Kit Chinese OCR models and Sherpa-ONNX native libraries while keeping both SenseVoice ~155 MB and WenetSpeech-Wu ~111 MB weights strictly on-demand).
+Runs **174 passing unit tests** (including `DashboardDeclutterPolicy` state-machine & layout tests, 24/24 adversarial multi-IM OCR benchmarks, cross-platform golden differential & 2×100 deterministic property tests, plus 6 live-API tests skipped unless `SILICONFLOW_API_KEY` is set; 180 total) and emits `app/build/outputs/apk/debug/app-debug.apk` (~58.9 MB, bundling offline ML Kit Chinese OCR models and Sherpa-ONNX native libraries while keeping both SenseVoice ~155 MB and WenetSpeech-Wu ~111 MB weights strictly on-demand). Also verified automatically via GitHub Actions (`android-ci`) together with a deterministic secret leak scan.
 
 ### Install via ADB
 ```sh
