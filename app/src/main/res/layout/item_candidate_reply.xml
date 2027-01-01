@@ -38,7 +38,8 @@
             android:text="@string/ime_btn_rewrite"
             android:textColor="?attr/colorOnSurfaceVariant"
             android:textSize="10.5sp"
-            android:textStyle="bold" />
+            android:textStyle="bold"
+            android:visibility="gone" />
     </LinearLayout>
 
     <!-- Target-language main reply text (only this is ever committed to host input!) -->

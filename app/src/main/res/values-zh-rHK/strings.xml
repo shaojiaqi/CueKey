@@ -278,4 +278,14 @@
     <string name="diag_btn_clear">清空記錄</string>
     <string name="diag_copied_toast">已複製脫敏診斷報告（已自動遮罩密鑰同敏感連結）</string>
     <string name="diag_cleared_toast">已清空本地診斷記錄</string>
+
+    <!-- CUEKEY-1 Dashboard Declutter (3 Physical Keys + Collapsible Tools) -->
+    <string name="ime_btn_tools">工具</string>
+    <string name="ime_btn_tools_close">收起工具</string>
+    <string name="ime_tools_hint_active">工具·</string>
+    <string name="ime_idle_analyze_chip">自動研判</string>
+    <string name="ime_btn_append_clip">+追加</string>
+    <string name="ime_btn_append_clip_count">+追加(%1$d)</string>
+    <string name="ime_btn_vl_capture">VL 睇圖</string>
+    <string name="ime_safety_crosstalk_chip">防串台 · %1$s</string>
 </resources>
